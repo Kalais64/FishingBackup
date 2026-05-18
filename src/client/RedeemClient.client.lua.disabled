@@ -1,0 +1,514 @@
+--[[
+    REDEEM CLIENT (FULL - WITH AVAILABLE CODES TAB)
+    Place in StarterPlayerScripts/RedeemClient
+]]
+
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+local DEBUG_ENABLED = false -- Enable debug output
+local __print = print
+local __warn = warn
+
+local function gatedPrint(...)
+	if DEBUG_ENABLED then
+		__print(...)
+	end
+end
+
+local function gatedWarn(...)
+	if DEBUG_ENABLED then
+		__warn(...)
+	end
+end
+
+local print = gatedPrint
+local warn = gatedWarn
+
+-- No longer using TopbarPlus
+local RedeemConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("RedeemConfig"))
+local TitleConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("TitleConfig"))
+
+local remoteFolder = ReplicatedStorage:WaitForChild("RedeemRemotes", 15) -- Wait up to 15 seconds
+if not remoteFolder then
+	warn("⚠️ [REDEEM CLIENT] RedeemRemotes folder not found! Server may not be loaded.")
+	return
+end
+local createCodeEvent = remoteFolder:WaitForChild("CreateCode")
+local redeemCodeEvent = remoteFolder:WaitForChild("RedeemCode")
+local getRewardOptionsFunc = remoteFolder:WaitForChild("GetRewardOptions")
+local checkAdminFunc = remoteFolder:WaitForChild("CheckAdmin")
+local getAllCodesFunc = remoteFolder:WaitForChild("GetAllCodes")
+
+local COLORS = RedeemConfig.Colors
+
+-- State
+local isAdmin = false
+local currentMainTab = "Redeem Codes"
+local currentRewardTab = "Title"
+local selectedReward = nil
+local rewardOptions = {}
+
+-- HELPER FUNCTIONS
+local function createCorner(radius)
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, radius)
+	return corner
+end
+
+local function createStroke(color, thickness)
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = color
+	stroke.Thickness = thickness
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	return stroke
+end
+
+-- CREATE GUI
+	local screenGui = playerGui:WaitForChild("RedeemGui")
+screenGui.Enabled = true
+	local mainPanel = screenGui:WaitForChild("MainPanel")
+	
+	local header = mainPanel:WaitForChild("Header")
+	local closeBtn = header:WaitForChild("CloseBtn")
+	
+	closeBtn.MouseEnter:Connect(function()
+		TweenService:Create(closeBtn, TweenInfo.new(0.2), {BackgroundColor3 = Color3.fromRGB(200, 50, 55)}):Play()
+	end)
+	closeBtn.MouseLeave:Connect(function()
+		TweenService:Create(closeBtn, TweenInfo.new(0.2), {BackgroundColor3 = Color3.fromRGB(237, 66, 69)}):Play()
+	end)
+
+	local mainTabFrame = mainPanel:WaitForChild("MainTabFrame")
+	local mainTabs = {
+		["Redeem Codes"] = mainTabFrame:WaitForChild("RedeemCodes"),
+		["Create Redeem Code"] = mainTabFrame:WaitForChild("CreateRedeemCode"),
+		["Available Codes"] = mainTabFrame:WaitForChild("AvailableCodes")
+	}
+	
+	local redeemTab = mainTabs["Redeem Codes"]
+	local createTab = mainTabs["Create Redeem Code"]
+	local availableTab = mainTabs["Available Codes"]
+	
+	local contentContainer = mainPanel:WaitForChild("ContentContainer")
+	
+	-- Redeem content
+	local redeemContent = contentContainer:WaitForChild("RedeemContent")
+	local codeInputFrame = redeemContent:WaitForChild("CodeInputFrame")
+	local codeInputBox = codeInputFrame:WaitForChild("CodeInputBox")
+	local redeemButton = redeemContent:WaitForChild("RedeemButton")
+	
+	-- Create content
+	local createContent = contentContainer:WaitForChild("CreateContent")
+	local rewardTabFrame = createContent:WaitForChild("RewardTabFrame")
+	local rewardTabs = {}
+	for _, rewardType in ipairs(RedeemConfig.AdminTabs) do
+		rewardTabs[rewardType] = rewardTabFrame:WaitForChild(rewardType)
+	end
+	
+	local rewardScrollFrame = createContent:WaitForChild("RewardScrollFrame")
+	
+	local codeCreationFrame = createContent:WaitForChild("CodeCreationFrame")
+	local codeInputContainer = codeCreationFrame:WaitForChild("CodeInputContainer")
+	local createCodeInput = codeInputContainer:WaitForChild("CreateCodeInput")
+	
+	local maxUsesContainer = codeCreationFrame:WaitForChild("MaxUsesContainer")
+	local maxUsesInput = maxUsesContainer:WaitForChild("MaxUsesInput")
+	
+	local createCodeButton = codeCreationFrame:WaitForChild("CreateCodeButton")
+	
+	-- Available Content
+	local availableContent = contentContainer:WaitForChild("AvailableContent")
+	local availableScrollFrame = availableContent:WaitForChild("AvailableScrollFrame")
+	local refreshBtn = availableContent:WaitForChild("RefreshBtn")
+	
+	local templates = screenGui:WaitForChild("Templates")
+	local codeCardTemplate = templates:WaitForChild("CodeCardTemplate")
+	local rewardCardTemplate = templates:WaitForChild("RewardCardTemplate")
+
+	-- Refresh logic
+	local function refreshAvailableCodes()
+		for _, child in ipairs(availableScrollFrame:GetChildren()) do
+			if child:IsA("Frame") then
+				child:Destroy()
+			end
+		end
+
+		task.spawn(function()
+			local success, codes = pcall(function()
+				return getAllCodesFunc:InvokeServer()
+			end)
+
+			if success and codes then
+				for _, codeData in ipairs(codes) do
+					local codeCard = codeCardTemplate:Clone()
+	codeCard.Visible = true
+					codeCard.Parent = availableScrollFrame
+
+					local codeLabel = codeCard:WaitForChild("CodeLabel")
+					codeLabel.Text = codeData.Code
+
+					local rewardLabel = codeCard:WaitForChild("RewardLabel")
+					rewardLabel.Text = string.format("%s: %s", codeData.Type, tostring(codeData.Reward))
+
+					local remainingLabel = codeCard:WaitForChild("RemainingLabel")
+					remainingLabel.Text = string.format("%d/%d", codeData.Remaining, codeData.MaxUses)
+					remainingLabel.TextColor3 = codeData.Remaining > 0 and COLORS.Success or COLORS.Danger
+				end
+			end
+		end)
+	end
+	
+	refreshBtn.MouseButton1Click:Connect(refreshAvailableCodes)
+
+	-- FUNCTIONS
+
+local function checkAdmin()
+	task.spawn(function()
+		task.wait(2)
+
+		local success, result = pcall(function()
+			return checkAdminFunc:InvokeServer()
+		end)
+
+		if success and result then
+			isAdmin = true
+			createTab.Visible = true
+			availableTab.Visible = true -- SHOW AVAILABLE TAB
+			print("✅ [REDEEM CLIENT] Admin access granted")
+		else
+			isAdmin = false
+			createTab.Visible = false
+			availableTab.Visible = false
+			print("⚠️ [REDEEM CLIENT] Not an admin")
+		end
+	end)
+end
+
+local function createRewardCard(rewardData, rewardType)
+	local card = rewardCardTemplate:Clone()
+	card.Visible = true
+	card.Name = rewardData.Id
+	card.Parent = rewardScrollFrame
+
+	local nameLabel = card:WaitForChild("NameLabel")
+	nameLabel.Text = rewardData.Name
+	nameLabel.TextColor3 = rewardData.Color or COLORS.Text
+
+	local clickBtn = card:WaitForChild("ClickBtn")
+	clickBtn.MouseButton1Click:Connect(function()
+		for _, child in ipairs(rewardScrollFrame:GetChildren()) do
+			if child:IsA("Frame") then
+				local stroke = child:FindFirstChildOfClass("UIStroke")
+				if stroke then
+					stroke.Color = COLORS.Border
+					stroke.Thickness = 1
+				end
+				child.BackgroundColor3 = COLORS.Panel
+			end
+		end
+
+		local stroke = card:FindFirstChildOfClass("UIStroke")
+		if stroke then
+			stroke.Color = COLORS.Accent
+			stroke.Thickness = 2
+		end
+		card.BackgroundColor3 = COLORS.Selected
+
+		if rewardType == "Money" or rewardType == "Summit" then
+			selectedReward = {
+				Type = rewardType,
+				Value = rewardData.Value
+			}
+		else
+			selectedReward = {
+				Type = rewardType,
+				Value = rewardData.Id
+			}
+		end
+	end)
+
+	return card
+end
+
+local function updateRewardDisplay(rewardType)
+	print(string.format("🔍 [REDEEM CLIENT] updateRewardDisplay called: %s", rewardType)) -- DEBUG
+
+	-- Clear existing
+	for _, child in ipairs(rewardScrollFrame:GetChildren()) do
+		if child:IsA("Frame") then
+			child:Destroy()
+		end
+	end
+
+	-- Reset selection
+	selectedReward = nil
+
+	-- Get options from server
+	task.spawn(function()
+		print(string.format("🔍 [REDEEM CLIENT] Requesting %s from server...", rewardType)) -- DEBUG
+
+		local success, options = pcall(function()
+			return getRewardOptionsFunc:InvokeServer(rewardType)
+		end)
+
+		if success and options then
+			print(string.format("✅ [REDEEM CLIENT] Received %d %s options", #options, rewardType)) -- DEBUG
+			rewardOptions = options
+
+			for _, option in ipairs(options) do
+				createRewardCard(option, rewardType)
+			end
+		else
+			warn(string.format("⚠️ [REDEEM CLIENT] Failed to load %s options: %s", rewardType, tostring(options)))
+		end
+	end)
+end
+
+
+local function showPanel()
+	-- screenGui always enabled, just show panel
+	mainPanel.Visible = true
+	mainPanel.Position = UDim2.new(0.5, 0, 1.5, 0)
+
+	task.wait()
+
+	TweenService:Create(mainPanel, TweenInfo.new(RedeemConfig.AnimationDuration, Enum.EasingStyle.Back), {
+		Position = UDim2.new(0.5, 0, 0.5, 0)
+	}):Play()
+end
+
+local function hidePanel()
+	local slideDown = TweenService:Create(mainPanel, TweenInfo.new(RedeemConfig.AnimationDuration, Enum.EasingStyle.Quad), {
+		Position = UDim2.new(0.5, 0, 1.5, 0)
+	})
+
+	slideDown:Play()
+	slideDown.Completed:Connect(function()
+		mainPanel.Visible = false
+		-- Don't disable screenGui, button needs to stay visible
+	end)
+end
+
+-- EVENT CONNECTIONS
+
+closeBtn.MouseButton1Click:Connect(function()
+	hidePanel()
+end)
+
+-- Main Tab Switching
+for tabName, tab in pairs(mainTabs) do
+	tab.MouseButton1Click:Connect(function()
+		currentMainTab = tabName
+
+		-- tab colors
+		for name, t in pairs(mainTabs) do
+			t.BackgroundColor3 = (name == tabName) and COLORS.Accent or COLORS.Button
+		end
+
+		-- Show/hide content
+		if tabName == "Redeem Codes" then
+			redeemContent.Visible = true
+			createContent.Visible = false
+			availableContent.Visible = false
+		elseif tabName == "Create Redeem Code" then
+			redeemContent.Visible = false
+			createContent.Visible = true
+			availableContent.Visible = false
+			updateRewardDisplay(currentRewardTab)
+		elseif tabName == "Available Codes" then
+			redeemContent.Visible = false
+			createContent.Visible = false
+			availableContent.Visible = true
+			refreshAvailableCodes() -- Auto refresh
+		end
+	end)
+end
+
+-- Reward Tab Switching (line ~650)
+for rewardType, tab in pairs(rewardTabs) do
+	tab.MouseButton1Click:Connect(function()
+		currentRewardTab = rewardType
+
+		print(string.format("🔍 [REDEEM CLIENT] Switching to tab: %s", rewardType)) -- DEBUG
+
+		-- tab colors
+		for type, t in pairs(rewardTabs) do
+			t.BackgroundColor3 = (type == rewardType) and COLORS.Accent or COLORS.Button
+		end
+
+		-- display
+		updateRewardDisplay(rewardType)
+	end)
+end
+
+
+-- Redeem Code Button
+redeemButton.MouseButton1Click:Connect(function()
+	local code = codeInputBox.Text
+
+	if code == "" then
+		return
+	end
+
+	-- Disable button temporarily
+	redeemButton.Text = "REDEEMING..."
+	redeemButton.BackgroundColor3 = COLORS.Button
+
+	redeemCodeEvent:FireServer(code)
+
+	task.wait(0.5)
+
+	-- Reset button
+	redeemButton.Text = "REDEEM"
+	redeemButton.BackgroundColor3 = COLORS.Accent
+	codeInputBox.Text = ""
+end)
+
+-- Create Code Button
+createCodeButton.MouseButton1Click:Connect(function()
+	if not isAdmin then
+		return
+	end
+
+	local code = createCodeInput.Text
+	local maxUses = tonumber(maxUsesInput.Text)
+
+	if not code or code == "" then
+		return
+	end
+
+	if not maxUses or maxUses < 1 then
+		maxUses = 1
+	end
+
+	if not selectedReward then
+		warn("⚠️ [REDEEM CLIENT] Please select a reward first")
+		return
+	end
+
+	-- Disable button temporarily
+	createCodeButton.Text = "CREATING..."
+	createCodeButton.BackgroundColor3 = COLORS.Button
+
+	createCodeEvent:FireServer(
+		code,
+		selectedReward.Type,
+		selectedReward.Value,
+		maxUses
+	)
+
+	task.wait(0.5)
+
+	-- Reset button & inputs
+	createCodeButton.Text = "CREATE CODE"
+	createCodeButton.BackgroundColor3 = COLORS.Success
+	createCodeInput.Text = ""
+	maxUsesInput.Text = ""
+
+	-- Deselect reward
+	for _, child in ipairs(rewardScrollFrame:GetChildren()) do
+		if child:IsA("Frame") then
+			local stroke = child:FindFirstChildOfClass("UIStroke")
+			if stroke then
+				stroke.Color = COLORS.Border
+				stroke.Thickness = 1
+			end
+			child.BackgroundColor3 = COLORS.Panel
+		end
+	end
+
+	selectedReward = nil
+end)
+
+-- USE HUD BUTTON TEMPLATE (RIGHT SIDE)
+
+local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+
+local hudGui = playerGui:WaitForChild("HUD", 10)
+local rightFrame = hudGui and hudGui:FindFirstChild("Right")
+local buttonTemplate = rightFrame and rightFrame:FindFirstChild("ButtonTemplate")
+
+local floatingButton = nil
+local isOpen = false
+
+if buttonTemplate then
+	-- Hide the original template
+	buttonTemplate.Visible = false
+	
+	-- Clone the template
+	local buttonContainer = buttonTemplate:Clone()
+	buttonContainer.Name = "RedeemButton"
+	buttonContainer.Visible = true
+	buttonContainer.LayoutOrder = 1 -- First button on right
+	buttonContainer.BackgroundTransparency = 1 -- Transparent container
+	buttonContainer.Parent = rightFrame
+	
+	-- Get references
+	floatingButton = buttonContainer:FindFirstChild("ImageButton")
+	local buttonText = buttonContainer:FindFirstChild("TextLabel")
+	
+	-- Set button properties
+	if floatingButton then
+		floatingButton.Image = "rbxassetid://97926706883827" -- Redeem icon
+		floatingButton.BackgroundTransparency = 1 -- Transparent button
+	end
+	
+	if buttonText then
+		buttonText.Text = "Redeem"
+	end
+	
+	print("✅ [REDEEM] Using HUD template button (Right)")
+else
+	-- Fallback: Create button manually if template not found
+	warn("[REDEEM] HUD template not found, creating button manually")
+	
+	floatingButton = Instance.new("ImageButton")
+	floatingButton.Name = "RedeemButton"
+	floatingButton.Size = UDim2.new(0.1, 0, 0.1, 0)
+	floatingButton.Position = UDim2.new(0.99, 0, 0.4, 0)
+	floatingButton.AnchorPoint = Vector2.new(1, 0)
+	floatingButton.BackgroundTransparency = 1
+	floatingButton.BorderSizePixel = 0
+	floatingButton.Image = "rbxassetid://94928289017301"
+	floatingButton.ScaleType = Enum.ScaleType.Fit
+	floatingButton.Parent = screenGui
+	
+	local buttonText = Instance.new("TextLabel")
+	buttonText.Size = UDim2.new(1, 0, 0.3, 0)
+	buttonText.Position = UDim2.new(0, 0, 1, 2)
+	buttonText.BackgroundTransparency = 1
+	buttonText.Font = Enum.Font.GothamBold
+	buttonText.Text = "Redeem"
+	buttonText.TextColor3 = Color3.fromRGB(255, 255, 255)
+	buttonText.TextScaled = true
+	buttonText.Parent = floatingButton
+end
+
+-- Toggle panel on click
+if floatingButton then
+	floatingButton.MouseButton1Click:Connect(function()
+		if isOpen then
+			hidePanel()
+			isOpen = false
+		else
+			showPanel()
+			isOpen = true
+		end
+	end)
+end
+
+-- Also close when close button is pressed
+closeBtn.MouseButton1Click:Connect(function()
+	isOpen = false
+end)
+
+-- INITIALIZATION
+checkAdmin()
+
+print("✅ [REDEEM CLIENT] System loaded (Floating Button)")

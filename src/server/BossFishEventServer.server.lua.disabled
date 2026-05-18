@@ -1,0 +1,1044 @@
+--[[
+    BOSS FISH EVENT SERVER V2
+    "Fish Monster" Co-op Event System
+    Place in ServerScriptService
+
+    MEKANIK BARU:
+    - Player bebas di mana saja, jalan ke lokasi monster
+    - Tombol "Fish Monster" muncul saat masuk radius
+    - Ready Check: cukup pemain -> countdown -> lempar kail bersamaan
+    - Waiting Bite: suspense 3-5 detik setelah lempar
+    - Pulling: 10-15 detik tap-tap bersama, damage berbasis Rod Power / Boss Strength
+    - Monster 3D muncul dari air saat progress >= 50%
+    - Reward: Monster fish (rarity Monster) + Money + Gems
+]]
+
+local Players         = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService      = game:GetService("RunService")
+
+local DEBUG_ENABLED = false -- Set to true to enable debug output
+local __print = print
+local __warn = warn
+
+local function gatedPrint(...)
+    if DEBUG_ENABLED then
+        __print(...)
+    end
+end
+
+local function gatedWarn(...)
+    if DEBUG_ENABLED then
+        __warn(...)
+    end
+end
+
+local print = gatedPrint
+local warn = gatedWarn
+
+-- MODULE REQUIRES
+local Modules         = ReplicatedStorage:WaitForChild("Modules")
+local BossFishConfig  = require(Modules:WaitForChild("BossFishConfig"))
+local FishingRodConfig = require(Modules:WaitForChild("FishingRod.config"))
+local FishConfig      = require(Modules:WaitForChild("FishConfig"))
+local FishWeightConfig = require(Modules:WaitForChild("FishWeightConfig"))
+local DataHandler     = require(script.Parent:WaitForChild("DataHandler"))
+local NotificationServer = require(script.Parent:WaitForChild("NotificationServer"))
+
+-- REMOTE EVENTS SETUP
+local BossEventComm = ReplicatedStorage:FindFirstChild("BossEventComm")
+if not BossEventComm then
+    BossEventComm = Instance.new("Folder")
+    BossEventComm.Name = "BossEventComm"
+    BossEventComm.Parent = ReplicatedStorage
+end
+
+local function createRemote(name, className)
+    local existing = BossEventComm:FindFirstChild(name)
+    if existing then return existing end
+    local remote = Instance.new(className or "RemoteEvent")
+    remote.Name = name
+    remote.Parent = BossEventComm
+    return remote
+end
+
+-- Server -> Client broadcasts
+local EventAnnounce        = createRemote("BossEventAnnounce")         -- Event announced
+local EventReadyUpdate     = createRemote("BossEventReadyUpdate")       -- Ready player count update
+local EventCastSync        = createRemote("BossEventCastSync")          -- Synchronized cast command
+local EventBiteAlert       = createRemote("BossEventBiteAlert")         -- Monster menggigit!
+local EventStart           = createRemote("BossEventStart")             -- Pull phase started
+local EventProgressUpdate  = createRemote("BossEventProgressUpdate")    -- Progress update
+local EventRageMode        = createRemote("BossEventRageMode")          -- Rage mode
+local EventMonsterAppear   = createRemote("BossEventMonsterAppear")     -- Monster 3D muncul
+local EventEnd             = createRemote("BossEventEnd")               -- Event berakhir
+
+-- Client -> Server
+local EventFishMonsterReady = BossEventComm:FindFirstChild("BossEventFishMonsterReady") or createRemote("BossEventFishMonsterReady")
+local EventQuitParticipate  = BossEventComm:FindFirstChild("BossEventQuitParticipate") or createRemote("BossEventQuitParticipate")
+local EventPlayerTap        = BossEventComm:FindFirstChild("BossEventPlayerTap") or createRemote("BossEventPlayerTap")
+local EventDebugTrigger     = BossEventComm:FindFirstChild("BossEventDebugTrigger") or createRemote("BossEventDebugTrigger")
+
+-- STATE VARIABLES
+local currentState      = BossFishConfig.States.IDLE
+local currentBossName   = nil
+local currentBossConfig = nil
+local currentEventPoint = nil
+local currentProgress   = 0
+local monsterHasAppeared = false
+
+-- Ready system
+local readyPlayers = {} -- {[Player] = rodPower}
+local readyCountdownActive = false
+local readyCountdownEnd    = 0
+
+-- Participants for pulling phase
+local activeParticipants = {} -- {[Player] = {RodPower, Contribution, LastTapTime}}
+
+-- Timing
+local eventStartTime    = 0
+local pullStartTime     = 0
+local lastEventTime     = 0
+local isRageMode        = false
+local rageEndTime       = 0
+local lastRageCheck     = 0
+
+-- No-participants auto-dismiss (5 menit sebelum monster hilang jika tidak ada yang ikut)
+local NO_PLAYERS_DISMISS_TIME = 300  -- 5 menit (detik)
+local noPlayersResetPending   = false
+local noPlayersResetAt        = 0
+
+-- Radial Boat Spawns
+local BossEventArea = nil
+local activeSpawnParts = {}
+local assignedSpawnParts = {}
+
+-- HELPER FUNCTIONS
+
+local function getEventFolder()
+    return workspace:FindFirstChild("Event")
+end
+
+local function getEventPoints(folderName)
+    local eventFolder = getEventFolder()
+    if not eventFolder then
+        warn("⚠️ [BOSS EVENT] workspace.Event folder not found!")
+        return {}
+    end
+    local subFolder = eventFolder:FindFirstChild(folderName)
+    if not subFolder then return {} end
+    local points = {}
+    for _, child in ipairs(subFolder:GetChildren()) do
+        if child.Name == "Event Point" and child:IsA("BasePart") then
+            table.insert(points, child)
+        end
+    end
+    return points
+end
+
+local function pickRandomEventPoint(folderName)
+    local points = getEventPoints(folderName)
+    if #points == 0 then return nil end
+    return points[math.random(1, #points)]
+end
+
+local function getReadyCount()
+    local n = 0
+    for p, _ in pairs(readyPlayers) do
+        if p and p.Parent then n = n + 1 end
+    end
+    return n
+end
+
+local function getParticipantCount()
+    local n = 0
+    for p, _ in pairs(activeParticipants) do
+        if p and p.Parent then n = n + 1 end
+    end
+    return n
+end
+
+local function cleanupReady()
+    for p, _ in pairs(readyPlayers) do
+        if not (p and p.Parent) then
+            readyPlayers[p] = nil
+        end
+    end
+end
+
+local function cleanupParticipants()
+    for p, _ in pairs(activeParticipants) do
+        if not (p and p.Parent) then
+            activeParticipants[p] = nil
+        end
+    end
+end
+
+-- BOATS SPAWN HANDLER
+local function createSpawnSpots(bossPos)
+    BossEventArea = Instance.new("Folder")
+    BossEventArea.Name = "BossEventSpawns"
+    BossEventArea.Parent = workspace
+    
+    activeSpawnParts = {}
+    assignedSpawnParts = {}
+    
+    local numSpots = BossFishConfig.MaxPlayers or 30
+    local radius = BossFishConfig.EventRadius - 20 -- sedikit di dalam arena misal 120 stud
+    local posY = bossPos.Y + 0 -- Relative to center origin (yang sudah diturunkan)
+    
+    for i = 1, numSpots do
+        local angle = math.rad((360 / numSpots) * i)
+        local posX = bossPos.X + math.cos(angle) * radius
+        local posZ = bossPos.Z + math.sin(angle) * radius
+        
+        local part = Instance.new("Part")
+        part.Name = "SpawnSpot_" .. i
+        part.Size = Vector3.new(12, 1, 15)
+        part.CFrame = CFrame.lookAt(Vector3.new(posX, posY, posZ), Vector3.new(bossPos.X, posY, bossPos.Z))
+        part.Anchored = true
+        part.CanCollide = false
+        part.Transparency = 1
+        part.Parent = BossEventArea
+        
+        table.insert(activeSpawnParts, part)
+    end
+end
+
+local function freeBoat(boat)
+    if boat and boat:IsA("Model") then
+        for _, child in pairs(boat:GetDescendants()) do
+            if child:IsA("BasePart") then
+                child.Anchored = false
+            end
+            if child:IsA("Script") and child.Name == "Drive" then
+                child.Disabled = false
+            end
+        end
+    end
+end
+
+local function cleanupSpawnSpots()
+    -- Bebaskan semua perahu yang tadinya dikunci
+    for p, _ in pairs(assignedSpawnParts) do
+        if p and p.Parent then
+            local boatName = (p.Name .. "_Boat")
+            local boat = workspace:FindFirstChild(boatName)
+            freeBoat(boat)
+        end
+    end
+
+    if BossEventArea then
+        BossEventArea:Destroy()
+        BossEventArea = nil
+    end
+    activeSpawnParts = {}
+    assignedSpawnParts = {}
+end
+
+local function assignAndTeleportBoat(player)
+    local assignedPart = nil
+    for _, part in ipairs(activeSpawnParts) do
+        local isUsed = false
+        for _, used in pairs(assignedSpawnParts) do
+            if used == part then isUsed = true; break end
+        end
+        if not isUsed then
+            assignedPart = part
+            break
+        end
+    end
+    
+    if assignedPart then
+        assignedSpawnParts[player] = assignedPart
+        assignedPart.Transparency = 1
+        
+        -- Angkut boat player ke posisi tersebut
+        local boatName = (player.Name .. "_Boat")
+        local boat = workspace:FindFirstChild(boatName)
+        
+        if boat and boat:IsA("Model") then
+            local vehicleSeat = boat:FindFirstChild("VehicleSeat") or boat:FindFirstChildOfClass("VehicleSeat") or boat:FindFirstChild("Drive")
+            
+            -- 1. Eject if seated to clear ownership conflict
+            if vehicleSeat and vehicleSeat:IsA("VehicleSeat") and vehicleSeat.Occupant then
+                vehicleSeat.Occupant.Sit = false
+                task.wait(0.1) -- Give physics engine a tiny moment to split ownership
+            end
+            
+            local targetCFrame = assignedPart.CFrame * CFrame.new(0, 3, 0)
+            
+            -- 2. Freeze every bit of the boat & disable its engine script
+            for _, child in pairs(boat:GetDescendants()) do
+                if child:IsA("BasePart") then
+                    child.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+                    child.AssemblyAngularVelocity = Vector3.new(0, 0, 0)
+                    child.Anchored = true
+                end
+                if child:IsA("BodyVelocity") or child:IsA("BodyGyro") then
+                    pcall(function() child.Velocity = Vector3.new(0,0,0) end)
+                end
+                if child:IsA("Script") and child.Name == "Drive" then
+                    child.Disabled = true
+                end
+            end
+            
+            -- 3. Teleport Model
+            boat:PivotTo(targetCFrame)
+            
+            -- 4. Paksa player TP ke boat lalu duduk
+            if vehicleSeat and player.Character then
+                local hum = player.Character:FindFirstChildOfClass("Humanoid")
+                local hrp = player.Character:FindFirstChild("HumanoidRootPart")
+                if hum and hrp then
+                    hrp.CFrame = targetCFrame + Vector3.new(0, 5, 0)
+                    task.delay(0.1, function()
+                        vehicleSeat:Sit(hum)
+                    end)
+                end
+            end
+        end
+    end
+end
+
+-- Get the Rod Power from a player's equipped rod
+local function getPlayerRodPower(player)
+    local defaultPower = 10
+    pcall(function()
+        -- Try to get current rod from DataHandler
+        local rodId = DataHandler:Get(player, "EquippedRod")
+        if rodId and FishingRodConfig.Rods[rodId] then
+            local rodData = FishingRodConfig.Rods[rodId]
+            defaultPower = rodData.Power or defaultPower
+        end
+    end)
+    return defaultPower
+end
+
+-- Check if player is within event radius
+local function isPlayerInZone(player)
+    if not currentEventPoint then return false end
+    local character = player.Character
+    if not character then return false end
+    local hrp = character:FindFirstChild("HumanoidRootPart")
+    if not hrp then return false end
+    return (hrp.Position - currentEventPoint.Position).Magnitude <= BossFishConfig.EventRadius
+end
+
+-- Send the current ready status to all clients near the event
+local function broadcastReadyStatus()
+    if not currentBossConfig then return end
+    local minP = currentBossConfig.MinPlayers
+    
+    local readyCount = getReadyCount()
+    if BossFishConfig.DebugMode and readyCount > 0 then
+        readyCount = math.max(readyCount, minP) -- Fake ready count for UI jika debug
+    end
+
+    local data = {
+        ReadyCount = readyCount,
+        MinPlayers = minP,
+        MaxPlayers = BossFishConfig.MaxPlayers,
+        BossName   = currentBossName,
+    }
+    EventReadyUpdate:FireAllClients(data)
+end
+
+-- Reset everything back to Idle
+local function resetEvent()
+    currentState        = BossFishConfig.States.IDLE
+    currentBossName     = nil
+    currentBossConfig   = nil
+    currentEventPoint   = nil
+    currentProgress     = 0
+    monsterHasAppeared  = false
+    readyPlayers        = {}
+    activeParticipants  = {}
+    readyCountdownActive = false
+    eventStartTime      = 0
+    pullStartTime       = 0
+    isRageMode          = false
+    rageEndTime         = 0
+    lastRageCheck       = 0
+    noPlayersResetPending = false
+    noPlayersResetAt      = 0
+
+    cleanupSpawnSpots()
+
+    EventEnd:FireAllClients({ State = "cleanup" })
+    print("🔄 [BOSS EVENT] Reset to IDLE")
+end
+
+-- REWARD DISTRIBUTION
+local function distributeRewards()
+    if not currentBossConfig then return end
+
+    local totalContrib = 0
+    for _, pData in pairs(activeParticipants) do
+        totalContrib = totalContrib + (pData.Contribution or 0)
+    end
+    totalContrib = math.max(totalContrib, 1)
+
+    for player, pData in pairs(activeParticipants) do
+        if player and player.Parent then
+            local ratio = math.clamp((pData.Contribution or 0) / totalContrib, 0.05, 1)
+
+            local rewards = currentBossConfig.Rewards
+            local money   = math.floor(math.random(rewards.Money.Min, rewards.Money.Max) * ratio)
+            local gems    = math.floor(math.random(rewards.Gems.Min, rewards.Gems.Max) * ratio)
+            money = math.max(money, math.floor(rewards.Money.Min * 0.2))
+            gems  = math.max(gems, 1)
+
+            -- Give money & gems
+            pcall(function()
+                DataHandler:Increment(player, "Money", money)
+                DataHandler:Increment(player, "Gems", gems)
+
+                -- Give Monster fish to inventory using the same count + weight path as regular fishing.
+                local fishId = rewards.FishId
+                local fishData = fishId and FishConfig.Fish[fishId]
+                if fishData then
+                    local weight = FishWeightConfig.RollRandomWeight(fishId, fishData)
+                    DataHandler:AddFishWeight(player, fishId, weight)
+                    
+                    -- Also mark as discovered
+                    local discovered = DataHandler:Get(player, "DiscoveredFish") or {}
+                    if not discovered[fishId] then
+                        discovered[fishId] = true
+                        DataHandler:Set(player, "DiscoveredFish", discovered)
+                    end
+                end
+
+                DataHandler:SavePlayer(player)
+            end)
+
+            -- leaderstats
+            pcall(function()
+                local ls = player:FindFirstChild("leaderstats")
+                if ls then
+                    local m = ls:FindFirstChild("Money") or ls:FindFirstChild("Gold")
+                    if m then m.Value = m.Value + money end
+                    local g = ls:FindFirstChild("Gems")
+                    if g then g.Value = g.Value + gems end
+                end
+            end)
+
+            -- Notify
+            local fishName = currentBossConfig.Rewards.FishId
+            NotificationServer:Send(player, {
+                Message = string.format(
+                    "🏆 Monster tertangkap! +$%s 💎%d  🐟 Monster Fish: %s",
+                    tostring(money), gems, fishName or "?"
+                ),
+                Type = "success",
+                Duration = 10,
+                CustomColor = currentBossConfig.Color,
+            })
+
+            print(string.format("💰 [BOSS EVENT] %s rewarded: $%d, %d gems (ratio %.2f)",
+                player.Name, money, gems, ratio))
+        end
+    end
+end
+
+-- PHASE 1: ANNOUNCE
+local function announceEvent(bossName, eventPoint)
+    if currentState ~= BossFishConfig.States.IDLE then return false end
+
+    currentBossConfig = BossFishConfig.GetBossConfig(bossName)
+    if not currentBossConfig then
+        warn("⚠️ [BOSS EVENT] Unknown boss: " .. tostring(bossName))
+        return false
+    end
+
+    currentBossName    = bossName
+    currentEventPoint  = eventPoint
+    currentState       = BossFishConfig.States.ANNOUNCING
+    eventStartTime     = tick()
+    monsterHasAppeared = false
+    readyPlayers       = {}
+    activeParticipants = {}
+    -- TURUNKAN seluruh center koordinator arena sebanyak 5 stud di sini:
+    -- Nilai -5 bisa kamu edit kapan saja jika masih kurang ke bawah!
+    local pos = eventPoint.Position - Vector3.new(0, 8, 0)
+    local c   = currentBossConfig.Color
+    local ac  = currentBossConfig.AccentColor
+
+    cleanupSpawnSpots()
+    createSpawnSpots(pos)
+
+    print(string.format("📢 [BOSS EVENT] Announcing %s at %s", currentBossConfig.DisplayName, tostring(pos)))
+
+    EventAnnounce:FireAllClients({
+        BossName         = bossName,
+        BossDisplayName  = currentBossConfig.DisplayName,
+        BossDescription  = currentBossConfig.Description,
+        BossIcon         = currentBossConfig.Icon,
+        BossDifficulty   = currentBossConfig.Difficulty,
+        BossColor        = {c.R, c.G, c.B},
+        BossAccentColor  = {ac.R, ac.G, ac.B},
+        EventPosition    = {pos.X, pos.Y, pos.Z},
+        EventRadius      = BossFishConfig.EventRadius,
+        GatherTime       = BossFishConfig.GatherTime,
+        MinPlayers       = currentBossConfig.MinPlayers,
+    })
+
+    NotificationServer:SendToAll({
+        Message = string.format("%s terdeteksi! Datang ke lokasi dan tekan Fish Monster!", currentBossConfig.DisplayName),
+        Type    = "warning",
+        Duration = 12,
+        Icon    = currentBossConfig.Icon,
+        CustomColor = currentBossConfig.Color,
+    })
+
+    -- Move to Gathering after announce display (3s)
+    task.delay(3, function()
+        if currentState == BossFishConfig.States.ANNOUNCING then
+            currentState = BossFishConfig.States.GATHERING
+            print("🔄 [BOSS EVENT] -> GATHERING")
+        end
+    end)
+
+    return true
+end
+
+-- PHASE 2: GATHERING - broadcast ready status
+local function updateGathering()
+    if currentState ~= BossFishConfig.States.GATHERING then return end
+
+    cleanupReady()
+
+    local elapsed   = tick() - eventStartTime
+    local remaining = math.max(0, BossFishConfig.GatherTime - elapsed)
+
+    broadcastReadyStatus()
+
+    -- Check if enough ready players for countdown
+    local readyCount = getReadyCount()
+    local minP       = currentBossConfig.MinPlayers
+
+    if BossFishConfig.DebugMode and readyCount > 0 then
+        readyCount = math.max(readyCount, minP) -- Bypass min players jika Debug Mode
+    end
+
+    if readyCount >= minP and not readyCountdownActive then
+        -- Start countdown
+        readyCountdownActive = true
+        readyCountdownEnd    = tick() + BossFishConfig.ReadyCountdown
+        print(string.format("⏱️ [BOSS EVENT] Enough players (%d/%d)! Countdown started!", readyCount, minP))
+
+        -- Hanya notify player yang udah siap (bukan semua)
+        for rp, _ in pairs(readyPlayers) do
+            if rp and rp.Parent then
+                NotificationServer:Send(rp, {
+                    Message = string.format("🎣 Cukup pemain! Lempar dalam %ds!", BossFishConfig.ReadyCountdown),
+                    Type    = "info",
+                    Duration = BossFishConfig.ReadyCountdown,
+                    CustomColor = currentBossConfig.Color,
+                })
+            end
+        end
+    end
+
+    -- If countdown active, check if it's done
+    if readyCountdownActive and tick() >= readyCountdownEnd then
+        readyCountdownActive = false
+        -- Proceed to cast phase
+        task.spawn(function()
+            doCastAndBite()
+        end)
+        return
+    end
+
+    -- Gather time expired with not enough players
+    if remaining <= 0 and not readyCountdownActive then
+        if getReadyCount() == 0 then
+            -- Tidak ada satupun pemain yang siap - tunggu 5 menit sebelum monster hilang
+            if not noPlayersResetPending then
+                noPlayersResetPending = true
+                noPlayersResetAt      = tick() + NO_PLAYERS_DISMISS_TIME
+                print(string.format("⏳ [BOSS EVENT] Tidak ada pemain siap. Monster menunggu %ds sebelum hilang...", NO_PLAYERS_DISMISS_TIME))
+            end
+            -- Cek apakah sudah lewat 5 menit
+            if tick() >= noPlayersResetAt then
+                print("❌ [BOSS EVENT] 5 menit lewat tanpa peserta. Monster menghilang.")
+                EventEnd:FireAllClients({ State = "failed", Reason = "no_players_timeout", BossName = currentBossName })
+                lastEventTime = tick()
+                resetEvent()
+            end
+        else
+            -- Ada pemain yang sudah siap tapi kurang dari minimum - reset normal
+            print("❌ [BOSS EVENT] Gather time expired. Not enough players.")
+            for rp, _ in pairs(readyPlayers) do
+                if rp and rp.Parent then
+                    NotificationServer:Send(rp, {
+                        Message = string.format("%s kabur! Tidak cukup pemain!", currentBossConfig.DisplayName),
+                        Type    = "error",
+                        Duration = 5,
+                    })
+                end
+            end
+            EventEnd:FireAllClients({ State = "failed", Reason = "not_enough_players", BossName = currentBossName })
+            lastEventTime = tick()
+            resetEvent()
+        end
+    end
+end
+
+-- PHASE 3: CAST SYNC + BITE WAIT
+function doCastAndBite()
+    if currentState ~= BossFishConfig.States.GATHERING then return end
+    currentState = BossFishConfig.States.READY_CHECK
+
+    -- Register ready players as participants
+    for player, rodPower in pairs(readyPlayers) do
+        if player and player.Parent then
+            activeParticipants[player] = {
+                RodPower     = rodPower,
+                Contribution = 0,
+                LastTapTime  = 0,
+            }
+        end
+    end
+
+    local participantCount = getParticipantCount()
+    if participantCount == 0 then
+        resetEvent()
+        return
+    end
+
+    local pos = currentEventPoint.Position
+
+    print(string.format("🎣 [BOSS EVENT] CAST SYNC! %d player lempar kail!", participantCount))
+
+    -- Fire synchronized cast to participants
+    for player, _ in pairs(activeParticipants) do
+        if player and player.Parent then
+            EventCastSync:FireClient(player, {
+                TargetPosition = {pos.X, pos.Y, pos.Z},
+                BossName       = currentBossName,
+            })
+        end
+    end
+
+    -- Skip bite wait - go directly to pulling after cast
+    currentState = BossFishConfig.States.WAITING_BITE
+    print("⏳ [BOSS EVENT] Cast complete, starting pull immediately!")
+
+    -- Brief pause to let cast animation play (2 seconds instead of 5-15s random)
+    task.wait(2)
+
+    -- Monster bites!
+    if currentState ~= BossFishConfig.States.WAITING_BITE then return end
+
+    print("🦷 [BOSS EVENT] BITE! Pull phase starting!")
+    startPulling()
+end
+
+-- PHASE 4: PULLING
+function startPulling()
+    if currentState ~= BossFishConfig.States.WAITING_BITE then return end
+
+    currentState      = BossFishConfig.States.PULLING
+    currentProgress   = 0
+    pullStartTime     = tick()
+    isRageMode        = false
+    lastRageCheck     = tick()
+
+    local pullTime      = currentBossConfig.PullTime or BossFishConfig.PullTime
+    local bossHealth    = currentBossConfig.Health or 5000
+    local c             = currentBossConfig.Color
+
+    print(string.format("⚡ [BOSS EVENT] PULLING %s! %d players, HP:%d, Time:%ds",
+        currentBossConfig.DisplayName, getParticipantCount(), bossHealth, pullTime))
+
+    -- Fire bite alert + start tap UI
+    EventBiteAlert:FireAllClients({ BossName = currentBossName })
+
+    task.wait(0.5) -- brief delay so bite alert shows
+
+    EventStart:FireAllClients({
+        BossName        = currentBossName,
+        BossHealth      = bossHealth,
+        PullTime        = pullTime,
+        ParticipantCount = getParticipantCount(),
+        BossColor       = {c.R, c.G, c.B},
+        BossIcon        = currentBossConfig.Icon,
+        EventPosition   = {currentEventPoint.Position.X, currentEventPoint.Position.Y, currentEventPoint.Position.Z},
+    })
+
+    -- Notify only participants via default notification
+    for player, _ in pairs(activeParticipants) do
+        if player and player.Parent then
+            NotificationServer:Send(player, {
+                Message = "🦷 MONSTER MENGGIGIT! TAP SEKARANG!",
+                Type    = "success",
+                Duration = 4,
+                CustomColor = currentBossConfig.Color,
+            })
+        end
+    end
+end
+
+-- Pull update (called every 0.1s from main loop)
+local function updatePulling()
+    if currentState ~= BossFishConfig.States.PULLING then return end
+    if not currentBossConfig then return end
+
+    cleanupParticipants()
+
+    local pullTime   = currentBossConfig.PullTime or BossFishConfig.PullTime
+    local bossHealth = currentBossConfig.Health or 5000
+    local elapsed    = tick() - pullStartTime
+    local remaining  = math.max(0, pullTime - elapsed)
+
+    -- Apply progress decay
+    local decayMult  = isRageMode and BossFishConfig.RagePenalty or 1
+    local decayAmount = (BossFishConfig.DecayRate * decayMult * 0.1)
+
+    if BossFishConfig.DebugMode then
+        decayAmount = 0 -- Tidak ada decay bocor jika Debug Mode
+    end
+
+    currentProgress  = math.max(0, currentProgress - decayAmount)
+
+    -- Check rage end
+    if isRageMode and tick() >= rageEndTime then
+        isRageMode = false
+    end
+
+    -- Random rage trigger (check every RageCheckInterval seconds)
+    if not isRageMode and (tick() - lastRageCheck) >= BossFishConfig.RageCheckInterval then
+        lastRageCheck = tick()
+        local rageChance = currentBossConfig.RageModeChance or BossFishConfig.RageModeChance
+        if math.random() < rageChance then
+            isRageMode  = true
+            rageEndTime = tick() + BossFishConfig.RageModeDuration
+            print("🔥 [BOSS EVENT] RAGE MODE!")
+            EventRageMode:FireAllClients({
+                IsRaging  = true,
+                Duration  = BossFishConfig.RageModeDuration,
+                BossName  = currentBossName,
+            })
+        end
+    end
+
+    local progressPct = math.clamp(currentProgress / bossHealth, 0, 1)
+
+    -- Trigger monster 3D appearance at 50% progress
+    if not monsterHasAppeared and progressPct >= BossFishConfig.MonsterAppearProgress then
+        monsterHasAppeared = true
+        print("👹 [BOSS EVENT] Monster appearing from water!")
+        EventMonsterAppear:FireAllClients({
+            BossName    = currentBossName,
+            ModelFolder = currentBossConfig.ModelFolder,
+            ModelScale  = currentBossConfig.ModelScale,
+            ModelOffset = {
+                currentBossConfig.ModelOffset.X,
+                currentBossConfig.ModelOffset.Y,
+                currentBossConfig.ModelOffset.Z
+            },
+            Animations      = currentBossConfig.Animations,
+            AttackInterval  = currentBossConfig.AttackInterval,
+            VfxName         = currentBossConfig.VfxName or "",
+            EventPosition   = {
+                currentEventPoint.Position.X,
+                currentEventPoint.Position.Y,
+                currentEventPoint.Position.Z
+            },
+        })
+    end
+
+    -- Broadcast progress
+    EventProgressUpdate:FireAllClients({
+        Progress         = progressPct,
+        CurrentHP        = currentProgress,
+        MaxHP            = bossHealth,
+        TimeRemaining    = remaining,
+        IsRaging         = isRageMode,
+        ParticipantCount = getParticipantCount(),
+    })
+
+    -- WIN CONDITION
+    if currentProgress >= bossHealth then
+        currentState = BossFishConfig.States.SUCCESS
+        print("🏆 [BOSS EVENT] BOSS DEFEATED!")
+
+        distributeRewards()
+
+        local participantStats = {}
+        local totalContrib = 0
+        for p, data in pairs(activeParticipants) do
+            if p and p.Parent then
+                local contrib = math.floor(data.Contribution or 0)
+                totalContrib = totalContrib + contrib
+                table.insert(participantStats, {
+                    Name = p.Name,
+                    UserId = p.UserId,
+                    Contribution = contrib
+                })
+            end
+        end
+        table.sort(participantStats, function(a, b) return a.Contribution > b.Contribution end)
+
+        EventEnd:FireAllClients({
+            State           = "success",
+            BossName        = currentBossName,
+            BossDisplayName = currentBossConfig.DisplayName,
+            BossColor       = {currentBossConfig.Color.R, currentBossConfig.Color.G, currentBossConfig.Color.B},
+            Stats           = participantStats,
+            TotalContrib    = totalContrib
+        })
+
+        lastEventTime = tick()
+        task.delay(8, resetEvent)
+        return
+    end
+
+    -- FAIL: Time expired
+    if remaining <= 0 then
+        currentState = BossFishConfig.States.FAILED
+        print("❌ [BOSS EVENT] Time expired! Boss escaped!")
+
+        -- Notify only participants
+        for player, _ in pairs(activeParticipants) do
+            if player and player.Parent then
+                NotificationServer:Send(player, {
+                    Message = string.format("%s kabur! Waktu habis!", currentBossConfig.DisplayName),
+                    Type    = "error",
+                    Duration = 6,
+                })
+            end
+        end
+
+        local participantStats = {}
+        local totalContrib = 0
+        for p, data in pairs(activeParticipants) do
+            if p and p.Parent then
+                local contrib = math.floor(data.Contribution or 0)
+                totalContrib = totalContrib + contrib
+                table.insert(participantStats, {
+                    Name = p.Name,
+                    UserId = p.UserId,
+                    Contribution = contrib
+                })
+            end
+        end
+        table.sort(participantStats, function(a, b) return a.Contribution > b.Contribution end)
+
+        EventEnd:FireAllClients({
+            State           = "failed",
+            Reason          = "time_expired",
+            BossName        = currentBossName,
+            BossDisplayName = currentBossConfig.DisplayName,
+            Stats           = participantStats,
+            TotalContrib    = totalContrib
+        })
+
+        lastEventTime = tick()
+        task.delay(5, resetEvent)
+        return
+    end
+
+    -- FAIL: All players left during pull phase
+    if getParticipantCount() == 0 then
+        if not noPlayersResetPending then
+            noPlayersResetPending = true
+            noPlayersResetAt      = tick() + NO_PLAYERS_DISMISS_TIME
+            print(string.format("⏳ [BOSS EVENT] Semua peserta keluar! Monster menunggu %ds sebelum hilang...", NO_PLAYERS_DISMISS_TIME))
+        end
+        if tick() >= noPlayersResetAt then
+            print("❌ [BOSS EVENT] 5 menit lewat, semua peserta keluar. Monster menghilang.")
+            EventEnd:FireAllClients({ State = "failed", Reason = "all_quit", BossName = currentBossName, Stats = {}, TotalContrib = 0 })
+            lastEventTime = tick()
+            task.delay(3, resetEvent)
+        end
+    end
+end
+
+-- CLIENT EVENT HANDLERS
+
+-- Player presses "Fish Monster" button
+EventFishMonsterReady.OnServerEvent:Connect(function(player)
+    -- Only accept during Gathering
+    if currentState ~= BossFishConfig.States.GATHERING then return end
+    if not currentBossConfig then return end
+
+    -- Validate player is in zone
+    if not isPlayerInZone(player) then return end
+
+    -- Validate not already ready / max cap
+    if readyPlayers[player] then return end
+    if getReadyCount() >= BossFishConfig.MaxPlayers then return end
+
+    -- Batalkan timer 5-menit jika ada (ada pemain baru join!)
+    if noPlayersResetPending then
+        noPlayersResetPending = false
+        noPlayersResetAt      = 0
+        print("✅ [BOSS EVENT] Pemain baru siap — timer 5-menit dibatalkan.")
+    end
+
+    -- Get rod power
+    local rodPower = getPlayerRodPower(player)
+    readyPlayers[player] = rodPower
+
+    -- Dudukkan di spot
+    assignAndTeleportBoat(player)
+
+    print(string.format("✋ [BOSS EVENT] %s is READY (Pull Power: %d) — %d/%d",
+        player.Name, rodPower, getReadyCount(), currentBossConfig.MinPlayers))
+
+    broadcastReadyStatus()
+
+    NotificationServer:Send(player, {
+        Message = string.format("🎣 Siap! Menunggu %d pemain lagi...",
+            math.max(0, currentBossConfig.MinPlayers - getReadyCount())),
+        Type    = "info",
+        Duration = 5,
+        CustomColor = currentBossConfig.Color,
+    })
+end)
+
+-- Player presses "Quit Participate" button
+EventQuitParticipate.OnServerEvent:Connect(function(player)
+    -- Only accept during Gathering
+    if currentState ~= BossFishConfig.States.GATHERING then return end
+
+    if readyPlayers[player] then
+        readyPlayers[player] = nil
+        
+        -- Unassign & free boat
+        local assignedPart = assignedSpawnParts[player]
+        if assignedPart then
+            assignedPart.Transparency = 1
+            assignedSpawnParts[player] = nil
+        end
+        
+        local boatName = (player.Name .. "_Boat")
+        local boat = workspace:FindFirstChild(boatName)
+        if boat and boat:IsA("Model") then
+             freeBoat(boat)
+        end
+        
+        print(string.format("🏃 [BOSS EVENT] %s quit participation.", player.Name))
+        broadcastReadyStatus()
+    end
+end)
+
+-- Player tap during pull phase
+EventPlayerTap.OnServerEvent:Connect(function(player)
+    if currentState ~= BossFishConfig.States.PULLING then return end
+
+    local pData = activeParticipants[player]
+    if not pData then return end
+
+    -- Cooldown check
+    local now = tick()
+    if (now - pData.LastTapTime) < BossFishConfig.ClickCooldown then return end
+    pData.LastTapTime = now
+
+    -- Damage = RodPower / BossStrength * 10 (normalized to be meaningful)
+    local rodPower    = pData.RodPower or 10
+    local bossStr     = currentBossConfig.Strength or 3000
+    local damage      = (rodPower / bossStr) * 10
+
+    -- Rage bonus for fast tappers
+    if isRageMode then
+        damage = damage * 1.5
+    end
+
+    -- DEBUG MODE: Damage di-boost SEDIKIT saja, agar gamer butuh tap tap BANYAK.
+    if BossFishConfig.DebugMode then
+        local bossHealth = currentBossConfig.Health or 5000
+        -- Butuh 50 - 60 tap untuk bisa full (0.016 = 1.6% per tap) karena waktu 20 detik itu panjang
+        damage = bossHealth * 0.018 
+    end
+
+    currentProgress        = currentProgress + damage
+    pData.Contribution     = pData.Contribution + damage
+end)
+
+EventDebugTrigger.OnServerEvent:Connect(function(player)
+    if not BossFishConfig.DebugMode then return end
+    
+    if currentState ~= BossFishConfig.States.IDLE then
+        -- Force cleanup current event before spawning new one
+        print("🛠️ [DEBUG] Forcing reset of current event!")
+        resetEvent()
+        task.wait(1)
+    end
+    
+    print("🛠️ [DEBUG] Triggering Boss Event manually by " .. player.Name)
+    local bossNames = BossFishConfig.GetBossNames()
+    if #bossNames > 0 then
+        local chosen = bossNames[math.random(1, #bossNames)]
+        local pt = pickRandomEventPoint(chosen) or pickRandomEventPoint("RandomEvent")
+        if pt then announceEvent(chosen, pt) end
+    end
+end)
+
+-- Player disconnect cleanup
+Players.PlayerRemoving:Connect(function(player)
+    readyPlayers[player]       = nil
+    activeParticipants[player] = nil
+end)
+
+-- MAIN UPDATE LOOP (10 Hz)
+task.spawn(function()
+    local UPDATE_INTERVAL = 0.1
+    while true do
+        task.wait(UPDATE_INTERVAL)
+        if currentState == BossFishConfig.States.GATHERING then
+            updateGathering()
+        elseif currentState == BossFishConfig.States.PULLING then
+            updatePulling()
+        end
+    end
+end)
+
+-- AUTO-TRIGGER LOOP
+task.spawn(function()
+    task.wait(60) -- Wait for server to settle
+    while true do
+        if currentState == BossFishConfig.States.IDLE then
+            local elapsed = tick() - lastEventTime
+            if elapsed >= BossFishConfig.EventCooldown and #Players:GetPlayers() >= 1 then
+                print("⏰ [BOSS EVENT] Auto-triggering random event...")
+                local bossNames = BossFishConfig.GetBossNames()
+                if #bossNames > 0 then
+                    local chosen = bossNames[math.random(1, #bossNames)]
+                    local pt     = pickRandomEventPoint(chosen)
+                    if not pt then pt = pickRandomEventPoint("RandomEvent") end
+                    if pt then announceEvent(chosen, pt) end
+                end
+            end
+        end
+        task.wait(30)
+    end
+end)
+
+-- ADMIN / DEBUG API
+_G.BossFishEvent = {
+    TriggerRandom = function()
+        local bossNames = BossFishConfig.GetBossNames()
+        if #bossNames == 0 then return false end
+        local chosen = bossNames[math.random(1, #bossNames)]
+        local pt = pickRandomEventPoint(chosen) or pickRandomEventPoint("RandomEvent")
+        if pt then return announceEvent(chosen, pt) end
+        return false
+    end,
+
+    TriggerBoss = function(bossName)
+        local pt = pickRandomEventPoint(bossName) or pickRandomEventPoint("RandomEvent")
+        if pt then return announceEvent(bossName, pt) end
+        return false
+    end,
+
+    Reset        = resetEvent,
+    GetState     = function() return currentState end,
+    GetProgress  = function() return currentProgress end,
+    GetReady     = function() return getReadyCount() end,
+    GetParticipants = function() return getParticipantCount() end,
+}
+
+print("✅ [BOSS FISH EVENT SERVER V2] Loaded and ready — Fish Monster system active!")

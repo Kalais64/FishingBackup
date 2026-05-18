@@ -1,0 +1,1114 @@
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TeleportService = game:GetService("TeleportService")
+local MemoryStoreService = game:GetService("MemoryStoreService")
+local MessagingService = game:GetService("MessagingService")
+local HttpService = game:GetService("HttpService")
+local RunService = game:GetService("RunService")
+
+local Config = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("SeaLobbyConfig"))
+local NotificationService = require(script.Parent:WaitForChild("NotificationServer"))
+
+local remotesFolder = ReplicatedStorage:FindFirstChild(Config.REMOTE_FOLDER)
+if not remotesFolder then
+	remotesFolder = Instance.new("Folder")
+	remotesFolder.Name = Config.REMOTE_FOLDER
+	remotesFolder.Parent = ReplicatedStorage
+end
+
+local function ensureRemote(className, name)
+	local remote = remotesFolder:FindFirstChild(name)
+	if remote and remote.ClassName == className then
+		return remote
+	end
+
+	if remote then
+		remote:Destroy()
+	end
+
+	remote = Instance.new(className)
+	remote.Name = name
+	remote.Parent = remotesFolder
+	return remote
+end
+
+local requestSeaEvent = ensureRemote("RemoteEvent", Config.REMOTE_REQUEST_SEA)
+local joinByCodeEvent = ensureRemote("RemoteEvent", Config.REMOTE_JOIN_CODE)
+local setShareCodeEvent = ensureRemote("RemoteEvent", Config.REMOTE_SET_SHARE_CODE)
+local returnToBaseEvent = ensureRemote("RemoteEvent", Config.REMOTE_RETURN_BASE)
+local clientNotificationEvent = ensureRemote("RemoteEvent", Config.REMOTE_CLIENT_NOTIFICATION)
+local getInfoFunction = ensureRemote("RemoteFunction", Config.REMOTE_GET_INFO)
+
+local publicPoolMap = MemoryStoreService:GetSortedMap(Config.MEMORY_STORE_PUBLIC_POOL_MAP)
+local seaRegistryMap = MemoryStoreService:GetSortedMap(Config.MEMORY_STORE_SEA_REGISTRY_MAP)
+local baseRegistryMap = MemoryStoreService:GetSortedMap(Config.MEMORY_STORE_BASE_REGISTRY_MAP)
+local customCodeMap = MemoryStoreService:GetSortedMap(Config.MEMORY_STORE_CUSTOM_CODE_MAP)
+local playerTrackerMap = MemoryStoreService:GetSortedMap(Config.MEMORY_STORE_PLAYER_TRACKER_MAP)
+local privateBaseRebirthMap = MemoryStoreService:GetSortedMap(Config.MEMORY_STORE_PRIVATE_BASE_REBIRTH_MAP)
+
+local currentPlaceId = game.PlaceId
+local isSeaPlace = Config.IsSeaPlace(currentPlaceId)
+local isBasePlace = Config.IsBasePlace(currentPlaceId)
+local serverOriginId = HttpService:GenerateGUID(false)
+
+local returnAccessCode = nil
+local publicSeaAccessCode = nil
+local privateSeaAccessCode = nil
+local currentShareCode = nil
+local ownerJoinTargetCode = nil
+local privateOwnerUserId = nil
+local teleportingToSea = {}
+local teleportingToBase = {}
+local cooldowns = {}
+
+local mySeaAccessCode = nil
+local mySeaCustomCode = nil
+local mySeaOwnerUserId = nil
+local mySeaMode = nil
+local sourceByUserId = {}
+local customCodeSubscription = nil
+
+-- Rebirth: variabel ini diisi jika server ini adalah reserved server pengganti VIP server yg sudah mati
+local isRebirthPrivateServer = false
+local originalPrivateServerId = nil  -- PrivateServerId VIP asli
+local myOwnRebirthAccessCode = nil   -- access code server ini (dipakai untuk refresh rebirth map)
+
+local function log(scope, message)
+	print(string.format("[SEA LOBBY:%s] %s", scope, message))
+end
+
+local function warnLog(scope, message)
+	warn(string.format("[SEA LOBBY:%s] %s", scope, message))
+end
+
+local function isUnavailablePublicInstanceError(err)
+	local message = string.lower(tostring(err or ""))
+	return string.find(message, "771", 1, true) ~= nil
+		or string.find(message, "server is no longer available", 1, true) ~= nil
+		or string.find(message, "tidak lagi tersedia", 1, true) ~= nil
+end
+
+local function encode(data)
+	local ok, result = pcall(function()
+		return HttpService:JSONEncode(data)
+	end)
+	return ok and result or nil
+end
+
+local function decode(rawValue)
+	if type(rawValue) == "table" then
+		return rawValue
+	end
+
+	if type(rawValue) ~= "string" or rawValue == "" then
+		return nil
+	end
+
+	local ok, result = pcall(function()
+		return HttpService:JSONDecode(rawValue)
+	end)
+
+	if ok and type(result) == "table" then
+		return result
+	end
+
+	return nil
+end
+
+local function memorySet(map, key, data, expirySeconds)
+	local payload = encode(data)
+	if not payload then
+		return false, "JSON encode failed"
+	end
+
+	local ok, err = pcall(function()
+		map:SetAsync(key, payload, expirySeconds or Config.MEMORY_STORE_EXPIRY, os.time())
+	end)
+
+	return ok, err
+end
+
+local function memoryGet(map, key)
+	local ok, result = pcall(function()
+		return map:GetAsync(key)
+	end)
+
+	if not ok then
+		return nil, result
+	end
+
+	return decode(result), nil
+end
+
+local function memoryRemove(map, key)
+	local ok, err = pcall(function()
+		map:RemoveAsync(key)
+	end)
+	return ok, err
+end
+
+local function isFresh(entry, staleSeconds)
+	if type(entry) ~= "table" then
+		return false
+	end
+
+	local updatedAt = tonumber(entry.updatedAt or entry.createdAt)
+	if not updatedAt then
+		return false
+	end
+
+	return (os.time() - updatedAt) <= staleSeconds
+end
+
+local function trim(value)
+	if type(value) ~= "string" then
+		return ""
+	end
+
+	return string.match(value, "^%s*(.-)%s*$") or ""
+end
+
+local function normalizeShareCode(rawCode)
+	local code = trim(rawCode)
+	if code == "" then
+		return nil, "Code lobby wajib diisi."
+	end
+
+	if #code < Config.CUSTOM_CODE_MIN_LENGTH then
+		return nil, string.format("Code lobby minimal %d karakter.", Config.CUSTOM_CODE_MIN_LENGTH)
+	end
+
+	if #code > Config.CUSTOM_CODE_MAX_LENGTH then
+		return nil, string.format("Code lobby maksimal %d karakter.", Config.CUSTOM_CODE_MAX_LENGTH)
+	end
+
+	if not string.match(code, "^[%w_-]+$") then
+		return nil, "Gunakan huruf, angka, '-' atau '_' untuk code lobby."
+	end
+
+	return string.upper(code), nil
+end
+
+local function normalizeOptionalShareCode(rawCode)
+	local code = trim(rawCode)
+	if code == "" then
+		return nil, nil
+	end
+
+	return normalizeShareCode(code)
+end
+
+local function notifyClient(player, title, message, isError)
+	if player and player.Parent then
+		clientNotificationEvent:FireClient(player, {
+			Title = title or "Sea Lobby",
+			Message = message or "",
+			IsError = isError == true,
+		})
+
+		if NotificationService then
+			NotificationService:Send(player, {
+				Message = message or "",
+				Type = isError and "error" or "success",
+				Duration = 4,
+			})
+		end
+	end
+end
+
+local function checkRateLimit(player, actionName, cooldownSeconds)
+	local key = tostring(player.UserId) .. ":" .. actionName
+	local now = os.clock()
+	local lastFire = cooldowns[key]
+
+	if lastFire and (now - lastFire) < cooldownSeconds then
+		return false, math.ceil(cooldownSeconds - (now - lastFire))
+	end
+
+	cooldowns[key] = now
+	return true, 0
+end
+
+local function getPrivateServerOwnerUserId()
+	if game.PrivateServerOwnerId and game.PrivateServerOwnerId > 0 then
+		return game.PrivateServerOwnerId
+	end
+
+	if privateOwnerUserId then
+		return privateOwnerUserId
+	end
+
+	if RunService:IsStudio() then
+		local firstPlayer = Players:GetPlayers()[1]
+		return firstPlayer and firstPlayer.UserId or nil
+	end
+
+	return nil
+end
+
+local function isPrivateBaseServer()
+	if not isBasePlace then
+		return false
+	end
+
+	if game.PrivateServerId == nil or game.PrivateServerId == "" then
+		return false
+	end
+
+	-- VIP server asli ATAU reserved server yang menjadi rebirth pengganti VIP
+	return (game.PrivateServerOwnerId ~= nil and game.PrivateServerOwnerId > 0) or isRebirthPrivateServer
+end
+
+local function shouldUseReservedBaseReturn()
+	return isBasePlace and not isPrivateBaseServer()
+end
+
+local function canManageShareCode(player)
+	if not isPrivateBaseServer() then
+		return false
+	end
+
+	local ownerUserId = getPrivateServerOwnerUserId()
+	return ownerUserId ~= nil and player.UserId == ownerUserId
+end
+
+local function reserveServer(placeId, label)
+	if type(placeId) ~= "number" or placeId <= 0 then
+		return nil, label .. " Place ID belum valid."
+	end
+
+	local ok, result = pcall(function()
+		return TeleportService:ReserveServer(placeId)
+	end)
+
+	if ok and type(result) == "string" and result ~= "" then
+		return result, nil
+	end
+
+	return nil, tostring(result)
+end
+
+local function ensureReturnAccessCode()
+	if not shouldUseReservedBaseReturn() then
+		return nil, nil
+	end
+
+	if returnAccessCode then
+		return returnAccessCode, nil
+	end
+
+	local accessCode, err = reserveServer(currentPlaceId, "Base return")
+	if not accessCode then
+		warnLog("BASE", "Gagal membuat return code: " .. tostring(err))
+		return nil, err
+	end
+
+	returnAccessCode = accessCode
+	log("BASE", "Return code siap untuk server ini.")
+	return returnAccessCode, nil
+end
+
+local function writeBaseRegistry()
+	if not isBasePlace then
+		return
+	end
+
+	local data = {
+		jobId = game.JobId,
+		placeId = currentPlaceId,
+		privateServerId = game.PrivateServerId,
+		privateOwnerUserId = getPrivateServerOwnerUserId(),
+		returnAccessCode = returnAccessCode,
+		shareCode = currentShareCode,
+		joinTargetCode = ownerJoinTargetCode,
+		originId = serverOriginId,
+		playerCount = #Players:GetPlayers(),
+		maxPlayers = Config.PLACE_1_MAX_PLAYERS,
+		updatedAt = os.time(),
+	}
+
+	local ok, err = memorySet(baseRegistryMap, game.JobId ~= "" and game.JobId or serverOriginId, data)
+	if not ok then
+		warnLog("BASE", "Gagal update registry base: " .. tostring(err))
+	end
+end
+
+local function writeSeaRegistry()
+	if not isSeaPlace then
+		return
+	end
+
+	local key = mySeaAccessCode or game.PrivateServerId or game.JobId
+	if not key or key == "" then
+		return
+	end
+
+	local playerCount = #Players:GetPlayers()
+	local data = {
+		accessCode = mySeaAccessCode,
+		customCode = mySeaCustomCode,
+		ownerUserId = mySeaOwnerUserId,
+		jobId = game.JobId,
+		placeId = currentPlaceId,
+		playerCount = playerCount,
+		slotsRemaining = math.max(Config.PLACE_2_MAX_PLAYERS - playerCount, 0),
+		maxPlayers = Config.PLACE_2_MAX_PLAYERS,
+		updatedAt = os.time(),
+	}
+
+	local ok, err = memorySet(seaRegistryMap, key, data)
+	if not ok then
+		warnLog("SEA", "Gagal update registry sea: " .. tostring(err))
+	end
+
+	if mySeaMode == "Public" and mySeaAccessCode and mySeaAccessCode ~= "" then
+		memorySet(publicPoolMap, Config.MEMORY_STORE_PUBLIC_POOL_KEY, {
+			accessCode = mySeaAccessCode,
+			jobId = game.JobId,
+			playerCount = playerCount,
+			maxPlayers = Config.PLACE_2_MAX_PLAYERS,
+			updatedAt = os.time(),
+		})
+	end
+end
+
+local function trackerSet(player, placeNumber, extraData)
+	local data = {
+		userId = player.UserId,
+		place = placeNumber,
+		placeId = currentPlaceId,
+		jobId = game.JobId,
+		updatedAt = os.time(),
+	}
+
+	if extraData then
+		for key, value in pairs(extraData) do
+			data[key] = value
+		end
+	end
+
+	local ok, err = memorySet(playerTrackerMap, tostring(player.UserId), data)
+	if not ok then
+		warnLog("TRACKER", "Gagal update tracker " .. player.Name .. ": " .. tostring(err))
+	end
+end
+
+local function trackerRemove(player)
+	memoryRemove(playerTrackerMap, tostring(player.UserId))
+end
+
+local function refreshPlayerTracker(player)
+	if isSeaPlace then
+		if teleportingToBase[player.UserId] then
+			return
+		end
+
+		local source = sourceByUserId[player.UserId]
+		trackerSet(player, 2, {
+			mode = (source and source.mode) or mySeaMode or "Sea",
+			accessCode = mySeaAccessCode,
+			customCode = (source and source.customCode) or mySeaCustomCode,
+		})
+		return
+	end
+
+	if teleportingToSea[player.UserId] then
+		return
+	end
+
+	trackerSet(player, 1, { mode = "Base" })
+end
+
+local function getCustomCodeTopic(accessCode)
+	return Config.MESSAGING_CUSTOM_CODE_TOPIC_PREFIX .. tostring(accessCode)
+end
+
+local function publishCustomCodeSync(accessCode, customCode, ownerUserId)
+	if not accessCode or accessCode == "" then
+		return
+	end
+
+	pcall(function()
+		MessagingService:PublishAsync(getCustomCodeTopic(accessCode), {
+			customCode = customCode,
+			ownerUserId = ownerUserId,
+			updatedAt = os.time(),
+		})
+	end)
+end
+
+local function subscribeCustomCodeSync(accessCode)
+	if customCodeSubscription or not accessCode or accessCode == "" then
+		return
+	end
+
+	local ok, subscription = pcall(function()
+		return MessagingService:SubscribeAsync(getCustomCodeTopic(accessCode), function(message)
+			local data = message and message.Data
+			if type(data) ~= "table" then
+				return
+			end
+
+			mySeaCustomCode = data.customCode
+			mySeaOwnerUserId = data.ownerUserId
+			writeSeaRegistry()
+		end)
+	end)
+
+	if ok then
+		customCodeSubscription = subscription
+	else
+		warnLog("SEA", "Gagal subscribe code sync: " .. tostring(subscription))
+	end
+end
+
+local function getPublicSeaAccessCode()
+	if publicSeaAccessCode then
+		return publicSeaAccessCode, nil
+	end
+
+	local entry = memoryGet(publicPoolMap, Config.MEMORY_STORE_PUBLIC_POOL_KEY)
+	if entry and entry.accessCode and isFresh(entry, Config.PUBLIC_POOL_STALE_SECONDS) then
+		publicSeaAccessCode = entry.accessCode
+		return publicSeaAccessCode, nil
+	end
+
+	local accessCode, err = reserveServer(Config.PLACE_2_ID, "Public Sea")
+	if not accessCode then
+		return nil, err
+	end
+
+	local data = {
+		accessCode = accessCode,
+		createdByJobId = game.JobId,
+		createdAt = os.time(),
+		updatedAt = os.time(),
+		maxPlayers = Config.PLACE_2_MAX_PLAYERS,
+	}
+
+	local ok, setErr = memorySet(publicPoolMap, Config.MEMORY_STORE_PUBLIC_POOL_KEY, data)
+	if not ok then
+		warnLog("BASE", "Public pool tersimpan lokal saja: " .. tostring(setErr))
+	end
+
+	publicSeaAccessCode = accessCode
+	return publicSeaAccessCode, nil
+end
+
+local function getPrivateSeaAccessCode()
+	if Config.PRIVATE_PLACE_1_USE_PUBLIC_SEA_POOL then
+		return getPublicSeaAccessCode()
+	end
+
+	if privateSeaAccessCode then
+		return privateSeaAccessCode, nil
+	end
+
+	local accessCode, err = reserveServer(Config.PLACE_2_ID, "Private Sea")
+	if not accessCode then
+		return nil, err
+	end
+
+	privateSeaAccessCode = accessCode
+	return privateSeaAccessCode, nil
+end
+
+local function buildBaseTeleportData(mode, accessCode, customCode, customOwnerUserId)
+	local returnCode = ensureReturnAccessCode()
+	return {
+		seaLobby = true,
+		mode = mode,
+		reservedAccessCode = accessCode,
+		basePlaceId = currentPlaceId,
+		seaPlaceId = Config.PLACE_2_ID,
+		sourcePlaceId = currentPlaceId,
+		sourceJobId = game.JobId,
+		sourceIsPrivate = isPrivateBaseServer(),
+		sourcePrivateServerId = originalPrivateServerId or game.PrivateServerId,
+		privateOwnerUserId = getPrivateServerOwnerUserId(),
+		sourceReturnCode = returnCode,
+		originId = serverOriginId,
+		customCode = customCode,
+		customOwnerUserId = customOwnerUserId,
+		systemVersion = Config.SYSTEM_VERSION,
+	}
+end
+
+local function teleportPlayerToSea(player, accessCode, mode, customCode, customOwnerUserId)
+	if isSeaPlace then
+		notifyClient(player, "Sea Lobby", "Kamu sudah berada di Sea.", true)
+		return false
+	end
+
+	if not accessCode or accessCode == "" then
+		notifyClient(player, "Sea Lobby", "Access code Sea belum siap.", true)
+		return false
+	end
+
+	local teleportData = buildBaseTeleportData(mode, accessCode, customCode, customOwnerUserId)
+	player:SetAttribute(Config.TELEPORTING_TO_SEA_ATTRIBUTE, true)
+	teleportingToSea[player.UserId] = true
+	trackerSet(player, 2, {
+		mode = mode,
+		accessCode = accessCode,
+		customCode = customCode,
+	})
+
+	local ok, err = pcall(function()
+		local options = Instance.new("TeleportOptions")
+		options.ReservedServerAccessCode = accessCode
+		options:SetTeleportData(teleportData)
+		TeleportService:TeleportAsync(Config.PLACE_2_ID, { player }, options)
+	end)
+
+	if ok then
+		log("BASE", string.format("%s teleport ke Sea (%s).", player.Name, mode))
+		return true
+	end
+
+	player:SetAttribute(Config.TELEPORTING_TO_SEA_ATTRIBUTE, false)
+	teleportingToSea[player.UserId] = nil
+	trackerSet(player, 1, { mode = "Base" })
+	notifyClient(player, "Sea Lobby", "Teleport gagal: " .. tostring(err), true)
+	warnLog("BASE", "Teleport gagal untuk " .. player.Name .. ": " .. tostring(err))
+	return false
+end
+
+local function saveShareCode(player, rawCode)
+	if not canManageShareCode(player) then
+		notifyClient(player, "Sea Lobby", "Hanya owner private server yang bisa mengatur code lobby.", true)
+		return
+	end
+
+	local customCode, validationError = normalizeShareCode(rawCode)
+	if not customCode then
+		notifyClient(player, "Sea Lobby", validationError, true)
+		return
+	end
+
+	local accessCode, accessError = getPrivateSeaAccessCode()
+	if not accessCode then
+		notifyClient(player, "Sea Lobby", "Private Sea belum siap: " .. tostring(accessError), true)
+		return
+	end
+
+	local returnCode = ensureReturnAccessCode()
+	local ownerUserId = getPrivateServerOwnerUserId() or player.UserId
+	local entry = {
+		code = customCode,
+		accessCode = accessCode,
+		createdByUserId = ownerUserId,
+		sourceJobId = game.JobId,
+		sourcePlaceId = currentPlaceId,
+		sourcePrivateServerId = game.PrivateServerId,
+		returnAccessCode = returnCode,
+		originId = serverOriginId,
+		updatedAt = os.time(),
+		maxPlayers = Config.PLACE_2_MAX_PLAYERS,
+	}
+
+	if currentShareCode and currentShareCode ~= customCode then
+		memoryRemove(customCodeMap, currentShareCode)
+	end
+
+	local ok, err = memorySet(customCodeMap, customCode, entry)
+	if not ok then
+		notifyClient(player, "Sea Lobby", "Gagal menyimpan code lobby: " .. tostring(err), true)
+		return
+	end
+
+	currentShareCode = customCode
+	publishCustomCodeSync(accessCode, customCode, ownerUserId)
+	writeBaseRegistry()
+	notifyClient(player, "Sea Lobby", "Code lobby aktif: " .. customCode, false)
+end
+
+local function refreshCurrentShareCode()
+	if not currentShareCode or currentShareCode == "" or not privateSeaAccessCode then
+		return
+	end
+
+	local ownerUserId = getPrivateServerOwnerUserId()
+	local returnCode = returnAccessCode or ensureReturnAccessCode()
+	local entry = {
+		code = currentShareCode,
+		accessCode = privateSeaAccessCode,
+		createdByUserId = ownerUserId,
+		sourceJobId = game.JobId,
+		sourcePlaceId = currentPlaceId,
+		sourcePrivateServerId = game.PrivateServerId,
+		returnAccessCode = returnCode,
+		originId = serverOriginId,
+		updatedAt = os.time(),
+		maxPlayers = Config.PLACE_2_MAX_PLAYERS,
+	}
+
+	local ok, err = memorySet(customCodeMap, currentShareCode, entry)
+	if not ok then
+		warnLog("BASE", "Gagal refresh code lobby: " .. tostring(err))
+	end
+end
+
+local function resolveCustomCode(rawCode)
+	local customCode, validationError = normalizeShareCode(rawCode)
+	if not customCode then
+		return nil, nil, validationError
+	end
+
+	local entry, err = memoryGet(customCodeMap, customCode)
+	if not entry then
+		return nil, customCode, err or "Code lobby tidak ditemukan."
+	end
+
+	if not entry.accessCode or entry.accessCode == "" then
+		return nil, customCode, "Code lobby belum memiliki Sea server."
+	end
+
+	if not isFresh(entry, Config.MEMORY_STORE_EXPIRY) then
+		memoryRemove(customCodeMap, customCode)
+		return nil, customCode, "Code lobby sudah kedaluwarsa."
+	end
+
+	return entry, customCode, nil
+end
+
+local function setOwnerJoinTargetCode(player, rawCode)
+	if not canManageShareCode(player) then
+		notifyClient(player, "Sea Lobby", "Hanya owner private server yang bisa menentukan target join code.", true)
+		return
+	end
+
+	local customCode, validationError = normalizeOptionalShareCode(rawCode)
+	if validationError then
+		notifyClient(player, "Sea Lobby", validationError, true)
+		return
+	end
+
+	if not customCode then
+		ownerJoinTargetCode = nil
+		writeBaseRegistry()
+		notifyClient(player, "Sea Lobby", "Target join code dikosongkan. Join Sea Lobby akan memakai lobby private server ini.", false)
+		return
+	end
+
+	local entry, resolvedCode, err = resolveCustomCode(customCode)
+	if not entry then
+		notifyClient(player, "Sea Lobby", err or "Code lobby target tidak valid.", true)
+		return
+	end
+
+	ownerJoinTargetCode = resolvedCode
+	writeBaseRegistry()
+	notifyClient(player, "Sea Lobby", "Target join code aktif: " .. resolvedCode .. ". Semua pemain private server akan menuju lobby ini.", false)
+end
+
+local function returnPlayerToBase(player)
+	if not isSeaPlace then
+		notifyClient(player, "Sea Lobby", "Kamu sudah berada di Base.", true)
+		return
+	end
+
+	local source = sourceByUserId[player.UserId]
+	local basePlaceId = (source and source.sourcePlaceId) or (source and source.basePlaceId) or Config.PLACE_1_ID
+	local sourceJobId = source and source.sourceJobId
+	local sourceIsPrivate = source and source.sourceIsPrivate == true
+	local sourcePrivateServerId = source and source.sourcePrivateServerId
+	local returnCode = source and source.sourceReturnCode
+
+	if type(basePlaceId) ~= "number" or basePlaceId <= 0 then
+		notifyClient(player, "Sea Lobby", "Base Place ID belum valid.", true)
+		return
+	end
+
+	teleportingToBase[player.UserId] = true
+	trackerSet(player, 1, { mode = "ReturnFromSea" })
+	player:SetAttribute(Config.TELEPORTING_TO_SEA_ATTRIBUTE, false)
+
+	local teleportPayload = {
+		seaLobbyReturn = true,
+		fromSeaJobId = game.JobId,
+		customCode = source and source.customCode or mySeaCustomCode,
+		originId = source and source.originId or nil,
+		returnedAt = os.time(),
+	}
+
+	local sourcePrivateOwnerUserId = source and source.privateOwnerUserId
+
+	local ok, err
+	if sourceIsPrivate then
+		if type(sourcePrivateServerId) == "string" and sourcePrivateServerId ~= "" then
+			-- Hindari TeleportToPrivateServer karena error 769 bisa terjadi async dan tidak tertangkap pcall.
+			-- Untuk private return, selalu gunakan reserved access code dari rebirth map.
+			local rebirthEntry = memoryGet(privateBaseRebirthMap, sourcePrivateServerId)
+			local rebirthCode = nil
+
+			if rebirthEntry and type(rebirthEntry.accessCode) == "string" and rebirthEntry.accessCode ~= "" then
+				rebirthCode = rebirthEntry.accessCode
+				teleportPayload.privateOwnerUserId = rebirthEntry.ownerUserId or sourcePrivateOwnerUserId
+				log("SEA", string.format("%s: rebirth server ditemukan, teleport ke server private rebirth.", player.Name))
+			else
+				local newCode, reserveErr = reserveServer(basePlaceId, "Private Base Rebirth")
+				if newCode then
+					rebirthCode = newCode
+					teleportPayload.privateOwnerUserId = sourcePrivateOwnerUserId
+					local rebirthData = {
+						accessCode = newCode,
+						ownerUserId = sourcePrivateOwnerUserId,
+						originalPrivateServerId = sourcePrivateServerId,
+						updatedAt = os.time(),
+					}
+					memorySet(privateBaseRebirthMap, sourcePrivateServerId, rebirthData, Config.PRIVATE_BASE_REBIRTH_EXPIRY)
+					log("SEA", string.format("%s: rebirth server baru dibuat untuk private base.", player.Name))
+				else
+					warnLog("SEA", string.format("Reserve rebirth gagal untuk %s: %s", player.Name, tostring(reserveErr)))
+				end
+			end
+
+			if rebirthCode then
+				teleportPayload.rebirthAccessCode = rebirthCode
+				teleportPayload.sourceOriginalPrivateServerId = sourcePrivateServerId
+				ok, err = pcall(function()
+					local options = Instance.new("TeleportOptions")
+					options.ReservedServerAccessCode = rebirthCode
+					options:SetTeleportData(teleportPayload)
+					TeleportService:TeleportAsync(basePlaceId, { player }, options)
+				end)
+				if not ok then
+					warnLog("SEA", string.format("Rebirth return gagal untuk %s: %s", player.Name, tostring(err)))
+				end
+			end
+		else
+			warnLog("SEA", string.format("%s tidak punya sourcePrivateServerId. Tetap di Sea.", player.Name))
+		end
+
+		-- Private server: jangan fallback ke server publik jika semua langkah di atas gagal
+		if not ok then
+			teleportingToBase[player.UserId] = nil
+			trackerSet(player, 2, { mode = "Sea" })
+			notifyClient(player, "Sea Lobby", "Gagal kembali ke private server. Coba lagi sebentar.", true)
+			return
+		end
+
+	elseif returnCode and returnCode ~= "" then
+		ok, err = pcall(function()
+			local options = Instance.new("TeleportOptions")
+			options.ReservedServerAccessCode = returnCode
+			options:SetTeleportData(teleportPayload)
+			TeleportService:TeleportAsync(basePlaceId, { player }, options)
+		end)
+		if not ok then
+			warnLog("SEA", string.format("Return code gagal untuk %s: %s", player.Name, tostring(err)))
+		end
+	else
+		warnLog("SEA", string.format("%s tidak punya return code. Fallback ke Base public.", player.Name))
+	end
+
+	-- Public fallback (hanya untuk non-private)
+	if not ok then
+		teleportPayload.fallbackBaseServer = true
+		teleportPayload.originSourceJobId = sourceJobId
+		ok, err = pcall(function()
+			local options = Instance.new("TeleportOptions")
+			options:SetTeleportData(teleportPayload)
+			TeleportService:TeleportAsync(basePlaceId, { player }, options)
+		end)
+	end
+
+	if ok then
+		log("SEA", player.Name .. " kembali ke Base.")
+		return
+	end
+
+	teleportingToBase[player.UserId] = nil
+	trackerSet(player, 2, { mode = "Sea" })
+	notifyClient(player, "Sea Lobby", "Gagal kembali ke Base: " .. tostring(err), true)
+end
+
+requestSeaEvent.OnServerEvent:Connect(function(player)
+	local allowed, remaining = checkRateLimit(player, "RequestSea", 5)
+	if not allowed then
+		notifyClient(player, "Sea Lobby", string.format("Tunggu %d detik sebelum teleport lagi.", remaining), true)
+		return
+	end
+
+	local accessCode, err
+	local mode = "Public"
+	local customCode = nil
+	local ownerUserId = nil
+
+	if isPrivateBaseServer() and not Config.PRIVATE_PLACE_1_USE_PUBLIC_SEA_POOL then
+		local targetCode = ownerJoinTargetCode
+		if targetCode and targetCode ~= "" then
+			local entry, resolvedCode, resolveErr = resolveCustomCode(targetCode)
+			if entry then
+				accessCode = entry.accessCode
+				mode = "Code"
+				customCode = resolvedCode
+				ownerUserId = entry.createdByUserId
+			else
+				ownerJoinTargetCode = nil
+				writeBaseRegistry()
+				warnLog("BASE", string.format("Target code owner tidak valid (%s): %s", tostring(targetCode), tostring(resolveErr)))
+				notifyClient(player, "Sea Lobby", "Target code owner tidak valid/kedaluwarsa. Kembali ke private lobby server ini.", false)
+				accessCode, err = getPrivateSeaAccessCode()
+				mode = "Private"
+				customCode = currentShareCode
+				ownerUserId = getPrivateServerOwnerUserId()
+			end
+		else
+			accessCode, err = getPrivateSeaAccessCode()
+			mode = "Private"
+			customCode = currentShareCode
+			ownerUserId = getPrivateServerOwnerUserId()
+		end
+	else
+		accessCode, err = getPublicSeaAccessCode()
+	end
+
+	if not accessCode then
+		notifyClient(player, "Sea Lobby", "Sea server belum siap: " .. tostring(err), true)
+		return
+	end
+
+	notifyClient(player, "Sea Lobby", "Menyiapkan teleport ke Sea...", false)
+	teleportPlayerToSea(player, accessCode, mode, customCode, ownerUserId)
+end)
+
+joinByCodeEvent.OnServerEvent:Connect(function(player, rawCode)
+	local allowed, remaining = checkRateLimit(player, "JoinCode", 5)
+	if not allowed then
+		notifyClient(player, "Sea Lobby", string.format("Tunggu %d detik sebelum join code lagi.", remaining), true)
+		return
+	end
+
+	if not isPrivateBaseServer() then
+		notifyClient(player, "Sea Lobby", "Join dengan code lobby hanya tersedia di private server.", true)
+		return
+	end
+
+	if not canManageShareCode(player) then
+		notifyClient(player, "Sea Lobby", "Hanya owner private server yang bisa menentukan target join code.", true)
+		return
+	end
+
+	setOwnerJoinTargetCode(player, rawCode)
+end)
+
+setShareCodeEvent.OnServerEvent:Connect(function(player, rawCode)
+	local allowed, remaining = checkRateLimit(player, "ShareCode", 3)
+	if not allowed then
+		notifyClient(player, "Sea Lobby", string.format("Tunggu %d detik sebelum simpan code lagi.", remaining), true)
+		return
+	end
+
+	saveShareCode(player, rawCode)
+end)
+
+returnToBaseEvent.OnServerEvent:Connect(function(player)
+	local allowed, remaining = checkRateLimit(player, "ReturnBase", 5)
+	if not allowed then
+		notifyClient(player, "Sea Lobby", string.format("Tunggu %d detik sebelum kembali lagi.", remaining), true)
+		return
+	end
+
+	returnPlayerToBase(player)
+end)
+
+getInfoFunction.OnServerInvoke = function(player)
+	local role = isSeaPlace and "Sea" or "Base"
+	local privateServer = isPrivateBaseServer()
+	local reservedServer = isBasePlace and game.PrivateServerId ~= nil and game.PrivateServerId ~= "" and not privateServer
+	local ownerUserId = getPrivateServerOwnerUserId()
+	local baseReturnReady = isBasePlace and type(currentPlaceId) == "number" and currentPlaceId > 0
+
+	if isBasePlace then
+		return {
+			role = role,
+			systemVersion = Config.SYSTEM_VERSION,
+			placeId = currentPlaceId,
+			basePlaceId = currentPlaceId,
+			seaPlaceId = Config.PLACE_2_ID,
+			serverId = game.JobId,
+			originId = serverOriginId,
+			isPrivateServer = privateServer,
+			isReservedServer = reservedServer,
+			privateOwnerUserId = ownerUserId,
+			canManageShareCode = canManageShareCode(player),
+			canManageJoinTarget = canManageShareCode(player),
+			shareCode = currentShareCode,
+			joinTargetCode = ownerJoinTargetCode,
+			returnReady = baseReturnReady,
+			returnUsesReservedServer = returnAccessCode ~= nil,
+			publicSeaReady = publicSeaAccessCode ~= nil,
+			privateSeaReady = privateSeaAccessCode ~= nil,
+			playerCount = #Players:GetPlayers(),
+			maxPlayers = Config.PLACE_1_MAX_PLAYERS,
+		}
+	end
+
+	local source = sourceByUserId[player.UserId]
+	local playerCount = #Players:GetPlayers()
+	local returnBasePlaceId = (source and source.sourcePlaceId) or (source and source.basePlaceId) or Config.PLACE_1_ID
+	return {
+		role = role,
+		systemVersion = Config.SYSTEM_VERSION,
+		placeId = currentPlaceId,
+		basePlaceId = returnBasePlaceId,
+		seaPlaceId = Config.PLACE_2_ID,
+		serverId = game.JobId,
+		accessCode = mySeaAccessCode or game.PrivateServerId,
+		shareCode = mySeaCustomCode,
+		customOwnerUserId = mySeaOwnerUserId,
+		mode = source and source.mode or "Sea",
+		sourceJobId = source and source.sourceJobId or nil,
+		returnReady = type(returnBasePlaceId) == "number" and returnBasePlaceId > 0,
+		returnUsesReservedServer = source and source.sourceReturnCode ~= nil and source.sourceReturnCode ~= "" or false,
+		playerCount = playerCount,
+		maxPlayers = Config.PLACE_2_MAX_PLAYERS,
+		slotsRemaining = math.max(Config.PLACE_2_MAX_PLAYERS - playerCount, 0),
+	}
+end
+
+local function onBasePlayerAdded(player)
+	player:SetAttribute(Config.TELEPORTING_TO_SEA_ATTRIBUTE, false)
+
+	if not privateOwnerUserId and RunService:IsStudio() then
+		privateOwnerUserId = player.UserId
+	end
+
+	trackerSet(player, 1, { mode = "Base" })
+	local joinData = player:GetJoinData()
+	local teleportData = joinData and joinData.TeleportData or nil
+	if type(teleportData) == "table" then
+		-- Deteksi rebirth: server ini adalah reserved server pengganti VIP server yang sudah mati
+		if not isRebirthPrivateServer
+			and type(teleportData.privateOwnerUserId) == "number"
+			and teleportData.privateOwnerUserId > 0
+			and (game.PrivateServerOwnerId == nil or game.PrivateServerOwnerId == 0)
+			and type(teleportData.rebirthAccessCode) == "string"
+			and teleportData.rebirthAccessCode ~= "" then
+			isRebirthPrivateServer = true
+			if not privateOwnerUserId then
+				privateOwnerUserId = teleportData.privateOwnerUserId
+			end
+			myOwnRebirthAccessCode = teleportData.rebirthAccessCode
+			if type(teleportData.sourceOriginalPrivateServerId) == "string" and teleportData.sourceOriginalPrivateServerId ~= "" then
+				originalPrivateServerId = teleportData.sourceOriginalPrivateServerId
+			end
+			log("BASE", string.format("Server rebirth private aktif. Owner: %d, VIP asal: %s", privateOwnerUserId, tostring(originalPrivateServerId)))
+			-- Refresh rebirth map secara berkala agar pemain Sea lain bisa ikut masuk ke server ini
+			task.spawn(function()
+				while isRebirthPrivateServer and game.JobId ~= "" do
+					local rebirthRefreshData = {
+						accessCode = myOwnRebirthAccessCode,
+						ownerUserId = privateOwnerUserId,
+						originalPrivateServerId = originalPrivateServerId,
+						updatedAt = os.time(),
+					}
+					memorySet(privateBaseRebirthMap, originalPrivateServerId, rebirthRefreshData, Config.PRIVATE_BASE_REBIRTH_EXPIRY)
+					task.wait(Config.HEARTBEAT_INTERVAL)
+				end
+			end)
+		end
+		if teleportData.fallbackBaseServer == true then
+			task.delay(2, function()
+				notifyClient(player, "Sea Lobby", "Server public asal sudah tutup. Kamu dikirim ke server Base public lain.", false)
+			end)
+		end
+	end
+
+	task.spawn(function()
+		ensureReturnAccessCode()
+		writeBaseRegistry()
+	end)
+end
+
+local function onSeaPlayerAdded(player)
+	local joinData = player:GetJoinData()
+	local teleportData = joinData and joinData.TeleportData or nil
+	if type(teleportData) ~= "table" then
+		teleportData = {}
+	end
+
+	mySeaAccessCode = mySeaAccessCode or teleportData.reservedAccessCode or game.PrivateServerId
+	mySeaCustomCode = mySeaCustomCode or teleportData.customCode
+	mySeaOwnerUserId = mySeaOwnerUserId or teleportData.customOwnerUserId
+	mySeaMode = mySeaMode or teleportData.mode or "Sea"
+
+	sourceByUserId[player.UserId] = {
+		mode = mySeaMode,
+		basePlaceId = teleportData.sourcePlaceId or teleportData.basePlaceId or Config.PLACE_1_ID,
+		sourcePlaceId = teleportData.sourcePlaceId,
+		sourceJobId = teleportData.sourceJobId,
+		sourceIsPrivate = teleportData.sourceIsPrivate,
+		sourcePrivateServerId = teleportData.sourcePrivateServerId,
+		privateOwnerUserId = teleportData.privateOwnerUserId,
+		sourceReturnCode = teleportData.sourceReturnCode,
+		originId = teleportData.originId,
+		customCode = teleportData.customCode,
+		customOwnerUserId = teleportData.customOwnerUserId,
+	}
+
+	trackerSet(player, 2, {
+		mode = sourceByUserId[player.UserId].mode,
+		accessCode = mySeaAccessCode,
+		customCode = mySeaCustomCode,
+	})
+
+	subscribeCustomCodeSync(mySeaAccessCode)
+	writeSeaRegistry()
+end
+
+Players.PlayerAdded:Connect(function(player)
+	if isSeaPlace then
+		onSeaPlayerAdded(player)
+	else
+		onBasePlayerAdded(player)
+	end
+end)
+
+Players.PlayerRemoving:Connect(function(player)
+	if isSeaPlace then
+		sourceByUserId[player.UserId] = nil
+		if not teleportingToBase[player.UserId] then
+			trackerRemove(player)
+		end
+		teleportingToBase[player.UserId] = nil
+		writeSeaRegistry()
+	else
+		if not teleportingToSea[player.UserId] then
+			trackerRemove(player)
+		end
+		teleportingToSea[player.UserId] = nil
+		writeBaseRegistry()
+	end
+end)
+
+for _, player in ipairs(Players:GetPlayers()) do
+	task.defer(function()
+		if isSeaPlace then
+			onSeaPlayerAdded(player)
+		else
+			onBasePlayerAdded(player)
+		end
+	end)
+end
+
+task.spawn(function()
+	while true do
+		if isBasePlace then
+			writeBaseRegistry()
+			refreshCurrentShareCode()
+		else
+			writeSeaRegistry()
+		end
+
+		for _, player in ipairs(Players:GetPlayers()) do
+			refreshPlayerTracker(player)
+		end
+
+		task.wait(Config.HEARTBEAT_INTERVAL)
+	end
+end)
+
+log(isSeaPlace and "SEA" or "BASE", "Sea Lobby Server loaded.")

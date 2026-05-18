@@ -1,0 +1,160 @@
+{
+  "name": "Fishing",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Modules": {
+        "$path": "src/shared"
+      },
+      "Packages": {
+        "$className": "Folder",
+        "Janitor": {
+          "$path": "Packages/Janitor.lua"
+        },
+        "Knit": {
+          "$path": "Packages/Knit.lua"
+        },
+        "Promise": {
+          "$path": "Packages/Promise.lua"
+        },
+        "Signal": {
+          "$path": "Packages/Signal.lua"
+        },
+        "_Index": {
+          "$className": "Folder",
+          "evaera_promise@4.0.0": {
+            "$className": "Folder",
+            "promise": {
+              "$path": "Packages/_Index/evaera_promise@4.0.0/promise/lib"
+            }
+          },
+          "howmanysmall_janitor@1.18.3": {
+            "$className": "Folder",
+            "Promise": {
+              "$path": "Packages/_Index/howmanysmall_janitor@1.18.3/Promise.lua"
+            },
+            "janitor": {
+              "$path": "Packages/_Index/howmanysmall_janitor@1.18.3/janitor/src"
+            }
+          },
+          "howmanysmall_typed-promise@4.0.6": {
+            "$className": "Folder",
+            "Promise": {
+              "$path": "Packages/_Index/howmanysmall_typed-promise@4.0.6/Promise.lua"
+            },
+            "typed-promise": {
+              "$path": "Packages/_Index/howmanysmall_typed-promise@4.0.6/typed-promise"
+            }
+          },
+          "sleitnick_comm@1.0.1": {
+            "$className": "Folder",
+            "Option": {
+              "$path": "Packages/_Index/sleitnick_comm@1.0.1/Option.lua"
+            },
+            "Promise": {
+              "$path": "Packages/_Index/sleitnick_comm@1.0.1/Promise.lua"
+            },
+            "Signal": {
+              "$path": "Packages/_Index/sleitnick_comm@1.0.1/Signal.lua"
+            },
+            "comm": {
+              "$path": "Packages/_Index/sleitnick_comm@1.0.1/comm"
+            }
+          },
+          "sleitnick_knit@1.7.0": {
+            "$className": "Folder",
+            "Comm": {
+              "$path": "Packages/_Index/sleitnick_knit@1.7.0/Comm.lua"
+            },
+            "Promise": {
+              "$path": "Packages/_Index/sleitnick_knit@1.7.0/Promise.lua"
+            },
+            "knit": {
+              "$path": "Packages/_Index/sleitnick_knit@1.7.0/knit"
+            }
+          },
+          "sleitnick_option@1.0.5": {
+            "$className": "Folder",
+            "option": {
+              "$path": "Packages/_Index/sleitnick_option@1.0.5/option"
+            }
+          },
+          "sleitnick_signal@2.0.3": {
+            "$className": "Folder",
+            "signal": {
+              "$path": "Packages/_Index/sleitnick_signal@2.0.3/signal"
+            }
+          }
+        }
+      }
+    },
+    "ServerScriptService": {
+      "$path": "src/server",
+      "ServerPackages": {
+        "$className": "Folder",
+        "ProfileStore": {
+          "$path": "ServerPackages/ProfileStore.lua"
+        },
+        "_Index": {
+          "$className": "Folder",
+          "lm-loleris_profilestore@1.0.3": {
+            "$className": "Folder",
+            "profilestore": {
+              "$path": "ServerPackages/_Index/lm-loleris_profilestore@1.0.3/profilestore/ProfileStore.luau"
+            }
+          }
+        }
+      }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "$path": "src/client"
+      }
+    },
+    "Workspace": {
+      "$properties": {
+        "FilteringEnabled": true
+      },
+      "Baseplate": {
+        "$className": "Part",
+        "$properties": {
+          "Anchored": true,
+          "Color": [
+            0.38823,
+            0.37254,
+            0.38823
+          ],
+          "Locked": true,
+          "Position": [
+            0,
+            -10,
+            0
+          ],
+          "Size": [
+            512,
+            20,
+            512
+          ]
+        }
+      }
+    },
+    "Lighting": {
+      "$properties": {
+        "Ambient": [
+          0,
+          0,
+          0
+        ],
+        "Brightness": 2,
+        "GlobalShadows": true,
+        "Outlines": false,
+        "Technology": "Voxel"
+      }
+    },
+    "SoundService": {
+      "$properties": {
+        "RespectFilteringEnabled": true
+      }
+    }
+  }
+}

@@ -1,0 +1,210 @@
+--[[
+    [FISHING VILLAGE] SPAWN AT DOCK
+    Teleport player ke Dock base mereka sendiri saat pertama join game.
+
+    ⚠️  KHUSUS FISHING VILLAGE — Script ini hanya aktif di place Fishing Village.
+    
+    Cara kerja:
+    1. Saat CharacterAdded, tunggu plot ter-assign (OwnerUserId attribute)
+    2. Cari DockTp di BaseFishSpawn/[PlotId]/
+    3. Teleport HumanoidRootPart ke posisi DockTp
+    
+    NOTE: Script ini HANYA berlaku saat PERTAMA kali character load (join game).
+    Respawn selanjutnya (mati) tidak di-teleport ke dock — karena Roblox akan
+    respawn di SpawnLocation bawaan. Jika ingin respawn mati → dock, baca komentar
+    di bagian CharacterAdded di bawah.
+    
+    Place in: ServerScriptService
+]]
+
+local DEBUG_ENABLED = false -- Set to true to enable debug output
+local __print = print
+local __warn = warn
+
+local function gatedPrint(...)
+    if DEBUG_ENABLED then
+        __print(...)
+    end
+end
+
+local function gatedWarn(...)
+    if DEBUG_ENABLED then
+        __warn(...)
+    end
+end
+
+local print = gatedPrint
+local warn = gatedWarn
+
+-- PLACE GUARD
+local _baseCheck = workspace:FindFirstChild("Base")
+if not _baseCheck then
+    print("ℹ️ [SPAWN AT DOCK] Bukan Fishing Village — script dinonaktifkan.")
+    return
+end
+
+
+local Players        = game:GetService("Players")
+
+local BASE_FOLDER_NAME  = "Base"
+local SPAWN_FOLDER_NAME = "BaseFishSpawn"
+
+-- Berapa lama tunggu plot tersedia (detik)
+local MAX_WAIT_PLOT     = 15
+-- Berapa lama tunggu karakter fully loaded sebelum teleport (detik)
+local CHAR_SETTLE_WAIT  = 0.8
+-- Offset Y agar player tidak tenggelam
+local SPAWN_Y_OFFSET    = 3.5
+
+-- Cari DockTp CFrame untuk satu plotId
+local function getDockCFrame(plotId)
+    local spawnFolder = workspace:FindFirstChild(SPAWN_FOLDER_NAME)
+    if not spawnFolder then
+        warn("[SPAWN AT DOCK] BaseFishSpawn folder tidak ada di Workspace!")
+        return nil
+    end
+
+    local plotSpawnFolder = spawnFolder:FindFirstChild(plotId)
+    if not plotSpawnFolder then
+        warn("[SPAWN AT DOCK] Plot folder tidak ditemukan: " .. tostring(plotId))
+        return nil
+    end
+
+    local dockTp = plotSpawnFolder:FindFirstChild("DockTp")
+    if not dockTp then
+        warn("[SPAWN AT DOCK] DockTp tidak ditemukan di " .. plotSpawnFolder:GetFullName())
+        -- Fallback: coba SpawnPointBoat
+        dockTp = plotSpawnFolder:FindFirstChild("SpawnPointBoat")
+        if not dockTp then
+            warn("[SPAWN AT DOCK] SpawnPointBoat juga tidak ada, abort teleport")
+            return nil
+        end
+    end
+
+    -- Baca CFrame berdasarkan tipe instance
+    if dockTp:IsA("BasePart") then
+        return dockTp.CFrame
+    elseif dockTp:IsA("CFrameValue") then
+        return dockTp.Value
+    else
+        -- Coba baca .Value (CFrameValue alternatif)
+        local ok1, val1 = pcall(function() return dockTp.Value end)
+        if ok1 and typeof(val1) == "CFrame" then return val1 end
+        -- Coba baca .CFrame
+        local ok2, val2 = pcall(function() return dockTp.CFrame end)
+        if ok2 and typeof(val2) == "CFrame" then return val2 end
+    end
+
+    warn("[SPAWN AT DOCK] Tidak bisa baca CFrame dari DockTp: " .. dockTp.ClassName)
+    return nil
+end
+
+-- Cari plot yang dimiliki oleh seorang player (via OwnerUserId attr)
+local function waitForPlot(player)
+    local baseFolder = workspace:FindFirstChild(BASE_FOLDER_NAME)
+    if not baseFolder then
+        -- Coba cari recursively (fallback kalau base folder nested)
+        for _, desc in ipairs(workspace:GetDescendants()) do
+            if desc:IsA("Folder") and desc.Name == BASE_FOLDER_NAME then
+                baseFolder = desc
+                break
+            end
+        end
+    end
+
+    if not baseFolder then
+        warn("[SPAWN AT DOCK] Base folder tidak ditemukan!")
+        return nil
+    end
+
+    local deadline = tick() + MAX_WAIT_PLOT
+
+    while tick() < deadline do
+        -- Periksa setiap model di Base folder
+        for _, child in ipairs(baseFolder:GetChildren()) do
+            if child:IsA("Model") then
+                local ownerId = child:GetAttribute("OwnerUserId")
+                if ownerId and ownerId == player.UserId then
+                    local plotId = child:GetAttribute("PlotId") or child.Name
+                    return plotId
+                end
+            end
+        end
+        task.wait(0.25)
+    end
+
+    warn(string.format("[SPAWN AT DOCK] Plot untuk %s tidak tersedia setelah %ds",
+        player.Name, MAX_WAIT_PLOT))
+    return nil
+end
+
+-- Teleport player ke Dock base mereka
+local function teleportToDock(player)
+    -- Hanya berlaku sekali per join (flag di attribute)
+    if player:GetAttribute("SpawnedAtDock") then return end
+    player:SetAttribute("SpawnedAtDock", true)
+
+    print(string.format("🚢 [SPAWN AT DOCK] Menunggu plot untuk %s...", player.Name))
+
+    local plotId = waitForPlot(player)
+    if not plotId then
+        warn(string.format("🚢 [SPAWN AT DOCK] Skip teleport %s — plot tidak ditemukan", player.Name))
+        return
+    end
+
+    print(string.format("🚢 [SPAWN AT DOCK] %s akan di-teleport ke Dock plot %s", player.Name, plotId))
+
+    -- Tunggu karakter settle (physics, accessories, dsb.)
+    task.wait(CHAR_SETTLE_WAIT)
+
+    -- Verify karakter masih valid
+    local char = player.Character
+    if not char then
+        warn(string.format("🚢 [SPAWN AT DOCK] %s sudah tidak punya karakter, abort", player.Name))
+        return
+    end
+
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    if not hrp then
+        warn(string.format("🚢 [SPAWN AT DOCK] HumanoidRootPart tidak ditemukan untuk %s", player.Name))
+        return
+    end
+
+    local humanoid = char:FindFirstChildOfClass("Humanoid")
+    if not humanoid or humanoid.Health <= 0 then
+        warn(string.format("🚢 [SPAWN AT DOCK] Humanoid tidak valid untuk %s", player.Name))
+        return
+    end
+
+    local dockCFrame = getDockCFrame(plotId)
+    if not dockCFrame then
+        warn(string.format("🚢 [SPAWN AT DOCK] DockCFrame nil untuk plot %s — tidak bisa teleport", plotId))
+        return
+    end
+
+    -- Teleport: CFrame + Y offset agar tidak terbenam
+    hrp.CFrame = dockCFrame + Vector3.new(0, SPAWN_Y_OFFSET, 0)
+
+    print(string.format("✅ [SPAWN AT DOCK] %s berhasil di-teleport ke Dock (%s)", player.Name, plotId))
+end
+
+-- PlayerAdded / CharacterAdded
+Players.PlayerAdded:Connect(function(player)
+    player.CharacterAdded:Connect(function()
+        -- Kita cek flag: hanya teleport saat PERTAMA kali karakter spawn
+        -- Kalau mau setiap respawn (mati) -> dock, hapus baris if/return di bawah
+        -- dan hapus baris SetAttribute("SpawnedAtDock") juga
+        if not player:GetAttribute("SpawnedAtDock") then
+            task.spawn(teleportToDock, player)
+        end
+    end)
+end)
+
+-- Untuk player yang sudah join sebelum script ini load (Studio)
+for _, existingPlayer in ipairs(Players:GetPlayers()) do
+    if existingPlayer.Character and not existingPlayer:GetAttribute("SpawnedAtDock") then
+        task.spawn(teleportToDock, existingPlayer)
+    end
+end
+
+print("✅ [SPAWN AT DOCK] Script loaded — player akan spawn di Dock saat pertama join")

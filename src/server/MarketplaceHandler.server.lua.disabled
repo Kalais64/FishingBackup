@@ -1,0 +1,551 @@
+--[[
+    MARKETPLACE HANDLER
+    Place in ServerScriptService/MarketplaceHandler
+    
+    Unified ProcessReceipt handler for all purchases:
+    - Donations
+    - Money Packs
+    - Premium Auras/Tools
+]]
+
+local Players = game:GetService("Players")
+local MarketplaceService = game:GetService("MarketplaceService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
+local DataStoreService = game:GetService("DataStoreService")
+
+local DataHandler = require(script.Parent.DataHandler)
+local NotificationService = require(script.Parent.NotificationServer)
+local TitleServer = require(ServerScriptService:WaitForChild("TitleServer"))
+
+local ShopConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("ShopConfig"))
+local DonateConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("DonateConfig"))
+local DataStoreConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("DataStoreConfig"))
+
+local purchaseHistory = {}
+local receiptProcessing = {}
+local ReceiptStore = DataStoreService:GetDataStore(DataStoreConfig.MarketplaceReceipts)
+local processReceipt
+
+local DEBUG_ENABLED = false -- Set to true to enable debug output
+local __print = print
+local __warn = warn
+
+local function gatedPrint(...)
+	if DEBUG_ENABLED then
+		__print(...)
+	end
+end
+
+local function gatedWarn(...)
+	if DEBUG_ENABLED then
+		__warn(...)
+	end
+end
+
+local print = gatedPrint
+local warn = gatedWarn
+
+print("✅ [MARKETPLACE HANDLER] Initializing...")
+
+local function deepCopy(value, seen)
+	if type(value) ~= "table" then
+		return value
+	end
+
+	seen = seen or {}
+	if seen[value] then
+		return seen[value]
+	end
+
+	local copy = {}
+	seen[value] = copy
+	for key, child in pairs(value) do
+		copy[deepCopy(key, seen)] = deepCopy(child, seen)
+	end
+	return copy
+end
+
+local function restoreTable(target, snapshot)
+	for key in pairs(target) do
+		target[key] = nil
+	end
+	for key, value in pairs(snapshot) do
+		target[key] = value
+	end
+end
+
+local function getReceiptKey(purchaseId)
+	return "Receipt_" .. tostring(purchaseId)
+end
+
+local function getPendingReceiptsKey(userId)
+	return "PendingReceipts_" .. tostring(userId)
+end
+
+local function normalizeReceiptInfo(receiptInfo)
+	if type(receiptInfo) ~= "table" then
+		return nil
+	end
+
+	local purchaseId = receiptInfo.PurchaseId
+	local userId = receiptInfo.PlayerId or receiptInfo.UserId
+	local productId = receiptInfo.ProductId
+	if not purchaseId or not userId or not productId then
+		return nil
+	end
+
+	return {
+		PlayerId = userId,
+		UserId = userId,
+		ProductId = productId,
+		PurchaseId = purchaseId,
+		QueuedAt = receiptInfo.QueuedAt or os.time(),
+	}
+end
+
+local function queuePendingReceipt(receiptInfo)
+	local normalized = normalizeReceiptInfo(receiptInfo)
+	if not normalized then
+		return false
+	end
+
+	local ok = pcall(function()
+		ReceiptStore:UpdateAsync(getPendingReceiptsKey(normalized.PlayerId), function(existing)
+			local pending = type(existing) == "table" and existing or {}
+			pending[tostring(normalized.PurchaseId)] = normalized
+			return pending
+		end)
+	end)
+
+	return ok
+end
+
+local function removePendingReceipt(userId, purchaseId)
+	pcall(function()
+		ReceiptStore:UpdateAsync(getPendingReceiptsKey(userId), function(existing)
+			if type(existing) ~= "table" then
+				return existing
+			end
+			existing[tostring(purchaseId)] = nil
+			if next(existing) == nil then
+				return nil
+			end
+			return existing
+		end)
+	end)
+end
+
+local function ensureReceiptBucket(data)
+	if type(data.ProcessedReceipts) ~= "table" then
+		data.ProcessedReceipts = {}
+	end
+	return data.ProcessedReceipts
+end
+
+local function isReceiptProcessed(player, purchaseId)
+	local data = DataHandler:GetData(player)
+	if data then
+		local receipts = ensureReceiptBucket(data)
+		if receipts[purchaseId] then
+			purchaseHistory[purchaseId] = true
+			return true
+		end
+	end
+
+	local ok, stored = pcall(function()
+		return ReceiptStore:GetAsync(getReceiptKey(purchaseId))
+	end)
+	if ok and stored then
+		purchaseHistory[purchaseId] = true
+		if data then
+			ensureReceiptBucket(data)[purchaseId] = stored.ProcessedAt or true
+			DataHandler:MarkDirty(player)
+		end
+		return true
+	end
+
+	return false
+end
+
+local function markReceiptStoreProcessed(purchaseId, userId, productId)
+	local payload = {
+		UserId = userId,
+		ProductId = productId,
+		ProcessedAt = os.time(),
+	}
+
+	local ok = pcall(function()
+		ReceiptStore:UpdateAsync(getReceiptKey(purchaseId), function(existing)
+			return existing or payload
+		end)
+	end)
+
+	if ok then
+		purchaseHistory[purchaseId] = true
+	end
+
+	return ok
+end
+
+local function persistReceiptWithData(player, snapshot, purchaseId, userId, productId)
+	local data = DataHandler:GetData(player)
+	if not data then
+		return false
+	end
+
+	ensureReceiptBucket(data)[purchaseId] = os.time()
+	local saveOk = DataHandler:SavePlayer(player)
+	if not saveOk then
+		restoreTable(data, snapshot)
+		return false
+	end
+
+	markReceiptStoreProcessed(purchaseId, userId, productId)
+	return true
+end
+
+-- Helper: Send data update to client
+local function sendDataUpdate(player)
+	local data = DataHandler:GetData(player)
+	if not data then return end
+
+	local updateEvent = ReplicatedStorage:FindFirstChild("ShopRemotes"):FindFirstChild("UpdatePlayerData")
+	if updateEvent then
+		pcall(function()
+			updateEvent:FireClient(player, {
+				Money = data.Money,
+				OwnedAuras = data.OwnedAuras,
+				OwnedTools = data.OwnedTools,
+			})
+		end)
+	end
+end
+
+-- Helper: Update donation leaderboard
+local function updateDonationLeaderboard()
+	local DataStoreService = game:GetService("DataStoreService")
+	local DonationLeaderboard = DataStoreService:GetOrderedDataStore(DataStoreConfig.Leaderboards.Donation)
+
+	local leaderboardPart = workspace:FindFirstChild("DonationLeaderboard")
+	if not leaderboardPart then return end
+
+	local surfaceGui = leaderboardPart:FindFirstChild("SurfaceGui")
+	if not surfaceGui then return end
+
+	local scrollingFrame = surfaceGui:FindFirstChild("ScrollingFrame")
+	if not scrollingFrame then return end
+
+	local sample = scrollingFrame:FindFirstChild("Sample")
+	if not sample then return end
+
+	sample.Visible = false
+
+	for _, child in pairs(scrollingFrame:GetChildren()) do
+		if child:IsA("Frame") and child.Name ~= "Sample" then
+			child:Destroy()
+		end
+	end
+
+	local success, data = pcall(function()
+		return DonationLeaderboard:GetSortedAsync(false, 10)
+	end)
+
+	if not success then return end
+
+	local page = data:GetCurrentPage()
+
+	for rank, entry in ipairs(page) do
+		local userId = tonumber(entry.key)
+		local totalDonated = entry.value
+
+		local nameSuccess, username = pcall(function()
+			return Players:GetNameFromUserIdAsync(userId)
+		end)
+
+		local displayName = nameSuccess and username or "Player"
+
+		local newFrame = sample:Clone()
+		newFrame.Name = "Entry" .. rank
+		newFrame.Visible = true
+
+		local rankLabel = newFrame:FindFirstChild("Rank")
+		if rankLabel then
+			rankLabel.Text = "#" .. rank
+		end
+
+		local nameLabel = newFrame:FindFirstChild("PlayerName")
+		if nameLabel then
+			nameLabel.Text = displayName
+		end
+
+		local valueLabel = newFrame:FindFirstChild("Amount")
+		if valueLabel then
+			valueLabel.Text = "R$" .. tostring(totalDonated)
+		end
+
+		newFrame.Parent = scrollingFrame
+	end
+
+	print("[MARKETPLACE] Donation leaderboard updated")
+end
+
+-- Unified ProcessReceipt
+processReceipt = function(receiptInfo, fromPending)
+	local userId = receiptInfo.PlayerId
+	local productId = receiptInfo.ProductId
+	local purchaseId = receiptInfo.PurchaseId
+
+	print(string.format("💳 [MARKETPLACE] Processing: User %d, Product %d, Purchase %s", userId, productId, purchaseId))
+
+	local player = Players:GetPlayerByUserId(userId)
+	if not player then
+		print(string.format("⚠️ [MARKETPLACE] Player not found: %d", userId))
+		if not fromPending then
+			queuePendingReceipt(receiptInfo)
+		end
+		return Enum.ProductPurchaseDecision.NotProcessedYet
+	end
+
+	-- Prevent duplicates using persistent data/store, with the memory table only as a cache.
+	if purchaseHistory[purchaseId] then
+		print(string.format("⚠️ [MARKETPLACE] Duplicate purchase detected: %s", purchaseId))
+		removePendingReceipt(userId, purchaseId)
+		return Enum.ProductPurchaseDecision.PurchaseGranted
+	end
+	if isReceiptProcessed(player, purchaseId) then
+		print(string.format("⚠️ [MARKETPLACE] Persistent duplicate purchase detected: %s", purchaseId))
+		removePendingReceipt(userId, purchaseId)
+		return Enum.ProductPurchaseDecision.PurchaseGranted
+	end
+	if not DataHandler:GetData(player) then
+		if not fromPending then
+			queuePendingReceipt(receiptInfo)
+		end
+		return Enum.ProductPurchaseDecision.NotProcessedYet
+	end
+	if receiptProcessing[purchaseId] then
+		return Enum.ProductPurchaseDecision.NotProcessedYet
+	end
+	receiptProcessing[purchaseId] = true
+
+	local function finish(decision)
+		receiptProcessing[purchaseId] = nil
+		if decision == Enum.ProductPurchaseDecision.PurchaseGranted then
+			removePendingReceipt(userId, purchaseId)
+		end
+		return decision
+	end
+
+	-- 1. CHECK DONATIONS
+	for _, donationPackage in ipairs(DonateConfig.Packages) do
+		if donationPackage.ProductId == productId then
+			print(string.format("💝 [MARKETPLACE] Processing donation: %s", donationPackage.Title))
+
+			local data = DataHandler:GetData(player)
+			if not data then
+				return finish(Enum.ProductPurchaseDecision.NotProcessedYet)
+			end
+			local snapshot = deepCopy(data)
+
+			local amount = donationPackage.Amount
+			DataHandler:Increment(player, "TotalDonations", amount)
+			local totalDonations = DataHandler:Get(player, "TotalDonations")
+			local grantsDonatur = totalDonations >= DonateConfig.DonationThreshold
+			if grantsDonatur then
+				data.SpecialTitle = "Donatur"
+				data.Title = "Donatur"
+				data.TitleSource = "special"
+			end
+
+			if not persistReceiptWithData(player, snapshot, purchaseId, userId, productId) then
+				return finish(Enum.ProductPurchaseDecision.NotProcessedYet)
+			end
+
+			if grantsDonatur then
+				TitleServer:BroadcastTitle(player, "Donatur")
+				NotificationService:Send(player, {
+					Message = "🎉 Kamu mendapatkan title 'Donatur'! Terima kasih!",
+					Type = "success",
+					Duration = 7,
+					Icon = "💎"
+				})
+			else
+				NotificationService:Send(player, {
+					Message = string.format("Terima kasih telah donate R$%d! 💖", amount),
+					Type = "success",
+					Duration = 5,
+					Icon = "💝"
+				})
+			end
+
+			-- donation leaderboard immediately
+			local DonationLeaderboard = DataStoreService:GetOrderedDataStore(DataStoreConfig.Leaderboards.Donation)
+			pcall(function()
+				DonationLeaderboard:SetAsync(tostring(userId), totalDonations)
+				print("📊 [MARKETPLACE] Updated donation leaderboard for", player.Name, ":", totalDonations)
+			end)
+
+			task.spawn(function()
+				task.wait(1)
+				updateDonationLeaderboard()
+			end)
+
+			print(string.format("✅ [MARKETPLACE] Donation completed: %s donated R$%d (Total: R$%d)", player.Name, amount, totalDonations))
+			return finish(Enum.ProductPurchaseDecision.PurchaseGranted)
+		end
+	end
+
+	-- 2. CHECK MONEY PACKS
+	for _, pack in ipairs(ShopConfig.MoneyPacks) do
+		if pack.ProductId == productId then
+			print(string.format("💰 [MARKETPLACE] Processing money pack: %s", pack.Title))
+
+			local data = DataHandler:GetData(player)
+			if not data then
+				return finish(Enum.ProductPurchaseDecision.NotProcessedYet)
+			end
+			local snapshot = deepCopy(data)
+
+			DataHandler:Increment(player, "Money", pack.MoneyReward)
+			if not persistReceiptWithData(player, snapshot, purchaseId, userId, productId) then
+				return finish(Enum.ProductPurchaseDecision.NotProcessedYet)
+			end
+
+			NotificationService:Send(player, {
+				Message = string.format("Received $%d! Thank you for supporting!", pack.MoneyReward),
+				Type = "success",
+				Duration = 5,
+				Icon = "💰"
+			})
+
+			sendDataUpdate(player)
+			print(string.format("✅ [MARKETPLACE] Money pack purchased: %s bought $%d", player.Name, pack.MoneyReward))
+			return finish(Enum.ProductPurchaseDecision.PurchaseGranted)
+		end
+	end
+
+	-- 3. CHECK PREMIUM AURAS
+	for _, aura in ipairs(ShopConfig.Auras) do
+		if aura.IsPremium and aura.ProductId == productId then
+			print(string.format("✨ [MARKETPLACE] Processing premium aura: %s", aura.Title))
+
+			local data = DataHandler:GetData(player)
+			if not data then
+				return finish(Enum.ProductPurchaseDecision.NotProcessedYet)
+			end
+			local snapshot = deepCopy(data)
+
+			if not DataHandler:ArrayContains(player, "OwnedAuras", aura.AuraId) then
+				DataHandler:AddToArray(player, "OwnedAuras", aura.AuraId)
+			end
+
+			if not persistReceiptWithData(player, snapshot, purchaseId, userId, productId) then
+				return finish(Enum.ProductPurchaseDecision.NotProcessedYet)
+			end
+
+			NotificationService:Send(player, {
+				Message = string.format("Purchased %s!", aura.Title),
+				Type = "success",
+				Duration = 5
+			})
+
+			sendDataUpdate(player)
+			print(string.format("✅ [MARKETPLACE] Premium aura purchased: %s", aura.Title))
+			return finish(Enum.ProductPurchaseDecision.PurchaseGranted)
+		end
+	end
+
+	-- 4. CHECK PREMIUM TOOLS
+	for _, tool in ipairs(ShopConfig.Tools) do
+		if tool.IsPremium and tool.ProductId == productId then
+			print(string.format("🔧 [MARKETPLACE] Processing premium tool: %s", tool.Title))
+
+			local data = DataHandler:GetData(player)
+			if not data then
+				return finish(Enum.ProductPurchaseDecision.NotProcessedYet)
+			end
+			local snapshot = deepCopy(data)
+
+			if not DataHandler:ArrayContains(player, "OwnedTools", tool.ToolId) then
+				DataHandler:AddToArray(player, "OwnedTools", tool.ToolId)
+			end
+
+			if not persistReceiptWithData(player, snapshot, purchaseId, userId, productId) then
+				return finish(Enum.ProductPurchaseDecision.NotProcessedYet)
+			end
+
+			NotificationService:Send(player, {
+				Message = string.format("Purchased %s!", tool.Title),
+				Type = "success",
+				Duration = 5
+			})
+
+			sendDataUpdate(player)
+			print(string.format("✅ [MARKETPLACE] Premium tool purchased: %s", tool.Title))
+			return finish(Enum.ProductPurchaseDecision.PurchaseGranted)
+		end
+	end
+	
+	-- 5. CHECK SKIP CHECKPOINT
+	if _G.SKIP_PRODUCT_ID and productId == _G.SKIP_PRODUCT_ID then
+		print(string.format("🚀 [MARKETPLACE] Processing skip checkpoint for %s", player.Name))
+		if not _G.ExecuteSkipCheckpoint then
+			warn("[MARKETPLACE] Skip function not found!")
+			return finish(Enum.ProductPurchaseDecision.NotProcessedYet)
+		end
+
+		if not markReceiptStoreProcessed(purchaseId, userId, productId) then
+			return finish(Enum.ProductPurchaseDecision.NotProcessedYet)
+		end
+
+		_G.ExecuteSkipCheckpoint(player)
+		return finish(Enum.ProductPurchaseDecision.PurchaseGranted)
+	end
+
+	-- Unknown product
+	warn(string.format("⚠️ [MARKETPLACE] Unknown product ID: %d", productId))
+	return finish(Enum.ProductPurchaseDecision.NotProcessedYet)
+end
+
+MarketplaceService.ProcessReceipt = processReceipt
+
+local function processPendingReceiptsForPlayer(player)
+	task.spawn(function()
+		local deadline = os.clock() + 20
+		while player.Parent and not DataHandler:GetData(player) and os.clock() < deadline do
+			task.wait(0.2)
+		end
+
+		if not player.Parent or not DataHandler:GetData(player) then
+			return
+		end
+
+		local success, pendingReceipts = pcall(function()
+			return ReceiptStore:GetAsync(getPendingReceiptsKey(player.UserId))
+		end)
+
+		if not success or type(pendingReceipts) ~= "table" then
+			return
+		end
+
+		for purchaseId, pendingReceipt in pairs(pendingReceipts) do
+			local receiptInfo = normalizeReceiptInfo(pendingReceipt)
+			if receiptInfo then
+				local decision = processReceipt(receiptInfo, true)
+				if decision == Enum.ProductPurchaseDecision.PurchaseGranted then
+					removePendingReceipt(player.UserId, purchaseId)
+				end
+			else
+				removePendingReceipt(player.UserId, purchaseId)
+			end
+		end
+	end)
+end
+
+Players.PlayerAdded:Connect(processPendingReceiptsForPlayer)
+for _, player in ipairs(Players:GetPlayers()) do
+	processPendingReceiptsForPlayer(player)
+end
+
+print("✅ [MARKETPLACE HANDLER] System loaded")

@@ -1,0 +1,45 @@
+local Players = game:GetService("Players")
+local DataStoreService = game:GetService("DataStoreService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local DataStoreConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("DataStoreConfig"))
+local PlayerDataStore = DataStoreService:GetDataStore(DataStoreConfig.PlayerData)
+
+-- Command untuk check data player
+Players.PlayerAdded:Connect(function(player)
+	-- Check jika player adalah kamu (ganti dengan username kamu)
+	if player.Name == "YourUsername" then -- GANTI INI
+		task.wait(2)
+
+		print("========================================")
+		print("🔍 DEBUG DATA FOR:", player.Name)
+		print("========================================")
+
+		local success, data = pcall(function()
+			return PlayerDataStore:GetAsync("Player_" .. player.UserId)
+		end)
+
+		if success and data then
+			print("💾 DataStore Contents:")
+			print("   Money:", data.Money)
+			print("   Owned Rods:")
+			for rodName, owned in pairs(data.OwnedRods or {}) do
+				print("      -", rodName, ":", owned)
+			end
+			local invCount = 0
+			if data.Inventory then
+				for _ in pairs(data.Inventory) do invCount = invCount + 1 end
+			end
+			local discCount = 0
+			if data.DiscoveredFish then
+				for _ in pairs(data.DiscoveredFish) do discCount = discCount + 1 end
+			end
+			print("   Inventory Items:", invCount)
+			print("   Discovered Fish:", discCount)
+		else
+			warn("❌ Failed to load data:", data)
+		end
+
+		print("========================================")
+	end
+end)

@@ -1,0 +1,93 @@
+--[[
+-- Rod Shop Remotes
+-- CONSTANTS
+-- State - Initialize with empty tables
+-- Rod shop state
+-- HELPER FUNCTIONS
+-- CREATE GUI
+--local screenGui = Instance.new("ScreenGui")
+--screenGui.Name = "ShopGUI"
+--screenGui.ResetOnSpawn = false
+--screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+--screenGui.Enabled = false
+--screenGui.Parent = playerGui
+-- Main Panel
+--local mainPanel = Instance.new("Frame")
+--mainPanel.Size = UDim2.new(0.45, 0, 0.6, 0)  -- 800/1920, 500/1080
+--mainPanel.Position = UDim2.new(0.5, 0, 0.5, 0)
+--mainPanel.AnchorPoint = Vector2.new(0.5, 0.5)
+--mainPanel.BackgroundColor3 = COLORS.Background
+--mainPanel.BorderSizePixel = 0
+--mainPanel.Visible = false
+--mainPanel.Parent = screenGui
+--createCorner(15).Parent = mainPanel
+--createStroke(COLORS.Border, 2).Parent = mainPanel
+-- Header
+--local header = Instance.new("Frame")
+--header.Size = UDim2.new(1, 0, 0.12, 0)
+--header.BackgroundColor3 = COLORS.Panel
+--header.BorderSizePixel = 0
+--header.Parent = mainPanel
+--createCorner(15).Parent = header
+--local headerBottom = Instance.new("Frame")
+--headerBottom.Size = UDim2.new(1, 0, 0, 15)
+--headerBottom.Position = UDim2.new(0, 0, 1, -15)
+--headerBottom.BackgroundColor3 = COLORS.Panel
+--headerBottom.BorderSizePixel = 0
+--headerBottom.Parent = header
+--local headerTitle = Instance.new("TextLabel")
+--headerTitle.Size = UDim2.new(0.25, 0, 1, 0)  -- 200/800
+--headerTitle.Position = UDim2.new(0.025, 0, 0, 0)
+--headerTitle.BackgroundTransparency = 1
+--headerTitle.Font = Enum.Font.GothamBold
+--headerTitle.Text = "SHOP"
+--headerTitle.TextColor3 = COLORS.Text
+--headerTitle.TextSize = 20
+--headerTitle.TextXAlignment = Enum.TextXAlignment.Left
+--headerTitle.Parent = header
+-- Money Display in Header
+--local moneyFrame = Instance.new("Frame")
+--moneyFrame.Size = UDim2.new(0.25, 0, 0.583, 0)  -- 200/800, 35/60
+--moneyFrame.Position = UDim2.new(0.575, 0, 0.5, 0)  -- (800-340)/800
+--moneyFrame.AnchorPoint = Vector2.new(0, 0.5)
+--moneyFrame.BackgroundColor3 = COLORS.Background
+--moneyFrame.BorderSizePixel = 0
+--moneyFrame.Parent = header
+--createCorner(8).Parent = moneyFrame
+--local moneyIcon = Instance.new("ImageLabel")
+--moneyIcon.Size = UDim2.new(0.12, 0, 0.686, 0)  -- 24/200, 24/35
+--moneyIcon.Position = UDim2.new(0.95, 0, 0.5, 0)
+--moneyIcon.AnchorPoint = Vector2.new(1, 0.5)
+--moneyIcon.BackgroundTransparency = 1
+--moneyIcon.Image = "rbxassetid://7733964640"
+--moneyIcon.ImageColor3 = COLORS.Success
+--moneyIcon.Parent = moneyFrame
+--local moneyLabel = Instance.new("TextLabel")
+--moneyLabel.Size = UDim2.new(0.8, 0, 1, 0)
+--moneyLabel.Position = UDim2.new(0.05, 0, 0, 0)
+--moneyLabel.BackgroundTransparency = 1
+--moneyLabel.Font = Enum.Font.GothamBold
+--moneyLabel.TextColor3 = COLORS.Success
+--moneyLabel.TextSize = 16
+--moneyLabel.TextXAlignment = Enum.TextXAlignment.Left
+--moneyLabel.Parent = moneyFrame
+-- Add Money Button
+--local addMoneyBtn = Instance.new("TextButton")
+--addMoneyBtn.Size = UDim2.new(0.044, 0, 0.583, 0)  -- 35/800, 35/60
+--addMoneyBtn.Position = UDim2.new(0.85, 0, 0.5, 0)
+--addMoneyBtn.AnchorPoint = Vector2.new(0, 0.5)
+--addMoneyBtn.BackgroundColor3 = COLORS.Accent
+--addMoneyBtn.BorderSizePixel = 0
+--addMoneyBtn.Text = "+"
+--addMoneyBtn.Font = Enum.Font.GothamBold
+--addMoneyBtn.TextSize = 20
+--addMoneyBtn.TextColor3 = COLORS.Text
+--addMoneyBtn.Parent = header
+--createCorner(8).Parent = addMoneyBtn
+-- Close Button
+--local closeBtn = Instance.new("TextButton")
+--closeBtn.Size = UDim2.new(0.05, 0, 0.667, 0)  -- 40/800, 40/60
+--closeBtn.Position = UDim2.new(0.9875, 0, 0.5, 0)
+--closeBtn.AnchorPoint = Vector2.new(1, 0.5)
+--closeBtn.BackgroundColor3 = COLORS.Button
+--closeBtn.BorderSizePixel = 0

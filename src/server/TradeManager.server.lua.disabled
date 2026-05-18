@@ -1,0 +1,1094 @@
+--[[
+    TRADE MANAGER (SERVER)
+    Place in ServerScriptService/TradeManager
+
+    Authoritative server-side logic for the Fish Trading System.
+    All validation, locking, and item swaps happen HERE.
+    The client only sends intents through RemoteEvents.
+    
+    Design pillars
+    ───────────────
+    1. NEVER TRUST THE CLIENT  → every action is re-validated.
+    2. ATOMIC SWAPS            → items move only when both sides pass final check.
+    3. LOCKED ITEMS            → fish in the trade window cannot be sold.
+    4. CLEAN-UP ON DISCONNECT  → orphan sessions are impossible.
+]]
+
+-- ==================== SERVICES ====================
+local Players           = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService        = game:GetService("RunService")
+
+-- ==================== MODULES ====================
+local DataHandler       = require(script.Parent.DataHandler)
+local NotificationService = require(script.Parent.NotificationServer)
+local TradeLockService  = require(script.Parent:WaitForChild("TradeLockService"))
+local TradeConfig       = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("TradeConfig"))
+local FishConfig        = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("FishConfig"))
+local FishWeightConfig  = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("FishWeightConfig"))
+local FishInventorySerializer = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("FishInventorySerializer"))
+
+local DEBUG_ENABLED = false -- Set to true to enable debug output
+local __print = print
+local __warn = warn
+
+local function gatedPrint(...)
+	if DEBUG_ENABLED then
+		__print(...)
+	end
+end
+
+local function gatedWarn(...)
+	if DEBUG_ENABLED then
+		__warn(...)
+	end
+end
+
+local print = gatedPrint
+local securityWarn = warn -- always active, bypasses DEBUG_ENABLED gate
+local warn = gatedWarn
+
+-- ==================== REMOTE FOLDER ====================
+local tradeFolder = Instance.new("Folder")
+tradeFolder.Name = "TradeRemotes"
+tradeFolder.Parent = ReplicatedStorage
+
+local function makeRemoteEvent(name)
+	local re = Instance.new("RemoteEvent")
+	re.Name = name
+	re.Parent = tradeFolder
+	return re
+end
+
+local function makeRemoteFunction(name)
+	local rf = Instance.new("RemoteFunction")
+	rf.Name = name
+	rf.Parent = tradeFolder
+	return rf
+end
+
+-- Client → Server events
+local sendRequestEvent     = makeRemoteEvent("TradeRequest")
+local respondRequestEvent  = makeRemoteEvent("TradeRespondRequest")
+local updateOfferEvent     = makeRemoteEvent("TradeUpdateOffer")   -- add / remove fish
+local setReadyEvent        = makeRemoteEvent("TradeSetReady")
+local cancelTradeEvent     = makeRemoteEvent("TradeCancelTrade")
+
+-- Server → Client events
+local showRequestEvent     = makeRemoteEvent("TradeShowRequest")       -- popup on target
+local openTradeUIEvent     = makeRemoteEvent("TradeOpenUI")            -- open main trade UI
+local syncOfferEvent       = makeRemoteEvent("TradeSyncOffer")         -- sync both offers
+local syncReadyEvent       = makeRemoteEvent("TradeSyncReady")         -- ready status
+local tradeResultEvent     = makeRemoteEvent("TradeResult")            -- success / fail
+local closeTradeUIEvent    = makeRemoteEvent("TradeCloseUI")           -- force-close
+local countdownEvent       = makeRemoteEvent("TradeCountdown")         -- countdown tick
+
+-- Remote functions
+local getPlayersFunc       = makeRemoteFunction("TradeGetNearbyPlayers")
+local getInventoryFunc     = makeRemoteFunction("TradeGetMyInventory")
+
+-- ==================== STATE ====================
+-- activeSessions[sessionId] = { ... }
+local activeSessions = {}
+-- playerToSession[player] = sessionId
+local playerToSession = {}
+-- cooldowns[userId] = tick()
+local cooldowns = {}
+local sessionIdCounter = 0
+
+-- ==================== HELPERS ====================
+local function generateSessionId()
+	sessionIdCounter = sessionIdCounter + 1
+	return "TRADE_" .. sessionIdCounter .. "_" .. tick()
+end
+
+local function isInTrade(player)
+	return playerToSession[player] ~= nil
+end
+
+local function getSession(player)
+	local sid = playerToSession[player]
+	if sid then return activeSessions[sid] end
+	return nil
+end
+
+local function getOtherPlayer(session, player)
+	if session.playerA == player then return session.playerB end
+	return session.playerA
+end
+
+-- Deep copy a flat table {k = number}
+local function copyDict(t)
+	local c = {}
+	for k, v in pairs(t) do c[k] = v end
+	return c
+end
+
+-- Get available (unlocked) fish count for a player
+local function getAvailableFishCount(player, fishId)
+	local data = DataHandler:GetData(player)
+	if not data or not data.FishInventory then return 0 end
+	local total = data.FishInventory[fishId] or 0
+	local locked = TradeLockService:GetLockedCount(player, fishId)
+	return math.max(0, total - locked)
+end
+
+-- Total fish a player has in inventory (not locked)
+local function getTotalFishCount(player)
+	local data = DataHandler:GetData(player)
+	if not data or not data.FishInventory then return 0 end
+	local total = 0
+	for fishId, count in pairs(data.FishInventory) do
+		total = total + count
+	end
+	return total
+end
+
+local function copyOfferEntry(entry)
+	return {
+		FishId = entry.FishId,
+		InstanceId = entry.InstanceId,
+		Weight = entry.Weight,
+		WeightFormatted = entry.WeightFormatted,
+		WeightTier = entry.WeightTier,
+	}
+end
+
+local function getOfferEntries(offer)
+	local entries = {}
+	for instanceId, entry in pairs(offer) do
+		if type(entry) == "table" and type(entry.FishId) == "string" then
+			local copied = copyOfferEntry(entry)
+			copied.InstanceId = copied.InstanceId or instanceId
+			table.insert(entries, copied)
+		end
+	end
+
+	table.sort(entries, function(a, b)
+		local fishA = FishConfig.Fish[a.FishId]
+		local fishB = FishConfig.Fish[b.FishId]
+		local rarityA = fishA and fishA.Rarity or "Common"
+		local rarityB = fishB and fishB.Rarity or "Common"
+		local orderA = TradeConfig.RarityOrder[rarityA] or 0
+		local orderB = TradeConfig.RarityOrder[rarityB] or 0
+		if orderA ~= orderB then return orderA > orderB end
+		if a.FishId ~= b.FishId then return a.FishId < b.FishId end
+		return tostring(a.InstanceId) < tostring(b.InstanceId)
+	end)
+
+	return entries
+end
+
+-- Count exact fish instances offered by a side.
+local function countOffer(offer)
+	local n = 0
+	for _, entry in pairs(offer) do
+		if type(entry) == "table" then
+			n += 1
+		end
+	end
+	return n
+end
+
+local function groupOfferCounts(offer)
+	local counts = {}
+	for _, entry in pairs(offer) do
+		if type(entry) == "table" and type(entry.FishId) == "string" then
+			counts[entry.FishId] = (counts[entry.FishId] or 0) + 1
+		end
+	end
+	return counts
+end
+
+local function groupOfferInstanceIds(offer)
+	local grouped = {}
+	for _, entry in pairs(offer) do
+		if type(entry) == "table" and type(entry.FishId) == "string" and type(entry.InstanceId) == "string" then
+			grouped[entry.FishId] = grouped[entry.FishId] or {}
+			table.insert(grouped[entry.FishId], entry.InstanceId)
+		end
+	end
+	return grouped
+end
+
+local function getWeightFormatted(weight)
+	if FishWeightConfig and FishWeightConfig.FormatWeight then
+		return FishWeightConfig.FormatWeight(weight or 0)
+	end
+	return tostring(weight or 0) .. " kg"
+end
+
+local function buildOfferEntry(fishId, record)
+	local fishData = FishConfig.Fish[fishId]
+	local weight = tonumber(record and record.Weight) or 0
+	local entry = {
+		FishId = fishId,
+		InstanceId = record and record.InstanceId,
+		Weight = weight,
+		WeightFormatted = getWeightFormatted(weight),
+	}
+
+	if fishData and FishWeightConfig and FishWeightConfig.GetWeightTier then
+		entry.WeightTier = FishWeightConfig.GetWeightTier(fishId, weight, fishData)
+	end
+
+	return entry
+end
+
+local function selectAvailableFishInstances(player, fishId, amount, preferredInstanceId)
+	local selected = {}
+	local records = DataHandler:GetFishInstances(player, fishId)
+	local lockedIds = TradeLockService:GetLockedInstanceIds(player, fishId)
+
+	if preferredInstanceId then
+		for _, record in ipairs(records) do
+			if record.InstanceId == preferredInstanceId and not lockedIds[record.InstanceId] then
+				table.insert(selected, record)
+				return selected
+			end
+		end
+		return selected
+	end
+
+	table.sort(records, function(a, b)
+		if a.Weight == b.Weight then return tostring(a.InstanceId) < tostring(b.InstanceId) end
+		return (a.Weight or 0) > (b.Weight or 0)
+	end)
+
+	for _, record in ipairs(records) do
+		if not lockedIds[record.InstanceId] then
+			table.insert(selected, record)
+			if #selected >= amount then
+				break
+			end
+		end
+	end
+
+	return selected
+end
+
+local function lockOfferEntry(player, entry)
+	return TradeLockService:LockFishInstance(player, entry.FishId, entry.InstanceId)
+end
+
+local function unlockOfferEntry(player, entry)
+	return TradeLockService:UnlockFishInstance(player, entry.FishId, entry.InstanceId)
+end
+
+-- Unlock all fish for a player
+local function unlockAllFish(player)
+	TradeLockService:UnlockAll(player)
+end
+
+-- Build serialised offer data for client
+local function buildOfferPayload(session)
+	return {
+		offerA = session.offerA,
+		offerB = session.offerB,
+		offerACounts = groupOfferCounts(session.offerA),
+		offerBCounts = groupOfferCounts(session.offerB),
+	}
+end
+
+-- Send offer sync to both players
+local function syncBothOffers(session)
+	local payload = buildOfferPayload(session)
+	if session.playerA and session.playerA.Parent then
+		syncOfferEvent:FireClient(session.playerA, payload)
+	end
+	if session.playerB and session.playerB.Parent then
+		syncOfferEvent:FireClient(session.playerB, payload)
+	end
+end
+
+-- Send ready sync to both players
+local function syncBothReady(session)
+	local data = {
+		readyA = session.readyA,
+		readyB = session.readyB,
+	}
+	if session.playerA and session.playerA.Parent then
+		syncReadyEvent:FireClient(session.playerA, data)
+	end
+	if session.playerB and session.playerB.Parent then
+		syncReadyEvent:FireClient(session.playerB, data)
+	end
+end
+
+-- ==================== CLEANUP ====================
+local function cleanupSession(sessionId, reason)
+	local session = activeSessions[sessionId]
+	if not session then return end
+
+	-- Unlock all fish for both players
+	if session.playerA then
+		unlockAllFish(session.playerA)
+		playerToSession[session.playerA] = nil
+		if session.playerA.Parent then
+			closeTradeUIEvent:FireClient(session.playerA, reason or "Trade cancelled")
+		end
+	end
+	if session.playerB then
+		unlockAllFish(session.playerB)
+		playerToSession[session.playerB] = nil
+		if session.playerB.Parent then
+			closeTradeUIEvent:FireClient(session.playerB, reason or "Trade cancelled")
+		end
+	end
+
+	-- Stop countdown if running
+	if session.countdownThread then
+		task.cancel(session.countdownThread)
+		session.countdownThread = nil
+	end
+
+	activeSessions[sessionId] = nil
+	print(string.format("🔄 [TRADE] Session %s cleaned up: %s", sessionId, reason or "unknown"))
+end
+
+-- ==================== TRADE REQUEST ====================
+sendRequestEvent.OnServerEvent:Connect(function(player, targetUserId)
+	-- Validate cooldown
+	local now = tick()
+	if cooldowns[player.UserId] and (now - cooldowns[player.UserId]) < TradeConfig.RequestCooldown then
+		local remaining = math.ceil(TradeConfig.RequestCooldown - (now - cooldowns[player.UserId]))
+		NotificationService:Send(player, {
+			Message = string.format("Please wait %d seconds before sending another trade request.", remaining),
+			Type = "warning",
+			Duration = 3,
+			Icon = "⏳"
+		})
+		return
+	end
+
+	-- Cannot trade with self
+	if player.UserId == targetUserId then return end
+
+	-- Already in a trade?
+	if isInTrade(player) then
+		NotificationService:Send(player, {
+			Message = "You are already in a trade!",
+			Type = "error",
+			Duration = 3,
+		})
+		return
+	end
+
+	-- Find target player
+	local target = nil
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p.UserId == targetUserId then
+			target = p
+			break
+		end
+	end
+
+	if not target or not target.Parent then
+		NotificationService:Send(player, {
+			Message = "Player not found or left the server.",
+			Type = "error",
+			Duration = 3,
+		})
+		return
+	end
+
+	if isInTrade(target) then
+		NotificationService:Send(player, {
+			Message = target.Name .. " is already in a trade.",
+			Type = "warning",
+			Duration = 3,
+		})
+		return
+	end
+
+	-- Distance check
+	if TradeConfig.MaxDistance > 0 then
+		local charA = player.Character
+		local charB = target.Character
+		if charA and charB then
+			local rootA = charA:FindFirstChild("HumanoidRootPart")
+			local rootB = charB:FindFirstChild("HumanoidRootPart")
+			if rootA and rootB then
+				local dist = (rootA.Position - rootB.Position).Magnitude
+				if dist > TradeConfig.MaxDistance then
+					NotificationService:Send(player, {
+						Message = "You are too far away to trade! Get closer.",
+						Type = "warning",
+						Duration = 3,
+						Icon = "📏"
+					})
+					return
+				end
+			end
+		end
+	end
+
+	-- Set cooldown
+	cooldowns[player.UserId] = now
+
+	-- Show request popup to target
+	showRequestEvent:FireClient(target, {
+		fromUserId = player.UserId,
+		fromName = player.DisplayName,
+		timeout = TradeConfig.RequestTimeout,
+	})
+
+	-- Temporarily store pending request data
+	if not player:GetAttribute("PendingTradeTarget") then
+		player:SetAttribute("PendingTradeTarget", target.UserId)
+	end
+
+	NotificationService:Send(player, {
+		Message = "Trade request sent to " .. target.DisplayName .. "!",
+		Type = "info",
+		Duration = 3,
+		Icon = "📨"
+	})
+
+	-- Timeout
+	task.delay(TradeConfig.RequestTimeout + 1, function()
+		if player:GetAttribute("PendingTradeTarget") == targetUserId then
+			player:SetAttribute("PendingTradeTarget", nil)
+		end
+	end)
+
+	print(string.format("📨 [TRADE] %s sent request to %s", player.Name, target.Name))
+end)
+
+-- ==================== RESPOND TO REQUEST ====================
+respondRequestEvent.OnServerEvent:Connect(function(player, fromUserId, accepted)
+	-- Find the requester
+	local requester = nil
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p.UserId == fromUserId then
+			requester = p
+			break
+		end
+	end
+
+	if not requester or not requester.Parent then
+		NotificationService:Send(player, {
+			Message = "The requester has left the server.",
+			Type = "error",
+			Duration = 3,
+		})
+		return
+	end
+
+	-- Clear pending attribute
+	if requester:GetAttribute("PendingTradeTarget") == player.UserId then
+		requester:SetAttribute("PendingTradeTarget", nil)
+	end
+
+	if not accepted then
+		NotificationService:Send(requester, {
+			Message = player.DisplayName .. " declined your trade request.",
+			Type = "warning",
+			Duration = 3,
+			Icon = "❌"
+		})
+		return
+	end
+
+	-- Both players must not already be in a trade
+	if isInTrade(player) or isInTrade(requester) then
+		NotificationService:Send(player, {
+			Message = "One of you is already in a trade.",
+			Type = "error",
+			Duration = 3,
+		})
+		NotificationService:Send(requester, {
+			Message = "One of you is already in a trade.",
+			Type = "error",
+			Duration = 3,
+		})
+		return
+	end
+
+	-- Create trade session
+	local sessionId = generateSessionId()
+	local session = {
+		id = sessionId,
+		playerA = requester,  -- the one who initiated
+		playerB = player,     -- the one who accepted
+		offerA = {},          -- { [instanceId] = { FishId, InstanceId, Weight, ... } }
+		offerB = {},
+		readyA = false,
+		readyB = false,
+		phase = "offer",      -- "offer" | "countdown" | "executing"
+		createdAt = tick(),
+		countdownThread = nil,
+	}
+
+	activeSessions[sessionId] = session
+	playerToSession[requester] = sessionId
+	playerToSession[player] = sessionId
+
+	-- Open trade UI for both
+	local tradeInfo = {
+		sessionId = sessionId,
+		partnerName = player.DisplayName,
+		partnerUserId = player.UserId,
+	}
+	openTradeUIEvent:FireClient(requester, tradeInfo)
+
+	local tradeInfoB = {
+		sessionId = sessionId,
+		partnerName = requester.DisplayName,
+		partnerUserId = requester.UserId,
+	}
+	openTradeUIEvent:FireClient(player, tradeInfoB)
+
+	-- Session timeout
+	task.delay(TradeConfig.TradeSessionTimeout, function()
+		if activeSessions[sessionId] then
+			NotificationService:Send(requester, {
+				Message = "Trade session timed out.",
+				Type = "warning",
+				Duration = 3,
+			})
+			NotificationService:Send(player, {
+				Message = "Trade session timed out.",
+				Type = "warning",
+				Duration = 3,
+			})
+			cleanupSession(sessionId, "Session timed out")
+		end
+	end)
+
+	print(string.format("✅ [TRADE] Session %s started: %s ↔ %s", sessionId, requester.Name, player.Name))
+end)
+
+-- ==================== UPDATE OFFER (ADD / REMOVE FISH) ====================
+updateOfferEvent.OnServerEvent:Connect(function(player, action, fishId, amount, instanceId)
+	local session = getSession(player)
+	if not session or session.phase ~= "offer" then return end
+
+	amount = math.max(1, math.floor(tonumber(amount) or 1))
+	if type(instanceId) ~= "string" or instanceId == "" then
+		instanceId = nil
+	else
+		amount = 1
+	end
+
+	-- Determine which offer belongs to this player
+	local isPlayerA = (session.playerA == player)
+	local myOffer = isPlayerA and session.offerA or session.offerB
+	local myReady = isPlayerA and "readyA" or "readyB"
+	local otherReady = isPlayerA and "readyB" or "readyA"
+
+	if action == "add" then
+		-- Validate fish exists
+		if not FishConfig.Fish[fishId] then
+			NotificationService:Send(player, {
+				Message = "Invalid fish!",
+				Type = "error",
+				Duration = 2,
+			})
+			return
+		end
+
+		-- Check slot limit
+		if countOffer(myOffer) + amount > TradeConfig.MaxTradeSlots then
+			NotificationService:Send(player, {
+				Message = string.format("Maximum %d fish per trade!", TradeConfig.MaxTradeSlots),
+				Type = "warning",
+				Duration = 2,
+				Icon = "📦"
+			})
+			return
+		end
+
+		local selectedInstances = selectAvailableFishInstances(player, fishId, amount, instanceId)
+		if #selectedInstances < amount then
+			NotificationService:Send(player, {
+				Message = instanceId and "This fish is no longer available!" or "You don't have enough available fish!",
+				Type = "error",
+				Duration = 2,
+			})
+			return
+		end
+
+		local addedEntries = {}
+		for _, record in ipairs(selectedInstances) do
+			local entry = buildOfferEntry(fishId, record)
+			if not entry.InstanceId or not lockOfferEntry(player, entry) then
+				for _, addedEntry in ipairs(addedEntries) do
+					myOffer[addedEntry.InstanceId] = nil
+					unlockOfferEntry(player, addedEntry)
+				end
+				NotificationService:Send(player, {
+					Message = "This fish is already locked in another action!",
+					Type = "error",
+					Duration = 2,
+				})
+				return
+			end
+			myOffer[entry.InstanceId] = entry
+			table.insert(addedEntries, entry)
+		end
+
+		-- ANTI-SCAM: reset the OTHER player's ready status
+		if session[otherReady] then
+			session[otherReady] = false
+			local otherPlayer = getOtherPlayer(session, player)
+			if otherPlayer and otherPlayer.Parent then
+				NotificationService:Send(otherPlayer, {
+					Message = player.DisplayName .. " changed their offer. Please review.",
+					Type = "warning",
+					Duration = 3,
+					Icon = "⚠️"
+				})
+			end
+		end
+
+		-- Also reset own ready
+		session[myReady] = false
+
+	elseif action == "remove" then
+		local removedEntries = {}
+
+		if instanceId then
+			local entry = myOffer[instanceId]
+			if type(entry) == "table" and entry.FishId == fishId then
+				myOffer[instanceId] = nil
+				table.insert(removedEntries, entry)
+			end
+		else
+			for _, entry in ipairs(getOfferEntries(myOffer)) do
+				if entry.FishId == fishId then
+					myOffer[entry.InstanceId] = nil
+					table.insert(removedEntries, entry)
+					if #removedEntries >= amount then
+						break
+					end
+				end
+			end
+		end
+
+		if #removedEntries == 0 then return end
+
+		for _, entry in ipairs(removedEntries) do
+			unlockOfferEntry(player, entry)
+		end
+
+		-- ANTI-SCAM: reset the OTHER player's ready status
+		if session[otherReady] then
+			session[otherReady] = false
+			local otherPlayer = getOtherPlayer(session, player)
+			if otherPlayer and otherPlayer.Parent then
+				NotificationService:Send(otherPlayer, {
+					Message = player.DisplayName .. " changed their offer. Please review.",
+					Type = "warning",
+					Duration = 3,
+					Icon = "⚠️"
+				})
+			end
+		end
+
+		-- Also reset own ready
+		session[myReady] = false
+	end
+
+	-- Sync to both
+	syncBothOffers(session)
+	syncBothReady(session)
+end)
+
+-- ==================== SET READY ====================
+setReadyEvent.OnServerEvent:Connect(function(player, isReady)
+	local session = getSession(player)
+	if not session then return end
+	if session.phase ~= "offer" and session.phase ~= "countdown" then return end
+
+	local isPlayerA = (session.playerA == player)
+
+	if isPlayerA then
+		session.readyA = isReady
+	else
+		session.readyB = isReady
+	end
+
+	syncBothReady(session)
+
+	-- If a player un-readied during countdown, cancel countdown
+	if not isReady and session.phase == "countdown" then
+		if session.countdownThread then
+			task.cancel(session.countdownThread)
+			session.countdownThread = nil
+		end
+		session.phase = "offer"
+		-- Notify both
+		countdownEvent:FireClient(session.playerA, { cancelled = true })
+		countdownEvent:FireClient(session.playerB, { cancelled = true })
+		return
+	end
+
+	-- Check if BOTH are ready → start countdown
+	if session.readyA and session.readyB and session.phase == "offer" then
+		session.phase = "countdown"
+
+		session.countdownThread = task.spawn(function()
+			for i = TradeConfig.CountdownDuration, 1, -1 do
+				-- Re-check both are still ready
+				if not session.readyA or not session.readyB then
+					session.phase = "offer"
+					countdownEvent:FireClient(session.playerA, { cancelled = true })
+					countdownEvent:FireClient(session.playerB, { cancelled = true })
+					return
+				end
+
+				if session.playerA.Parent then
+					countdownEvent:FireClient(session.playerA, { tick = i })
+				end
+				if session.playerB.Parent then
+					countdownEvent:FireClient(session.playerB, { tick = i })
+				end
+				task.wait(1)
+			end
+
+			-- Final check
+			if not session.readyA or not session.readyB then
+				session.phase = "offer"
+				return
+			end
+
+			-- EXECUTE TRADE
+			executeTrade(session)
+		end)
+	end
+end)
+
+-- ==================== EXECUTE TRADE ====================
+function executeTrade(session)
+	-- Guard against double execution (Bug #05)
+	if session.phase == "executing" or session.phase == "done" then
+		securityWarn("[TRADE] executeTrade called but phase is already: " .. session.phase)
+		return
+	end
+	session.phase = "executing"
+
+	local pA = session.playerA
+	local pB = session.playerB
+
+	-- Validate both players still in game
+	if not pA or not pA.Parent or not pB or not pB.Parent then
+		cleanupSession(session.id, "A player disconnected")
+		return
+	end
+
+	local dataA = DataHandler:GetData(pA)
+	local dataB = DataHandler:GetData(pB)
+	if not dataA or not dataB then
+		cleanupSession(session.id, "Data error")
+		return
+	end
+
+	local function failValidation(owner, otherPlayer, fishId, reason)
+		NotificationService:Send(owner, {
+			Message = "Trade failed! " .. (FishConfig.Fish[fishId] and FishConfig.Fish[fishId].Name or fishId) .. " is no longer available.",
+			Type = "error", Duration = 4,
+		})
+		NotificationService:Send(otherPlayer, {
+			Message = "Trade failed. " .. owner.DisplayName .. "'s selected fish changed.",
+			Type = "error", Duration = 4,
+		})
+		cleanupSession(session.id, reason)
+	end
+
+	-- FINAL VALIDATION: every exact selected fish instance must still exist and be locked.
+	for _, entry in ipairs(getOfferEntries(session.offerA)) do
+		local instance = DataHandler:GetFishInstance(pA, entry.FishId, entry.InstanceId)
+		if not instance or not TradeLockService:IsFishInstanceLocked(pA, entry.FishId, entry.InstanceId) then
+			failValidation(pA, pB, entry.FishId, "Instance validation failed (A)")
+			return
+		end
+	end
+
+	for _, entry in ipairs(getOfferEntries(session.offerB)) do
+		local instance = DataHandler:GetFishInstance(pB, entry.FishId, entry.InstanceId)
+		if not instance or not TradeLockService:IsFishInstanceLocked(pB, entry.FishId, entry.InstanceId) then
+			failValidation(pB, pA, entry.FishId, "Instance validation failed (B)")
+			return
+		end
+	end
+
+	-- CAPACITY CHECK: ensure receivers have space
+	-- FishInventory is { fishId = count } – dictionary, so no fixed "slot" limit
+	-- We'll just proceed (dict-based inventories have unlimited keys)
+
+	-- ATOMIC SWAP (protected against mid-execution disconnect)
+	-- Snapshot original values for rollback.
+	-- Use a sentinel to distinguish "key didn't exist" (nil) from "key not captured yet".
+	-- This ensures rollback can explicitly nil out keys that were added during the swap.
+	local BACKUP_NIL = "BACKUP_NIL_SENTINEL"
+	local backupA = {}
+	local backupB = {}
+	-- Weight backups (deep-copy lists so rollback is safe)
+	local backupAWeights = {}
+	local backupBWeights = {}
+	local backupAInstanceIds = {}
+	local backupBInstanceIds = {}
+	local function copyList(list)
+		if type(list) ~= "table" then return nil end
+		local out = {}
+		for i, v in ipairs(list) do out[i] = v end
+		return out
+	end
+	dataA.FishWeights = dataA.FishWeights or {}
+	dataB.FishWeights = dataB.FishWeights or {}
+	dataA.FishInstanceIds = dataA.FishInstanceIds or {}
+	dataB.FishInstanceIds = dataB.FishInstanceIds or {}
+
+	local offerAIds = groupOfferInstanceIds(session.offerA)
+	local offerBIds = groupOfferInstanceIds(session.offerB)
+
+	for fishId in pairs(offerAIds) do
+		backupA[fishId] = dataA.FishInventory[fishId] or BACKUP_NIL
+		backupB[fishId] = dataB.FishInventory[fishId] or BACKUP_NIL
+		backupAWeights[fishId] = copyList(dataA.FishWeights[fishId]) or BACKUP_NIL
+		backupBWeights[fishId] = copyList(dataB.FishWeights[fishId]) or BACKUP_NIL
+		backupAInstanceIds[fishId] = copyList(dataA.FishInstanceIds[fishId]) or BACKUP_NIL
+		backupBInstanceIds[fishId] = copyList(dataB.FishInstanceIds[fishId]) or BACKUP_NIL
+	end
+	for fishId in pairs(offerBIds) do
+		if not backupA[fishId] then
+			backupA[fishId] = dataA.FishInventory[fishId] or BACKUP_NIL
+			backupAWeights[fishId] = copyList(dataA.FishWeights[fishId]) or BACKUP_NIL
+			backupAInstanceIds[fishId] = copyList(dataA.FishInstanceIds[fishId]) or BACKUP_NIL
+		end
+		if not backupB[fishId] then
+			backupB[fishId] = dataB.FishInventory[fishId] or BACKUP_NIL
+			backupBWeights[fishId] = copyList(dataB.FishWeights[fishId]) or BACKUP_NIL
+			backupBInstanceIds[fishId] = copyList(dataB.FishInstanceIds[fishId]) or BACKUP_NIL
+		end
+	end
+
+	local swapOk, swapErr = pcall(function()
+		-- Remove exact selected instances from A, add the same instances to B.
+		for fishId, instanceIds in pairs(offerAIds) do
+			local removed, missing = DataHandler:RemoveFishInstances(pA, fishId, instanceIds)
+			if #missing > 0 or #removed ~= #instanceIds then
+				error("Missing selected fish instance from A: " .. fishId)
+			end
+			DataHandler:PushFishWeights(pB, fishId, removed)
+		end
+
+		-- Remove exact selected instances from B, add the same instances to A.
+		for fishId, instanceIds in pairs(offerBIds) do
+			local removed, missing = DataHandler:RemoveFishInstances(pB, fishId, instanceIds)
+			if #missing > 0 or #removed ~= #instanceIds then
+				error("Missing selected fish instance from B: " .. fishId)
+			end
+			DataHandler:PushFishWeights(pA, fishId, removed)
+		end
+
+		-- Verify no negative values after swap
+		for fishId, count in pairs(dataA.FishInventory) do
+			if count < 0 then error("Negative inventory for A: " .. fishId) end
+		end
+		for fishId, count in pairs(dataB.FishInventory) do
+			if count < 0 then error("Negative inventory for B: " .. fishId) end
+		end
+	end)
+
+	if not swapOk then
+		securityWarn("[TRADE] Swap failed, rolling back: " .. tostring(swapErr))
+		-- Restore from snapshot, including keys that didn't exist before (nil them out)
+		for fishId, val in pairs(backupA) do
+			dataA.FishInventory[fishId] = (val ~= BACKUP_NIL) and val or nil
+		end
+		for fishId, val in pairs(backupB) do
+			dataB.FishInventory[fishId] = (val ~= BACKUP_NIL) and val or nil
+		end
+		for fishId, val in pairs(backupAWeights) do
+			dataA.FishWeights[fishId] = (val ~= BACKUP_NIL) and val or nil
+		end
+		for fishId, val in pairs(backupBWeights) do
+			dataB.FishWeights[fishId] = (val ~= BACKUP_NIL) and val or nil
+		end
+		for fishId, val in pairs(backupAInstanceIds) do
+			dataA.FishInstanceIds[fishId] = (val ~= BACKUP_NIL) and val or nil
+		end
+		for fishId, val in pairs(backupBInstanceIds) do
+			dataB.FishInstanceIds[fishId] = (val ~= BACKUP_NIL) and val or nil
+		end
+		NotificationService:Send(pA, {
+			Message = "Trade failed due to a server error. Your items are safe.",
+			Type = "error", Duration = 5,
+		})
+		NotificationService:Send(pB, {
+			Message = "Trade failed due to a server error. Your items are safe.",
+			Type = "error", Duration = 5,
+		})
+		cleanupSession(session.id, "Swap execution error")
+		return
+	end
+
+	-- Save both; if either fails, roll back the cached swap and try to persist the rollback.
+	local saveAOk = DataHandler:SavePlayer(pA)
+	local saveBOk = saveAOk and DataHandler:SavePlayer(pB) or false
+	if not (saveAOk and saveBOk) then
+		securityWarn(string.format("[TRADE] Save failed after swap (A:%s B:%s), rolling back", tostring(saveAOk), tostring(saveBOk)))
+		for fishId, val in pairs(backupA) do
+			dataA.FishInventory[fishId] = (val ~= BACKUP_NIL) and val or nil
+		end
+		for fishId, val in pairs(backupB) do
+			dataB.FishInventory[fishId] = (val ~= BACKUP_NIL) and val or nil
+		end
+		for fishId, val in pairs(backupAWeights) do
+			dataA.FishWeights[fishId] = (val ~= BACKUP_NIL) and val or nil
+		end
+		for fishId, val in pairs(backupBWeights) do
+			dataB.FishWeights[fishId] = (val ~= BACKUP_NIL) and val or nil
+		end
+		for fishId, val in pairs(backupAInstanceIds) do
+			dataA.FishInstanceIds[fishId] = (val ~= BACKUP_NIL) and val or nil
+		end
+		for fishId, val in pairs(backupBInstanceIds) do
+			dataB.FishInstanceIds[fishId] = (val ~= BACKUP_NIL) and val or nil
+		end
+
+		DataHandler:SavePlayer(pA)
+		DataHandler:SavePlayer(pB)
+		NotificationService:Send(pA, {
+			Message = "Trade failed while saving. Your items were restored.",
+			Type = "error", Duration = 5,
+		})
+		NotificationService:Send(pB, {
+			Message = "Trade failed while saving. Your items were restored.",
+			Type = "error", Duration = 5,
+		})
+		cleanupSession(session.id, "Trade save failed")
+		return
+	end
+
+	-- Send success event
+	local resultPayload = {
+		success = true,
+		received = nil,  -- filled per-player
+	}
+
+	-- Player A received B's offer
+	tradeResultEvent:FireClient(pA, {
+		success = true,
+		received = session.offerB,
+		partnerName = pB.DisplayName,
+	})
+
+	-- Player B received A's offer
+	tradeResultEvent:FireClient(pB, {
+		success = true,
+		received = session.offerA,
+		partnerName = pA.DisplayName,
+	})
+
+	NotificationService:Send(pA, {
+		Message = "Trade with " .. pB.DisplayName .. " completed! 🎉",
+		Type = "success",
+		Duration = 5,
+		Icon = "🤝"
+	})
+	NotificationService:Send(pB, {
+		Message = "Trade with " .. pA.DisplayName .. " completed! 🎉",
+		Type = "success",
+		Duration = 5,
+		Icon = "🤝"
+	})
+
+	-- Mark as done to prevent re-entry
+	session.phase = "done"
+
+	-- Unlock & cleanup
+	unlockAllFish(pA)
+	unlockAllFish(pB)
+	playerToSession[pA] = nil
+	playerToSession[pB] = nil
+
+	if session.countdownThread then
+		session.countdownThread = nil
+	end
+
+	activeSessions[session.id] = nil
+	print(string.format("🤝 [TRADE] Successful trade: %s ↔ %s", pA.Name, pB.Name))
+end
+
+-- ==================== CANCEL TRADE ====================
+cancelTradeEvent.OnServerEvent:Connect(function(player)
+	local session = getSession(player)
+	if not session then return end
+
+	local other = getOtherPlayer(session, player)
+	if other and other.Parent then
+		NotificationService:Send(other, {
+			Message = player.DisplayName .. " cancelled the trade.",
+			Type = "warning",
+			Duration = 3,
+			Icon = "❌"
+		})
+	end
+
+	cleanupSession(session.id, player.DisplayName .. " cancelled")
+end)
+
+-- ==================== REMOTE FUNCTIONS ====================
+getPlayersFunc.OnServerInvoke = function(player)
+	local result = {}
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= player and p.Parent then
+			local inTrade = isInTrade(p)
+			table.insert(result, {
+				UserId = p.UserId,
+				DisplayName = p.DisplayName,
+				Name = p.Name,
+				InTrade = inTrade,
+			})
+		end
+	end
+	return result
+end
+
+getInventoryFunc.OnServerInvoke = function(player)
+	local data = DataHandler:GetData(player)
+	if not data or not data.FishInventory then return {} end
+
+	-- Return available fish instances. Keep fishId=count keys for compatibility,
+	-- and add FishList.Instances so newer clients can select exact fish.
+	local result = {}
+	local availableWeights = {}
+	local availableInstanceIds = {}
+
+	for _, record in ipairs(DataHandler:GetFishInstances(player)) do
+		local fishId = record.FishId
+		if fishId and record.InstanceId and not TradeLockService:IsFishInstanceLocked(player, fishId, record.InstanceId) then
+			result[fishId] = (result[fishId] or 0) + 1
+			availableWeights[fishId] = availableWeights[fishId] or {}
+			availableInstanceIds[fishId] = availableInstanceIds[fishId] or {}
+			table.insert(availableWeights[fishId], record.Weight)
+			table.insert(availableInstanceIds[fishId], record.InstanceId)
+		end
+	end
+
+	local fishList = FishInventorySerializer.BuildFishList(result, availableWeights, FishConfig, FishWeightConfig, {
+		InstanceIds = availableInstanceIds,
+		IncludeInstances = true,
+	})
+	result.FishList = fishList
+	return result
+end
+
+-- ==================== PLAYER DISCONNECT CLEANUP ====================
+Players.PlayerRemoving:Connect(function(player)
+	-- Clean cooldowns
+	cooldowns[player.UserId] = nil
+
+	-- Clean any active sessions
+	local sid = playerToSession[player]
+	if sid then
+		cleanupSession(sid, player.Name .. " disconnected")
+	end
+
+	TradeLockService:UnlockAll(player)
+end)
+
+print("✅ [TRADE MANAGER] Server system loaded")

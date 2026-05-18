@@ -1,0 +1,21 @@
+--[[
+    ADMIN LOG INITIALIZER
+    Memastikan AdminLogService diinisialisasi terlebih dahulu
+    sehingga RemoteFunctions tersedia untuk scripts lain
+]]
+
+-- Initialize AdminLogService early
+local AdminLogService = require(script.Parent.AdminLogService)
+
+local DEBUG_ENABLED = false -- Set to true to enable debug output
+local __print = print
+
+local function debugPrint(...)
+    if DEBUG_ENABLED then
+        __print(...)
+    end
+end
+
+local print = debugPrint
+
+print("✅ [ADMIN LOG INIT] AdminLogService initialized")

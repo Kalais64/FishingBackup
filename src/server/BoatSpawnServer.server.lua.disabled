@@ -1,0 +1,332 @@
+--[[
+    [FISHING VILLAGE] BOAT SPAWN SYSTEM SERVER
+    Place in ServerScriptService
+
+    ⚠️  KHUSUS FISHING VILLAGE — Script ini hanya aktif di place Fishing Village.
+]]
+
+local DEBUG_ENABLED = false -- Set to true to enable debug output
+local __print = print
+local __warn = warn
+
+local function debugPrint(...)
+    if DEBUG_ENABLED then
+        __print(...)
+    end
+end
+
+local function debugWarn(...)
+    if DEBUG_ENABLED then
+        __warn(...)
+    end
+end
+
+local print = debugPrint
+local warn = debugWarn
+
+-- PLACE GUARD
+local _baseCheck = workspace:FindFirstChild("Base")
+if not _baseCheck then
+    print("ℹ️ [BOAT SPAWN SERVER] Bukan Fishing Village — script dinonaktifkan.")
+    return
+end
+
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+local DataHandler = require(script.Parent:WaitForChild("DataHandler"))
+local NotificationService = require(script.Parent:WaitForChild("NotificationServer"))
+local BoatConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("BoatConfig"))
+
+-- BOAT PHYSICS CONFIG
+-- Atur MaxSpeed, Torque (akselerasi), TurnSpeed, dan Friction per boat
+-- Boat paling kecil (Perahu) di-2x-kan speednya dan dikurangi kelicinannya
+local BOAT_PHYSICS = {
+    -- MaxSpeed Torque TurnSpeed Friction (Dinaikkan agar tidak licin)
+    Perahu     = { speed = 160, torque = 240, turnSpeed = 1.4, friction = 2.0 }, -- 2x lebih cepat
+    Boat_Basic = { speed = 100, torque = 160, turnSpeed = 1.2, friction = 1.8 },
+    Perahu3    = { speed = 110, torque = 170, turnSpeed = 1.2, friction = 1.8 },
+    Perahu4    = { speed = 120, torque = 180, turnSpeed = 1.1, friction = 1.6 },
+    Boat_Dragon  = { speed = 130, torque = 190, turnSpeed = 1.1, friction = 1.6 },
+    Boat_Pirates = { speed = 140, torque = 200, turnSpeed = 1.0, friction = 1.5 },
+    Boat_Space   = { speed = 150, torque = 210, turnSpeed = 1.0, friction = 1.5 },
+    Boat_Tent    = { speed = 150, torque = 210, turnSpeed = 1.0, friction = 1.5 },
+    Boat_Tires   = { speed = 156, torque = 220, turnSpeed = 0.9, friction = 1.4 },
+    Boat_Tribes  = { speed = 160, torque = 230, turnSpeed = 0.9, friction = 1.4 },
+}
+-- Default untuk boat yang tidak ada di tabel
+local DEFAULT_PHYSICS = { speed = 100, torque = 160, turnSpeed = 1.0, friction = 1.5 }
+
+-- Terapkan physics ke VehicleSeat dalam model boat
+local function applyBoatPhysics(boatModel, boatId)
+    local physics = BOAT_PHYSICS[boatId] or DEFAULT_PHYSICS
+
+    -- Cari VehicleSeat (bisa nested)
+    local seat = boatModel:FindFirstChildWhichIsA("VehicleSeat", true)
+    if not seat then
+        warn("⚠️ [BOAT SPAWN] VehicleSeat tidak ditemukan di: " .. boatModel.Name)
+        return
+    end
+
+    seat.MaxSpeed  = physics.speed
+    seat.Torque    = physics.torque
+    seat.TurnSpeed = physics.turnSpeed
+
+    -- Friction: atur Friction pada semua BasePart di model untuk mengurangi kelicinan
+    for _, part in ipairs(boatModel:GetDescendants()) do
+        if part:IsA("BasePart") then
+            local props = {}
+            props.CustomPhysicalProperties = PhysicalProperties.new(
+                part.CustomPhysicalProperties ~= nil
+                    and part.CustomPhysicalProperties.Density or 0.7,
+                physics.friction,       -- Friction
+                physics.friction * 0.5, -- Elasticity
+                0.3,                    -- FrictionWeight
+                0.3                     -- ElasticityWeight
+            )
+            part.CustomPhysicalProperties = props.CustomPhysicalProperties
+        end
+    end
+
+    print(string.format("⚙️ [BOAT PHYSICS] %s → Speed:%d Torque:%d TurnSpeed:%.1f Friction:%.2f",
+        boatId, physics.speed, physics.torque, physics.turnSpeed, physics.friction))
+end
+
+
+-- Create Remote Events/Functions
+local remoteFolder = ReplicatedStorage:FindFirstChild("BoatRemotes")
+if not remoteFolder then
+	remoteFolder = Instance.new("Folder")
+	remoteFolder.Name = "BoatRemotes"
+	remoteFolder.Parent = ReplicatedStorage
+end
+
+local function getOrCreateRemote(className, name)
+	local remote = remoteFolder:FindFirstChild(name)
+	if not remote then
+		remote = Instance.new(className)
+		remote.Name = name
+		remote.Parent = remoteFolder
+	end
+	return remote
+end
+
+local openUIEvent = getOrCreateRemote("RemoteEvent", "OpenBoatSpawnUI")
+local purchaseBoatEvent = getOrCreateRemote("RemoteEvent", "PurchaseBoat")
+local spawnBoatEvent = getOrCreateRemote("RemoteEvent", "SpawnBoat")
+local despawnBoatEvent = getOrCreateRemote("RemoteEvent", "DespawnBoat")
+local getBoatDataFunc = getOrCreateRemote("RemoteFunction", "GetBoatData")
+
+-- Active Boats Tracking
+local activeBoats = {} -- { [player] = boatModel }
+
+-- Initialize Proximity Prompts on ProximitySpawnPointBoat
+local function initializeSpawnPoints()
+    local baseFolder = Workspace:FindFirstChild("BaseFishSpawn")
+    if not baseFolder then
+        warn("⚠️ [BOAT SPAWN] BaseFishSpawn folder not found in Workspace!")
+        return
+    end
+
+    local count = 0
+    for _, plot in ipairs(baseFolder:GetChildren()) do
+        if plot:IsA("Folder") or plot:IsA("Model") then
+            local proximityPoint = plot:FindFirstChild("ProximitySpawnPointBoat")
+            if proximityPoint and proximityPoint:IsA("BasePart") then
+                -- Create prompt if it doesn't exist yet
+                local prompt = proximityPoint:FindFirstChild("BoatSpawnPrompt")
+                if not prompt then
+                    prompt = Instance.new("ProximityPrompt")
+                    prompt.Name = "BoatSpawnPrompt"
+                    prompt.ActionText = "Spawn Boat"
+                    prompt.ObjectText = "Boat Station"
+                    prompt.KeyboardKeyCode = Enum.KeyCode.E
+                    prompt.RequiresLineOfSight = false
+                    prompt.MaxActivationDistance = 8
+                    prompt.Parent = proximityPoint
+                end
+
+                -- Always connect Triggered event (whether prompt was pre-placed or just created)
+                prompt.Triggered:Connect(function(player)
+                    -- Allow all players to use any boat spawn point!
+                    openUIEvent:FireClient(player)
+                end)
+                count = count + 1
+            else
+                warn(string.format("⚠️ [BOAT SPAWN] ProximitySpawnPointBoat not found in %s", plot.Name))
+            end
+        end
+    end
+    print(string.format("✅ [BOAT SPAWN] Initialized %d boat spawn stations", count))
+end
+
+-- Get Boat Info for UI
+getBoatDataFunc.OnServerInvoke = function(player)
+    local data = DataHandler:GetData(player)
+    if not data then return {} end
+    
+    return {
+        OwnedBoats = data.OwnedBoats or {"Perahu"},
+        EquippedBoat = data.EquippedBoat or "Perahu",
+        Money = data.Money or 0,
+        ActiveBoatId = activeBoats[player] and activeBoats[player]:GetAttribute("BoatId") or nil
+    }
+end
+
+-- Purchase Boat
+purchaseBoatEvent.OnServerEvent:Connect(function(player, boatId)
+    local data = DataHandler:GetData(player)
+    if not data then return end
+
+    local ownedBoats = data.OwnedBoats or {"Perahu"}
+    if table.find(ownedBoats, boatId) then
+        NotificationService:Send(player, { Message = "Kamu sudah memiliki boat ini!", Type = "warning" })
+        return
+    end
+
+    local boatData = nil
+    for _, b in ipairs(BoatConfig.Boats) do
+        if b.Id == boatId then
+            boatData = b
+            break
+        end
+    end
+
+    if not boatData then return end
+
+    if not boatData.IsAvailable then
+        NotificationService:Send(player, { Message = "Boat ini belum tersedia!", Type = "error" })
+        return
+    end
+
+    local currentMoney = data.Money or 0
+    if currentMoney < boatData.Price then
+        NotificationService:Send(player, { Message = "Uang tidak cukup!", Type = "error" })
+        return
+    end
+
+    -- Process Purchase
+    DataHandler:Increment(player, "Money", -boatData.Price)
+    DataHandler:AddToArray(player, "OwnedBoats", boatId)
+    DataHandler:SavePlayer(player)
+
+    NotificationService:Send(player, { Message = "Berhasil membeli " .. boatData.Name .. "!", Type = "success" })
+end)
+
+-- Despawn Function Helper
+local function despawnPlayerBoat(player)
+    if activeBoats[player] then
+        activeBoats[player]:Destroy()
+        activeBoats[player] = nil
+        return true
+    end
+    return false
+end
+
+-- Spawn Boat
+spawnBoatEvent.OnServerEvent:Connect(function(player, boatId)
+    local data = DataHandler:GetData(player)
+    if not data then return end
+
+    local ownedBoats = data.OwnedBoats or {"Perahu"}
+    if not table.find(ownedBoats, boatId) then
+        NotificationService:Send(player, { Message = "Kamu tidak memiliki boat ini!", Type = "error" })
+        return
+    end
+
+    -- Find boat model template in Workspace.Boats
+    local boatFolder = Workspace:FindFirstChild("Boats")
+    if not boatFolder then
+        NotificationService:Send(player, { Message = "Sistem boat sedang error (Folder Boats tidak ditemukan)!", Type = "error" })
+        return
+    end
+
+    local boatTemplate = boatFolder:FindFirstChild(boatId)
+    if not boatTemplate then
+        NotificationService:Send(player, { Message = "Model boat " .. boatId .. " tidak ditemukan!", Type = "error" })
+        return
+    end
+
+    -- Create/Find Workspace.Boats (used by BoatController)
+    local activeBoatsFolder = Workspace:FindFirstChild("Boats")
+    if not activeBoatsFolder then
+        activeBoatsFolder = Instance.new("Folder")
+        activeBoatsFolder.Name = "Boats"
+        activeBoatsFolder.Parent = Workspace
+    end
+
+    -- Despawn existing
+    despawnPlayerBoat(player)
+
+    -- Determine Spawn Position near the player
+    local char = player.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    local spawnCFrame = CFrame.new(0, 10, 0) -- Fallback
+
+    if hrp then
+        -- Find closest SpawnPointBoat
+        local closestSpawn = nil
+        local closestDist = math.huge
+        local baseFolder = Workspace:FindFirstChild("BaseFishSpawn")
+        if baseFolder then
+            for _, plot in ipairs(baseFolder:GetChildren()) do
+                local sp = plot:FindFirstChild("SpawnPointBoat")
+                if sp then
+                    local dist = (sp.Position - hrp.Position).Magnitude
+                    if dist < closestDist then
+                        closestDist = dist
+                        closestSpawn = sp
+                    end
+                end
+            end
+        end
+
+        if closestSpawn and closestDist < 50 then
+            -- Spawn near the SpawnPointBoat with slight offset and rotation
+            spawnCFrame = closestSpawn.CFrame * CFrame.new(0, 5, 10)
+        else
+            spawnCFrame = hrp.CFrame * CFrame.new(0, 5, -15) -- In front of player, slightly higher
+        end
+    end
+
+    -- Spawn new boat
+    local newBoat = boatTemplate:Clone()
+    newBoat.Name = player.Name .. "_Boat"
+    newBoat:SetAttribute("Owner", player.Name)
+    newBoat:SetAttribute("BoatId", boatId)
+    newBoat:PivotTo(spawnCFrame)
+    newBoat.Parent = activeBoatsFolder
+
+    -- Terapkan physics (speed + friction) sesuai boat ID
+    applyBoatPhysics(newBoat, boatId)
+
+    activeBoats[player] = newBoat
+
+    -- EquippedBoat
+    DataHandler:Set(player, "EquippedBoat", boatId)
+    DataHandler:SavePlayer(player)
+
+    NotificationService:Send(player, { Message = "Boat berhasil di-spawn!", Type = "success" })
+end)
+
+-- Despawn Boat Explicitly
+despawnBoatEvent.OnServerEvent:Connect(function(player)
+    if despawnPlayerBoat(player) then
+        NotificationService:Send(player, { Message = "Boat berhasil di-despawn!", Type = "info" })
+    else
+        NotificationService:Send(player, { Message = "Kamu tidak memiliki boat yang aktif!", Type = "warning" })
+    end
+end)
+
+Players.PlayerRemoving:Connect(function(player)
+    despawnPlayerBoat(player)
+end)
+
+task.spawn(function()
+    task.wait(2)
+    initializeSpawnPoints()
+end)
+
+print("✅ [BOAT SPAWN SERVER] System Loaded")

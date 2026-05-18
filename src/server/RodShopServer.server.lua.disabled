@@ -1,0 +1,568 @@
+--[[
+    ROD SHOP SERVER
+    Place in ServerScriptService
+    
+    Handles fishing rod and floater purchases & equipment
+    Uses DataHandler for centralized data management
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local MarketplaceService = game:GetService("MarketplaceService")
+
+local DataHandler = require(script.Parent.DataHandler)
+local RodShopConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("RodShopConfig"))
+local NotificationService = require(script.Parent:WaitForChild("NotificationServer"))
+
+local DEBUG_ENABLED = false -- Set to true to enable debug output
+local __print = print
+local __warn = warn
+
+local function debugPrint(...)
+	if DEBUG_ENABLED then
+		__print(...)
+	end
+end
+
+local function debugWarn(...)
+	if DEBUG_ENABLED then
+		__warn(...)
+	end
+end
+
+local print = debugPrint
+local warn = debugWarn
+
+-- Create RemoteFolder
+local remoteFolder = ReplicatedStorage:FindFirstChild("RodShopRemotes")
+if not remoteFolder then
+	remoteFolder = Instance.new("Folder")
+	remoteFolder.Name = "RodShopRemotes"
+	remoteFolder.Parent = ReplicatedStorage
+end
+
+-- Create RemoteEvents & Functions
+local function createRemote(name, isFunction)
+	local existing = remoteFolder:FindFirstChild(name)
+	if existing then return existing end
+	
+	local remote
+	if isFunction then
+		remote = Instance.new("RemoteFunction")
+	else
+		remote = Instance.new("RemoteEvent")
+	end
+	remote.Name = name
+	remote.Parent = remoteFolder
+	return remote
+end
+
+local getShopDataFunc = createRemote("GetShopData", true)
+local buyRodEvent = createRemote("BuyRod", false)
+local buyFloaterEvent = createRemote("BuyFloater", false)
+local equipRodEvent = createRemote("EquipRod", false)
+local unequipRodEvent = createRemote("UnequipRod", false) -- NEW: Unequip rod
+local equipFloaterEvent = createRemote("EquipFloater", false)
+local unequipFloaterEvent = createRemote("UnequipFloater", false)
+local getOwnedItemsFunc = createRemote("GetOwnedItems", true)
+local shopUpdatedEvent = createRemote("ShopUpdated", false) -- NEW: Notify client when shop data changes
+local equipmentChangedEvent = createRemote("EquipmentChanged", false) -- NEW: Notify when equipment changes
+
+-- Reference to FishingRods folder for giving tools
+local FishingRodsFolder = ReplicatedStorage:FindFirstChild("FishingRods")
+
+print("✅ [ROD SHOP SERVER] Initialized")
+
+-- HELPER FUNCTIONS
+
+local function getRodData(rodId)
+	return RodShopConfig.GetRodById(rodId)
+end
+
+local function getFloaterData(floaterId)
+	return RodShopConfig.GetFloaterById(floaterId)
+end
+
+-- Robust welding functionality from ToolGiver
+local function autoWeldRodParts(tool)
+	if not tool then return end
+	
+	local handle = tool:FindFirstChild("Handle")
+	if not handle then
+		warn("⚠️ [AUTO-WELD] No Handle found in tool:", tool.Name)
+		return
+	end
+	
+	-- FIRST: Fix properties for ALL parts recursively
+	local fixedCount = 0
+	for _, part in ipairs(tool:GetDescendants()) do
+		if part:IsA("BasePart") then
+			part.Anchored = false
+			part.CanCollide = false
+			part.CanQuery = false
+			part.CanTouch = false
+			part.Massless = true
+			fixedCount = fixedCount + 1
+		end
+	end
+	
+	-- SECOND: Weld all parts to Handle
+	local weldCount = 0
+	for _, part in ipairs(tool:GetDescendants()) do
+		if part:IsA("BasePart") and part ~= handle then
+			-- Check if already welded
+			local alreadyWelded = false
+			for _, constraint in ipairs(part:GetChildren()) do
+				if constraint:IsA("WeldConstraint") or constraint:IsA("Weld") then
+					if constraint.Part0 == handle or constraint.Part1 == handle then
+						alreadyWelded = true
+						break
+					end
+				end
+			end
+			
+			if not alreadyWelded then
+				local weld = Instance.new("WeldConstraint")
+				weld.Name = "AutoWeld_" .. part.Name
+				weld.Part0 = handle
+				weld.Part1 = part
+				weld.Parent = part
+				weldCount = weldCount + 1
+			end
+		end
+	end
+	
+end
+
+
+local function sendNotification(player, message, notifType, icon)
+	NotificationService:Send(player, {
+		Message = message,
+		Type = notifType or "info",
+		Duration = 3,
+		Icon = icon
+	})
+end
+
+-- GET SHOP DATA
+
+getShopDataFunc.OnServerInvoke = function(player)
+	local data = DataHandler:GetData(player)
+	if not data then return nil end
+	
+	return {
+		OwnedRods = data.OwnedRods or {"WoodRod"},
+		OwnedFloaters = data.OwnedFloaters or {},
+		EquippedRod = data.EquippedRod or "WoodRod",
+		EquippedFloater = data.EquippedFloater,
+		Money = data.Money or 0,
+		Rods = RodShopConfig.Rods,
+		Floaters = RodShopConfig.Floaters
+	}
+end
+
+-- GET OWNED ITEMS
+
+getOwnedItemsFunc.OnServerInvoke = function(player)
+	local data = DataHandler:GetData(player)
+	if not data then return nil end
+	
+	return {
+		OwnedRods = data.OwnedRods or {"WoodRod"},
+		OwnedFloaters = data.OwnedFloaters or {},
+		EquippedRod = data.EquippedRod or "WoodRod",
+		EquippedFloater = data.EquippedFloater
+	}
+end
+
+-- BUY ROD
+
+buyRodEvent.OnServerEvent:Connect(function(player, rodId)
+	if not player or not player.Parent then return end
+	if type(rodId) ~= "string" then return end
+	
+	local data = DataHandler:GetData(player)
+	if not data then
+		sendNotification(player, "Data not loaded!", "error", "❌")
+		return
+	end
+	
+	local rodData = getRodData(rodId)
+	if not rodData then
+		sendNotification(player, "Invalid rod!", "error", "❌")
+		return
+	end
+	
+	-- Initialize OwnedRods if nil
+	if not data.OwnedRods then
+		DataHandler:Set(player, "OwnedRods", {"WoodRod"})
+		data = DataHandler:GetData(player)
+	end
+	
+	-- Check if already owned
+	if DataHandler:ArrayContains(player, "OwnedRods", rodId) then
+		sendNotification(player, "You already own this rod!", "warning", "⚠️")
+		return
+	end
+	
+	-- Handle Premium (Robux) purchase
+	if rodData.IsPremium then
+		if not rodData.ProductId or rodData.ProductId == 0 then
+			sendNotification(player, "This item is not available yet!", "error", "❌")
+			return
+		end
+		MarketplaceService:PromptProductPurchase(player, rodData.ProductId)
+		return
+	end
+	
+	-- Check money
+	local currentMoney = data.Money or 0
+	if currentMoney < rodData.Price then
+		sendNotification(player, string.format("Not enough money! Need $%d", rodData.Price), "error", "💰")
+		return
+	end
+	
+	-- Purchase
+	DataHandler:Increment(player, "Money", -rodData.Price)
+	DataHandler:AddToArray(player, "OwnedRods", rodId)
+	DataHandler:SavePlayer(player)
+	
+	-- Notify client to refresh shop data
+	shopUpdatedEvent:FireClient(player, "Rod", rodId)
+	
+	sendNotification(player, string.format("Purchased %s for $%d!", rodData.DisplayName, rodData.Price), "success", "🎣")
+	print(string.format("🎣 [ROD SHOP] %s purchased %s for $%d", player.Name, rodData.DisplayName, rodData.Price))
+end)
+
+-- BUY FLOATER
+
+buyFloaterEvent.OnServerEvent:Connect(function(player, floaterId)
+	if not player or not player.Parent then return end
+	if type(floaterId) ~= "string" then return end
+	
+	local data = DataHandler:GetData(player)
+	if not data then
+		sendNotification(player, "Data not loaded!", "error", "❌")
+		return
+	end
+	
+	local floaterData = getFloaterData(floaterId)
+	if not floaterData then
+		sendNotification(player, "Invalid floater!", "error", "❌")
+		return
+	end
+	
+	-- Initialize OwnedFloaters if nil
+	if not data.OwnedFloaters then
+		DataHandler:Set(player, "OwnedFloaters", {})
+		data = DataHandler:GetData(player)
+	end
+	
+	-- Check if already owned
+	if DataHandler:ArrayContains(player, "OwnedFloaters", floaterId) then
+		sendNotification(player, "You already own this floater!", "warning", "⚠️")
+		return
+	end
+	
+	-- Handle Premium (Robux) purchase
+	if floaterData.IsPremium then
+		if not floaterData.ProductId or floaterData.ProductId == 0 then
+			sendNotification(player, "This item is not available yet!", "error", "❌")
+			return
+		end
+		MarketplaceService:PromptProductPurchase(player, floaterData.ProductId)
+		return
+	end
+	
+	-- Check money
+	local currentMoney = data.Money or 0
+	if currentMoney < floaterData.Price then
+		sendNotification(player, string.format("Not enough money! Need $%d", floaterData.Price), "error", "💰")
+		return
+	end
+	
+	-- Purchase
+	DataHandler:Increment(player, "Money", -floaterData.Price)
+	DataHandler:AddToArray(player, "OwnedFloaters", floaterId)
+	DataHandler:SavePlayer(player)
+	
+	-- Notify client to refresh shop data
+	shopUpdatedEvent:FireClient(player, "Floater", floaterId)
+	
+	sendNotification(player, string.format("Purchased %s for $%d!", floaterData.DisplayName, floaterData.Price), "success", "🎈")
+	print(string.format("🎈 [ROD SHOP] %s purchased %s for $%d", player.Name, floaterData.DisplayName, floaterData.Price))
+end)
+
+-- EQUIP ROD
+
+-- Helper function to give rod tool to player
+local function giveRodTool(player, rodId)
+	if not FishingRodsFolder then
+		warn("[ROD SHOP] FishingRodsFolder not found!")
+		return
+	end
+	
+	-- Get the Rods subfolder
+	local RodsFolder = FishingRodsFolder:FindFirstChild("Rods")
+	if not RodsFolder then
+		warn("[ROD SHOP] Rods subfolder not found in FishingRodsFolder!")
+		return
+	end
+	
+	local backpack = player:FindFirstChild("Backpack")
+	local character = player.Character
+	
+	if not backpack then return end
+	
+	-- Remove only rod tools (ignore fish tools)
+	for _, tool in ipairs(backpack:GetChildren()) do
+		if tool:IsA("Tool") and not tool:GetAttribute("IsFishTool") then
+			tool:Destroy()
+		end
+	end
+	
+	if character then
+		for _, tool in ipairs(character:GetChildren()) do
+			if tool:IsA("Tool") and not tool:GetAttribute("IsFishTool") then
+				tool:Destroy()
+			end
+		end
+	end
+	
+	-- USE SMART SEARCH: Find rod using RodShopConfig helper
+	local rodTemplate = RodShopConfig.FindRodInFolder(RodsFolder, rodId)
+	
+	if not rodTemplate then
+		-- Fallback 1: Direct name match
+		rodTemplate = RodsFolder:FindFirstChild(rodId)
+	end
+	
+	-- Fallback 2: Find rod by Display Name
+	if not rodTemplate then
+		local rodData = getRodData(rodId)
+		if rodData and rodData.DisplayName then
+			rodTemplate = RodsFolder:FindFirstChild(rodData.DisplayName)
+		end
+	end
+	
+	if rodTemplate and rodTemplate:IsA("Tool") then
+		local newRod = rodTemplate:Clone()
+		
+		-- HANDLE RECOVERY: Ensure Tool has a direct child named Handle
+		local handle = newRod:FindFirstChild("Handle")
+		if not handle then
+			print("🔍 [ROD SHOP] No Handle found, looking for BasePart recursively...")
+			handle = newRod:FindFirstChildWhichIsA("BasePart", true)
+			if handle then
+				handle.Name = "Handle"
+				handle.Parent = newRod -- Ensure it's a direct child
+				print("✅ [ROD SHOP] Set", handle.Name, "as Tool Handle")
+			end
+		end
+		
+		-- AUTO-WELD: Ensure all parts are welded to handle and unanchored
+		autoWeldRodParts(newRod)
+		
+		newRod.Parent = backpack
+		
+		-- Auto equip the rod
+		local humanoid = character and character:FindFirstChild("Humanoid")
+		if humanoid then
+			humanoid:EquipTool(newRod)
+		end
+		
+		print("✅ [ROD SHOP] Successfully equipped rod:", rodId)
+	else
+		warn("⚠️ [ROD SHOP] Rod tool NOT FOUND for ID:", rodId)
+		print("ℹ️ [ROD SHOP] Attempting to give WoodRod as emergency fallback...")
+		
+		-- Recovery mode: Give WOOD ROD if current rod fails
+		-- Also sync data so player data matches the actual rod given
+		DataHandler:Set(player, "EquippedRod", "WoodRod")
+		if not DataHandler:ArrayContains(player, "OwnedRods", "WoodRod") then
+			DataHandler:AddToArray(player, "OwnedRods", "WoodRod")
+		end
+		DataHandler:SavePlayer(player)
+		
+		local woodRod = RodsFolder:FindFirstChild("WoodRod")
+		local humanoid = character and character:FindFirstChild("Humanoid")
+		
+		if woodRod and woodRod:IsA("Tool") then
+			local cloned = woodRod:Clone()
+			autoWeldRodParts(cloned)
+			cloned.Parent = backpack
+			if humanoid then humanoid:EquipTool(cloned) end
+		end
+		
+		-- Notify client of the fallback change
+		local data = DataHandler:GetData(player)
+		equipmentChangedEvent:FireClient(player, {
+			Type = "Rod",
+			RodId = "WoodRod",
+			EquippedRod = "WoodRod",
+			EquippedFloater = data and data.EquippedFloater or nil
+		})
+		sendNotification(player, "Rod not found — equipped WoodRod as fallback.", "warning", "⚠️")
+	end
+end
+
+
+equipRodEvent.OnServerEvent:Connect(function(player, rodId)
+	if not player or not player.Parent then return end
+	if type(rodId) ~= "string" then return end
+	
+	local data = DataHandler:GetData(player)
+	if not data then
+		sendNotification(player, "Data not loaded!", "error", "❌")
+		return
+	end
+	
+	-- Check if owned
+	if not DataHandler:ArrayContains(player, "OwnedRods", rodId) then
+		sendNotification(player, "You don't own this rod!", "error", "❌")
+		return
+	end
+	
+	local rodData = getRodData(rodId)
+	if not rodData then
+		sendNotification(player, "Invalid rod!", "error", "❌")
+		return
+	end
+	
+	-- Equip in data
+	DataHandler:Set(player, "EquippedRod", rodId)
+	DataHandler:SavePlayer(player)
+	
+	-- Give rod tool to player
+	giveRodTool(player, rodId)
+	
+	-- Notify client that equipment changed
+	equipmentChangedEvent:FireClient(player, {
+		Type = "Rod",
+		RodId = rodId,
+		EquippedRod = rodId,
+		EquippedFloater = data.EquippedFloater
+	})
+	
+	sendNotification(player, string.format("Equipped %s!", rodData.DisplayName), "success", "🎣")
+	print(string.format("🎣 [ROD SHOP] %s equipped %s", player.Name, rodData.DisplayName))
+end)
+
+-- UNEQUIP ROD
+
+unequipRodEvent.OnServerEvent:Connect(function(player)
+	if not player or not player.Parent then return end
+	
+	local data = DataHandler:GetData(player)
+	if not data then
+		sendNotification(player, "Data not loaded!", "error", "❌")
+		return
+	end
+	
+	-- Set equipped rod to empty/nil
+	DataHandler:Set(player, "EquippedRod", "")
+	DataHandler:SavePlayer(player)
+	
+	-- Remove rod tools from player
+	local backpack = player:FindFirstChild("Backpack")
+	local character = player.Character
+	
+	if backpack then
+		for _, tool in ipairs(backpack:GetChildren()) do
+			if tool:IsA("Tool") and not tool:GetAttribute("IsFishTool") then
+				tool:Destroy()
+			end
+		end
+	end
+	
+	if character then
+		local humanoid = character:FindFirstChild("Humanoid")
+		if humanoid then
+			humanoid:UnequipTools()
+		end
+		
+		for _, tool in ipairs(character:GetChildren()) do
+			if tool:IsA("Tool") and not tool:GetAttribute("IsFishTool") then
+				tool:Destroy()
+			end
+		end
+	end
+	
+	-- Notify client that equipment changed
+	equipmentChangedEvent:FireClient(player, {
+		Type = "Rod",
+		RodId = nil,
+		EquippedRod = "",
+		EquippedFloater = data.EquippedFloater
+	})
+	
+	sendNotification(player, "Rod unequipped!", "info", "🎣")
+	print(string.format("🎣 [ROD SHOP] %s unequipped rod", player.Name))
+end)
+
+equipFloaterEvent.OnServerEvent:Connect(function(player, floaterId)
+	if not player or not player.Parent then return end
+	if type(floaterId) ~= "string" then return end
+	
+	local data = DataHandler:GetData(player)
+	if not data then
+		sendNotification(player, "Data not loaded!", "error", "❌")
+		return
+	end
+	
+	-- Check if owned
+	if not DataHandler:ArrayContains(player, "OwnedFloaters", floaterId) then
+		sendNotification(player, "You don't own this floater!", "error", "❌")
+		return
+	end
+	
+	local floaterData = getFloaterData(floaterId)
+	if not floaterData then
+		sendNotification(player, "Invalid floater!", "error", "❌")
+		return
+	end
+	
+	-- Equip
+	DataHandler:Set(player, "EquippedFloater", floaterId)
+	DataHandler:SavePlayer(player)
+	
+	-- Notify client that equipment changed
+	equipmentChangedEvent:FireClient(player, {
+		Type = "Floater",
+		FloaterId = floaterId,
+		EquippedRod = data.EquippedRod,
+		EquippedFloater = floaterId
+	})
+	
+	sendNotification(player, string.format("Equipped %s!", floaterData.DisplayName), "success", "🎈")
+	print(string.format("🎈 [ROD SHOP] %s equipped %s", player.Name, floaterData.DisplayName))
+end)
+
+-- UNEQUIP FLOATER
+
+unequipFloaterEvent.OnServerEvent:Connect(function(player)
+	if not player or not player.Parent then return end
+	
+	local data = DataHandler:GetData(player)
+	if not data then
+		sendNotification(player, "Data not loaded!", "error", "❌")
+		return
+	end
+	
+	-- Unequip
+	DataHandler:Set(player, "EquippedFloater", nil)
+	DataHandler:SavePlayer(player)
+	
+	-- Notify client that equipment changed
+	equipmentChangedEvent:FireClient(player, {
+		Type = "Floater",
+		FloaterId = nil,
+		EquippedRod = data.EquippedRod,
+		EquippedFloater = nil
+	})
+	
+	sendNotification(player, "Floater unequipped!", "info", "🎈")
+	print(string.format("🎈 [ROD SHOP] %s unequipped floater", player.Name))
+end)
+
+print("✅ [ROD SHOP SERVER] System loaded")

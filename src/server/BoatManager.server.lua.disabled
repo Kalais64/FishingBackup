@@ -1,0 +1,276 @@
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+local DEBUG_ENABLED = false -- Set to true to enable debug output
+local __print = print
+local __warn = warn
+
+local function debugPrint(...)
+    if DEBUG_ENABLED then
+        __print(...)
+    end
+end
+
+local function debugWarn(...)
+    if DEBUG_ENABLED then
+        __warn(...)
+    end
+end
+
+local print = debugPrint
+local warn = debugWarn
+
+-- Tag for boats to be managed by this script
+local BOAT_TAG = "Boat"
+
+-- Configuration
+local DEFAULT_SETTINGS = {
+    MaxSpeed = 200,
+    Acceleration = 2,
+    TurnSpeed = 0.05,
+    ProximityRadius = 130,
+    EmptyYOffset = -2.3,      -- Floating offset when EMPTY
+    OccupiedYOffset = -2.3 -- Floating offset when OCCUPIED
+}
+
+-- Registry to keep track of active boat logic
+local activeBoats = {}
+
+-- [[ WELDING LOGIC ]]
+local function weldModel(model)
+	local parts = {}
+	for _, part in ipairs(model:GetDescendants()) do
+		if part:IsA("BasePart") then
+			table.insert(parts, part)
+		end
+	end
+
+	local primaryPart = model.PrimaryPart or model:FindFirstChild("Drive") or model:FindFirstChild("Body") or parts[1]
+	if not primaryPart then return end
+
+	for _, part in ipairs(parts) do
+		if part ~= primaryPart then
+			local weld = part:FindFirstChild("BoatWeld") or Instance.new("WeldConstraint")
+			weld.Name = "BoatWeld"
+			weld.Part0 = primaryPart
+			weld.Part1 = part
+			weld.Parent = part
+			
+			part.Anchored = false
+		end
+	end
+	primaryPart.Anchored = false
+end
+
+-- [[ MOVEMENT LOGIC ]]
+local function handleBoatMovement(boat)
+    local driveSeat = boat:FindFirstChild("Drive") or boat:FindFirstChildWhichIsA("VehicleSeat", true)
+    if not driveSeat or not driveSeat:IsA("VehicleSeat") then return end
+
+    -- Calculate Model Center for stable physics
+    local modelCFrame, modelSize = boat:GetBoundingBox()
+
+    local bodyVelocity = driveSeat:FindFirstChildOfClass("BodyVelocity")
+    local bodyGyro = driveSeat:FindFirstChildOfClass("BodyGyro")
+    local bodyPosition = driveSeat:FindFirstChildOfClass("BodyPosition")
+    local settingsFolder = driveSeat:FindFirstChild("Settings")
+
+    -- Setup physics objects if missing
+    if not bodyVelocity then
+        bodyVelocity = Instance.new("BodyVelocity")
+        bodyVelocity.MaxForce = Vector3.new(math.huge, 0, math.huge)
+        bodyVelocity.Velocity = Vector3.zero
+        bodyVelocity.Parent = driveSeat
+    end
+
+    if not bodyGyro then
+        bodyGyro = Instance.new("BodyGyro")
+        -- math.huge on X and Z means NO TILT allowed at all
+        bodyGyro.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
+        
+        -- Start with a perfectly level CFrame (Ignoring original seat tilt)
+        local flatCFrame = CFrame.new(driveSeat.Position) * CFrame.Angles(0, math.rad(driveSeat.Orientation.Y), 0)
+        bodyGyro.CFrame = flatCFrame
+        
+        bodyGyro.D = 1500
+        bodyGyro.P = 25000 -- Extra strong to prevent dipping
+        bodyGyro.Parent = driveSeat
+    end
+
+    if not bodyPosition then
+        bodyPosition = Instance.new("BodyPosition")
+        bodyPosition.MaxForce = Vector3.new(0, math.huge, 0) -- Buoyancy (Y only)
+        bodyPosition.Position = driveSeat.Position
+        bodyPosition.D = 1200
+        bodyPosition.P = 20000
+        bodyPosition.Parent = driveSeat
+    end
+
+    -- Get settings
+    local function getSetting(name)
+        if settingsFolder then
+            local val = settingsFolder:FindFirstChild(name)
+            if val then return val.Value end
+        end
+        return DEFAULT_SETTINGS[name]
+    end
+
+    local currentSpeed = 0
+    local heartbeatConn
+    
+    -- Cache initial height from seat position
+    local waterLevelY = driveSeat.Position.Y
+
+    heartbeatConn = RunService.Heartbeat:Connect(function(dt)
+        if not boat.Parent then
+            heartbeatConn:Disconnect()
+            return
+        end
+
+        local occupant = driveSeat.Occupant
+        if occupant then
+            -- Movement settings
+            local maxSpeed = getSetting("MaxSpeed")
+            local acceleration = getSetting("Acceleration")
+            local turnSpeed = getSetting("TurnSpeed")
+            local occupiedYOffset = getSetting("OccupiedYOffset")
+
+            -- Force level rotation and activate physics
+            bodyGyro.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
+            bodyPosition.MaxForce = Vector3.new(0, math.huge, 0)
+
+            -- Throttle handling
+            local throttle = driveSeat.Throttle
+            if throttle == 1 then
+                currentSpeed = math.min(currentSpeed + acceleration, maxSpeed)
+            elseif throttle == -1 then
+                currentSpeed = math.max(currentSpeed - acceleration, -maxSpeed/2)
+            else
+                currentSpeed = currentSpeed * 0.95 
+                if math.abs(currentSpeed) < 0.1 then currentSpeed = 0 end
+            end
+
+            -- Apply Velocity
+            bodyVelocity.MaxForce = Vector3.new(math.huge, 0, math.huge)
+            bodyVelocity.Velocity = driveSeat.CFrame.LookVector * currentSpeed
+
+            -- Steer handling (Only rotate Y axis)
+            local steer = driveSeat.Steer
+            if steer ~= 0 then
+                local rotation = CFrame.Angles(0, -steer * turnSpeed, 0)
+                bodyGyro.CFrame = bodyGyro.CFrame * rotation
+            end
+            
+            -- Apply stabilization to the seat but lock the height
+            bodyPosition.Position = Vector3.new(driveSeat.Position.X, waterLevelY + occupiedYOffset, driveSeat.Position.Z)
+        else
+            -- NO OCCUPANT
+            local emptyYOffset = getSetting("EmptyYOffset")
+            
+            currentSpeed = 0
+            bodyVelocity.Velocity = Vector3.zero
+            bodyVelocity.MaxForce = Vector3.new(0, 0, 0)
+            
+            -- Keep it upright and floating even when empty
+            bodyGyro.MaxTorque = Vector3.new(math.huge, 0, math.huge)
+            bodyPosition.MaxForce = Vector3.new(0, math.huge, 0) 
+            
+            -- Float height while EMPTY
+            bodyPosition.Position = Vector3.new(driveSeat.Position.X, waterLevelY + emptyYOffset, driveSeat.Position.Z)
+        end
+    end)
+
+    activeBoats[boat] = heartbeatConn
+end
+
+-- [[ OVERRIDE LOGIC ]]
+local function setupBoat(boat)
+    if activeBoats[boat] then return end
+    
+    print("🚤 [BoatManager] Attempting to override boat:", boat.Name)
+
+    -- 1. Remove Legacy Scripts
+    -- Search specifically for Scripts/LocalScripts named "Drive" or "Weld"
+    for _, child in ipairs(boat:GetDescendants()) do
+        if child:IsA("LuaSourceContainer") then
+            if child.Name == "Drive" or child.Name == "Weld" or child.Name == "qPerfectionWeld" then
+                print("🚫 [BoatManager] Disabling legacy script:", child:GetFullName())
+                child.Enabled = false
+                -- Using Debris or task.defer to destroy to avoid issues during setup
+                task.defer(function() 
+                    if child.Parent then child:Destroy() end 
+                end)
+            end
+        end
+    end
+
+    -- 2. Apply Custom Welding (Wait a tiny bit for scripts to be gone)
+    task.wait(0.1)
+    weldModel(boat)
+
+    -- 3. Initialize Custom Movement
+    handleBoatMovement(boat)
+
+    -- 4. Setup Interaction (ProximityPrompt)
+    local driveSeat = boat:FindFirstChild("Drive") or boat:FindFirstChildWhichIsA("VehicleSeat", true)
+    local settingsFolder = driveSeat and driveSeat:FindFirstChild("Settings")
+    
+    local boatSettings = {}
+    local function getBoatSetting(name)
+        if settingsFolder then
+            local val = settingsFolder:FindFirstChild(name)
+            if val then return val.Value end
+        end
+        return DEFAULT_SETTINGS[name]
+    end
+
+    -- Disable ProximityPrompts on boats (replaced by HUD Drive button)
+    for _, desc in ipairs(boat:GetDescendants()) do
+        if desc:IsA("ProximityPrompt") then
+            desc.Enabled = false
+        end
+    end
+    
+    -- Cleanup on removal
+    boat.AncestryChanged:Connect(function(_, parent)
+        if not parent and activeBoats[boat] then
+            if typeof(activeBoats[boat]) == "RBXScriptConnection" then
+                activeBoats[boat]:Disconnect()
+            end
+            activeBoats[boat] = nil
+        end
+    end)
+end
+
+-- Initialize for Boats folder
+local function init()
+    local boatsFolder = workspace:FindFirstChild("Boats")
+    if boatsFolder then
+        -- Handle existing boats
+        for _, boat in ipairs(boatsFolder:GetChildren()) do
+            if boat:IsA("Model") then
+                setupBoat(boat)
+            end
+        end
+
+        -- Handle new boats
+        boatsFolder.ChildAdded:Connect(function(boat)
+            if boat:IsA("Model") then
+                task.wait(0.2) -- Give time for children to load
+                setupBoat(boat)
+            end
+        end)
+    end
+
+    -- Also handle by Tag (for flexibility)
+    CollectionService:GetInstanceAddedSignal(BOAT_TAG):Connect(setupBoat)
+    for _, boat in ipairs(CollectionService:GetTagged(BOAT_TAG)) do
+        setupBoat(boat)
+    end
+end
+
+-- Wait a bit for everything to load
+task.delay(1, init)
+
+print("✅ [BoatManager] Boat override system active")

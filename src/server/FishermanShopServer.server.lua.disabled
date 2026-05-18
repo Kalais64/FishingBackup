@@ -1,0 +1,497 @@
+--[[
+    FISHERMAN SHOP SERVER
+    Place in ServerScriptService
+    
+    Handles fish selling logic
+    Player can sell fish from their FishInventory to get money
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local DataHandler = require(script.Parent.DataHandler)
+local TradeLockService = require(script.Parent:WaitForChild("TradeLockService"))
+local FishConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("FishConfig"))
+local FishWeightConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("FishWeightConfig"))
+local FishInventorySerializer = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("FishInventorySerializer"))
+local FishToolManager = require(script.Parent:WaitForChild("FishToolManager"))
+local NotificationService = require(script.Parent:WaitForChild("NotificationServer"))
+
+-- Helper: get available (non-locked) fish count
+local function getAvailableCount(player, fishId, totalCount)
+	local locked = TradeLockService:GetLockedCount(player, fishId)
+	return math.max(0, totalCount - locked)
+end
+
+-- Helper: get all locked fish for a player
+local function getPlayerLockedFish(player)
+	return TradeLockService:GetLockedFish(player)
+end
+
+local function normalizeSellQuantity(quantity)
+	local numericQuantity = tonumber(quantity)
+	if not numericQuantity then
+		return nil
+	end
+	if numericQuantity ~= numericQuantity or numericQuantity == math.huge or numericQuantity == -math.huge then
+		return nil
+	end
+
+	numericQuantity = math.floor(numericQuantity)
+	if numericQuantity <= 0 then
+		return nil
+	end
+
+	return numericQuantity
+end
+
+-- Create RemoteFolder
+local remoteFolder = ReplicatedStorage:FindFirstChild("FishermanShopRemotes")
+if not remoteFolder then
+	remoteFolder = Instance.new("Folder")
+	remoteFolder.Name = "FishermanShopRemotes"
+	remoteFolder.Parent = ReplicatedStorage
+end
+
+-- Create RemoteFunctions/Events
+local function createRemote(name, isFunction)
+	local existing = remoteFolder:FindFirstChild(name)
+	if existing then return existing end
+	
+	local remote
+	if isFunction then
+		remote = Instance.new("RemoteFunction")
+	else
+		remote = Instance.new("RemoteEvent")
+	end
+	remote.Name = name
+	remote.Parent = remoteFolder
+	return remote
+end
+
+local getFishInventoryFunc = createRemote("GetFishInventory", true)
+local sellFishEvent = createRemote("SellFish", false)
+local sellAllFishEvent = createRemote("SellAllFish", false)
+local sellSelectedFishEvent = createRemote("SellSelectedFish", false)
+local fishSoldEvent = createRemote("FishSold", false) -- Notify client when fish sold
+local getDiscoveredFishFunc = createRemote("GetDiscoveredFish", true)
+local spawnFishModelEvent = remoteFolder:FindFirstChild("SpawnFishModel")
+
+-- RATE LIMITING
+local SELL_COOLDOWN = 1 -- seconds between sell operations per player
+local MAX_SELECTED_SELL_ENTRIES = 100
+local sellCooldowns = {}
+
+Players.PlayerRemoving:Connect(function(player)
+	sellCooldowns[player.UserId] = nil
+end)
+
+-- TOOL CLEANUP HELPER
+local function removeFishTool(player, fishId)
+	if not player or not player.Parent then return end
+	local backpack = player:FindFirstChild("Backpack")
+	local character = player.Character
+	
+	local fishData = FishConfig.Fish[fishId]
+	if not fishData then return end
+	local fishName = fishData.Name
+	
+	local function checkAndDestroy(container)
+		if not container then return end
+		for _, tool in ipairs(container:GetChildren()) do
+			if tool:IsA("Tool") and tool:GetAttribute("IsFishTool") then
+				-- Check multiple name matches
+				if tool.Name == fishName or tool.Name == fishId or tool.Name == fishName:gsub(" ", "_") then
+					tool:Destroy()
+				end
+			end
+		end
+	end
+	
+	checkAndDestroy(backpack)
+	checkAndDestroy(character)
+end
+
+print("✅ [FISHERMAN SHOP SERVER] Initialized")
+
+-- HELPER FUNCTIONS
+
+local function sendNotification(player, message, notifType, icon)
+	NotificationService:Send(player, {
+		Message = message,
+		Type = notifType or "info",
+		Duration = 3,
+		Icon = icon
+	})
+end
+
+local function calculateFishValue(fishId, count)
+	local fishData = FishConfig.Fish[fishId]
+	if not fishData then return 0 end
+	return (fishData.Price or 0) * count
+end
+
+local function getTotalInventoryValue(fishInventory)
+	local total = 0
+	for fishId, count in pairs(fishInventory) do
+		total = total + calculateFishValue(fishId, count)
+	end
+	return total
+end
+
+-- GET FISH INVENTORY
+
+getFishInventoryFunc.OnServerInvoke = function(player)
+	local data = DataHandler:GetData(player)
+	if not data then return nil end
+	
+	local fishInventory = data.FishInventory or {}
+	local fishWeights = data.FishWeights or {}
+	local fishList, totalValue = FishInventorySerializer.BuildFishList(fishInventory, fishWeights, FishConfig, FishWeightConfig)
+	
+	return {
+		FishList = fishList,
+		TotalValue = totalValue,
+		Money = data.Money or 0
+	}
+end
+
+-- GET DISCOVERED FISH (FOR INDEX)
+
+getDiscoveredFishFunc.OnServerInvoke = function(player)
+	local data = DataHandler:GetData(player)
+	if not data then return nil end
+	
+	local discoveredFish = data.DiscoveredFish or {}
+	local fishInventory = data.FishInventory or {}
+	local allFish = {}
+	local syncedNewDiscoveries = false
+	
+	-- Get all fish from config and mark discovered/undiscovered
+	-- Fallback: jika fish ada di FishInventory tapi belum di DiscoveredFish (data lama / jalur lain),
+	-- otomatis anggap sudah ditemukan dan sinkronkan DiscoveredFish-nya.
+	for fishId, fishData in pairs(FishConfig.Fish) do
+		local inInventory = (fishInventory[fishId] or 0) > 0
+		local isDiscovered = discoveredFish[fishId] == true or inInventory
+		-- Backfill DiscoveredFish jika ada di inventory tapi belum tercatat
+		if inInventory and discoveredFish[fishId] ~= true then
+			discoveredFish[fishId] = true
+			syncedNewDiscoveries = true
+		end
+		table.insert(allFish, {
+			FishId = fishId,
+			Name = fishData.Name,
+			Rarity = fishData.Rarity,
+			Price = isDiscovered and (fishData.Price or 0) or nil,
+			ImageID = fishData.ImageID,
+			ModelId = fishData.ModelId,
+			IsDiscovered = isDiscovered,
+			FishPower = fishData.FishPower or 0
+		})
+	end
+	
+	-- Simpan backfill ke data jika ada perubahan
+	if syncedNewDiscoveries then
+		DataHandler:Set(player, "DiscoveredFish", discoveredFish)
+	end
+	
+	-- Sort by rarity order
+	local rarityOrder = {Common = 1, Uncommon = 2, Rare = 3, Epic = 4, Legendary = 5, Mythic = 6, Secret = 7, Monster = 8}
+	table.sort(allFish, function(a, b)
+		local orderA = rarityOrder[a.Rarity] or 0
+		local orderB = rarityOrder[b.Rarity] or 0
+		if orderA == orderB then
+			return a.Name < b.Name
+		end
+		return orderA < orderB
+	end)
+	
+	local discoveredCount = 0
+	for _ in pairs(discoveredFish) do
+		discoveredCount = discoveredCount + 1
+	end
+	
+	local totalFishCount = 0
+	for _ in pairs(FishConfig.Fish) do
+		totalFishCount = totalFishCount + 1
+	end
+	
+	return {
+		AllFish = allFish,
+		DiscoveredCount = discoveredCount,
+		TotalCount = totalFishCount
+	}
+end
+
+-- SELL SINGLE FISH
+
+sellFishEvent.OnServerEvent:Connect(function(player, fishId, quantity)
+	if not player or not player.Parent then return end
+	if type(fishId) ~= "string" or not FishConfig.Fish[fishId] then
+		sendNotification(player, "Invalid fish!", "error", "❌")
+		return
+	end
+
+	quantity = normalizeSellQuantity(quantity or 1)
+	if not quantity then
+		sendNotification(player, "Invalid quantity!", "error", "❌")
+		return
+	end
+
+	-- Rate limit
+	local now = tick()
+	if (now - (sellCooldowns[player.UserId] or 0)) < SELL_COOLDOWN then return end
+	sellCooldowns[player.UserId] = now
+
+	local data = DataHandler:GetData(player)
+	if not data then
+		sendNotification(player, "Data not loaded!", "error", "❌")
+		return
+	end
+	
+	local fishInventory = data.FishInventory or {}
+	local currentCount = fishInventory[fishId] or 0
+	
+	-- Check trade locks - cannot sell fish locked in active trade
+	local available = getAvailableCount(player, fishId, currentCount)
+	quantity = math.min(quantity, available)
+	
+	if available <= 0 or quantity <= 0 then
+		if currentCount > 0 and available <= 0 then
+			sendNotification(player, "This fish is locked in a trade!", "error", "🔒")
+		else
+			sendNotification(player, "You don't have this fish!", "error", "❌")
+		end
+		return
+	end
+	
+	local fishData = FishConfig.Fish[fishId]
+	if not fishData then
+		sendNotification(player, "Invalid fish!", "error", "❌")
+		return
+	end
+	
+	-- Remove fish from inventory (hapus yang paling ringan - player simpan trophy)
+	local removedRecords = DataHandler:RemoveFishWeights(player, fishId, quantity, "lightest", TradeLockService:GetLockedInstanceIds(player, fishId))
+	quantity = #removedRecords
+	if quantity <= 0 then
+		sendNotification(player, "This fish is locked in a trade!", "error", "🔒")
+		return
+	end
+
+	local fishValue = (fishData.Price or 0) * quantity
+	-- Sinkronkan field (RemoveFishWeights sudah update data cache, tapi kita re-pull untuk trigger leaderstats jika perlu)
+	fishInventory = data.FishInventory or {}
+	if (fishInventory[fishId] or 0) <= 0 then
+		removeFishTool(player, fishId) -- ✅ CLEANUP TOOL IF SOLD OUT
+	else
+		-- Re-issue tool dengan scale berdasarkan berat terberat yang tersisa
+		local heaviest = DataHandler:GetHeaviestFishWeight(player, fishId)
+		if heaviest > 0 then
+			pcall(function() FishToolManager.GiveFishTool(player, fishId, heaviest) end)
+		end
+	end
+	
+	-- data
+	DataHandler:Increment(player, "Money", fishValue)
+	DataHandler:MarkDirty(player)
+	
+	-- Notify
+	sendNotification(player, string.format("Sold %dx %s for $%d!", quantity, fishData.Name, fishValue), "success", "💰")
+	
+	-- Fire event to client for UI update
+	fishSoldEvent:FireClient(player, {
+		FishId = fishId,
+		Quantity = quantity,
+		Earned = fishValue,
+		NewMoney = DataHandler:Get(player, "Money") or 0
+	})
+	
+	print(string.format("💰 [FISHERMAN SHOP] %s sold %dx %s for $%d", player.Name, quantity, fishData.Name, fishValue))
+end)
+
+-- SELL ALL FISH
+
+sellAllFishEvent.OnServerEvent:Connect(function(player)
+	if not player or not player.Parent then return end
+
+	-- Rate limit
+	local now = tick()
+	if (now - (sellCooldowns[player.UserId] or 0)) < SELL_COOLDOWN then return end
+	sellCooldowns[player.UserId] = now
+
+	local data = DataHandler:GetData(player)
+	if not data then
+		sendNotification(player, "Data not loaded!", "error", "❌")
+		return
+	end
+	
+	local fishInventory = data.FishInventory or {}
+	local lockedMap = getPlayerLockedFish(player)
+	local plannedCount = 0
+	
+	-- Calculate sellable fish (excluding locked ones)
+	local sellable = {}
+	for fishId, count in pairs(fishInventory) do
+		local locked = lockedMap[fishId] or 0
+		local available = math.max(0, count - locked)
+		if available > 0 then
+			sellable[fishId] = available
+			plannedCount = plannedCount + available
+		end
+	end
+	
+	if plannedCount <= 0 then
+		if next(fishInventory) ~= nil then
+			sendNotification(player, "All fish are locked in trades!", "warning", "🔒")
+		else
+			sendNotification(player, "No fish to sell!", "warning", "🐟")
+		end
+		return
+	end
+	
+	-- Remove only sellable fish
+	local totalValue = 0
+	local totalCount = 0
+	for fishId, sellCount in pairs(sellable) do
+		local removedRecords = DataHandler:RemoveFishWeights(player, fishId, sellCount, "lightest", TradeLockService:GetLockedInstanceIds(player, fishId))
+		local actualSold = #removedRecords
+		if actualSold > 0 then
+			local fishData = FishConfig.Fish[fishId]
+			if fishData then
+				totalValue = totalValue + (fishData.Price or 0) * actualSold
+			end
+			totalCount = totalCount + actualSold
+		end
+		local remaining = (data.FishInventory[fishId] or 0)
+		if remaining <= 0 then
+			removeFishTool(player, fishId)
+		else
+			local heaviest = DataHandler:GetHeaviestFishWeight(player, fishId)
+			if heaviest > 0 then
+				pcall(function() FishToolManager.GiveFishTool(player, fishId, heaviest) end)
+			end
+		end
+	end
+	if totalCount <= 0 then
+		sendNotification(player, "All fish are locked in trades!", "warning", "🔒")
+		return
+	end
+	DataHandler:Increment(player, "Money", totalValue)
+	DataHandler:MarkDirty(player)
+	
+	-- Notify
+	sendNotification(player, string.format("Sold %d fish for $%d!", totalCount, totalValue), "success", "💰")
+	
+	-- Fire event to client
+	fishSoldEvent:FireClient(player, {
+		FishId = "ALL",
+		Quantity = totalCount,
+		Earned = totalValue,
+		NewMoney = DataHandler:Get(player, "Money") or 0
+	})
+	
+	print(string.format("💰 [FISHERMAN SHOP] %s sold ALL fish (%d) for $%d", player.Name, totalCount, totalValue))
+end)
+
+-- SELL SELECTED FISH
+
+sellSelectedFishEvent.OnServerEvent:Connect(function(player, selectedFish)
+	if not player or not player.Parent then return end
+	if not selectedFish or type(selectedFish) ~= "table" then return end
+
+	-- Rate limit
+	local now = tick()
+	if (now - (sellCooldowns[player.UserId] or 0)) < SELL_COOLDOWN then return end
+	sellCooldowns[player.UserId] = now
+
+	local data = DataHandler:GetData(player)
+	if not data then
+		sendNotification(player, "Data not loaded!", "error", "❌")
+		return
+	end
+	
+	local fishInventory = data.FishInventory or {}
+	local totalValue = 0
+	local totalCount = 0
+	local soldFish = {}
+	
+	-- selectedFish format: {fishId = quantity}
+	local processedEntries = 0
+	for fishId, quantity in pairs(selectedFish) do
+		processedEntries += 1
+		if processedEntries > MAX_SELECTED_SELL_ENTRIES then
+			break
+		end
+
+		if type(fishId) ~= "string" or not FishConfig.Fish[fishId] then
+			continue
+		end
+
+		quantity = normalizeSellQuantity(quantity)
+		if not quantity then
+			continue
+		end
+
+		local currentCount = fishInventory[fishId] or 0
+		-- Check trade locks
+		local available = getAvailableCount(player, fishId, currentCount)
+		local sellCount = math.min(quantity, available)
+		
+		if sellCount > 0 then
+			local fishData = FishConfig.Fish[fishId]
+			if fishData then
+				-- Remove from inventory (lightest first)
+				local removedRecords = DataHandler:RemoveFishWeights(player, fishId, sellCount, "lightest", TradeLockService:GetLockedInstanceIds(player, fishId))
+				local actualSold = #removedRecords
+				if actualSold <= 0 then
+					continue
+				end
+				local fishValue = (fishData.Price or 0) * actualSold
+				local remaining = (data.FishInventory[fishId] or 0)
+				if remaining <= 0 then
+					removeFishTool(player, fishId) -- ✅ CLEANUP IF SOLD OUT
+				else
+					local heaviest = DataHandler:GetHeaviestFishWeight(player, fishId)
+					if heaviest > 0 then
+						pcall(function() FishToolManager.GiveFishTool(player, fishId, heaviest) end)
+					end
+				end
+				
+				totalValue = totalValue + fishValue
+				totalCount = totalCount + actualSold
+				table.insert(soldFish, {
+					FishId = fishId,
+					Name = fishData.Name,
+					Count = actualSold,
+					Value = fishValue
+				})
+			end
+		end
+	end
+	
+	if totalCount <= 0 then
+		sendNotification(player, "No valid fish to sell!", "warning", "🐟")
+		return
+	end
+	
+	-- data
+	DataHandler:Increment(player, "Money", totalValue)
+	DataHandler:MarkDirty(player)
+	
+	-- Notify
+	sendNotification(player, string.format("Sold %d fish for $%d!", totalCount, totalValue), "success", "💰")
+	
+	-- Fire event to client
+	fishSoldEvent:FireClient(player, {
+		FishId = "SELECTED",
+		Quantity = totalCount,
+		Earned = totalValue,
+		NewMoney = DataHandler:Get(player, "Money") or 0,
+		SoldFish = soldFish
+	})
+	
+	print(string.format("💰 [FISHERMAN SHOP] %s sold SELECTED fish (%d) for $%d", player.Name, totalCount, totalValue))
+end)
+
+print("✅ [FISHERMAN SHOP SERVER] System loaded")

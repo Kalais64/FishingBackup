@@ -1,0 +1,226 @@
+--[[
+    [FISHING VILLAGE] BOAT DRIVE HUD
+    Place in StarterPlayerScripts
+
+    Shows a "Drive" button at the bottom-center of the screen
+    when the player is near their OWN boat.
+]]
+
+-- PLACE GUARD
+local _baseCheck = workspace:FindFirstChild("Base")
+if not _baseCheck then
+    return
+end
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+
+local player = Players.LocalPlayer
+local PlayerGui = player:WaitForChild("PlayerGui")
+
+local DEBUG_ENABLED = false -- Enable debug output
+local __print = print
+local __warn = warn
+
+local function gatedPrint(...)
+    if DEBUG_ENABLED then
+        __print(...)
+    end
+end
+
+local function gatedWarn(...)
+    if DEBUG_ENABLED then
+        __warn(...)
+    end
+end
+
+local print = gatedPrint
+local warn = gatedWarn
+
+-- CONFIG
+local DETECTION_RADIUS = 25 -- studs
+local CHECK_INTERVAL = 0.2 -- seconds between proximity checks
+
+-- REMOTES
+local remoteFolder = ReplicatedStorage:WaitForChild("BoatRemotes", 15)
+if not remoteFolder then return end
+
+local driveBoatEvent = remoteFolder:WaitForChild("DriveBoat", 10)
+if not driveBoatEvent then
+    warn("[BOAT DRIVE HUD] DriveBoat remote not found!")
+    return
+end
+
+-- CREATE UI
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "BoatDriveHUD"
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.DisplayOrder = 15
+screenGui.Parent = PlayerGui
+
+-- Container at bottom center
+local container = Instance.new("Frame")
+container.Name = "DriveContainer"
+container.Size = UDim2.new(0, 140, 0, 48)
+container.Position = UDim2.new(0.5, 0, 1, -100)
+container.AnchorPoint = Vector2.new(0.5, 0.5)
+container.BackgroundTransparency = 1
+container.Visible = false
+container.Parent = screenGui
+
+-- Drive Button
+local driveBtn = Instance.new("TextButton")
+driveBtn.Name = "DriveButton"
+driveBtn.Size = UDim2.new(1, 0, 1, 0)
+driveBtn.BackgroundColor3 = Color3.fromRGB(34, 139, 60)
+driveBtn.BackgroundTransparency = 0
+driveBtn.BorderSizePixel = 0
+driveBtn.Text = "Drive"
+driveBtn.TextSize = 17
+driveBtn.Font = Enum.Font.GothamBold
+driveBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+driveBtn.AutoButtonColor = false
+driveBtn.Parent = container
+
+local btnCorner = Instance.new("UICorner")
+btnCorner.CornerRadius = UDim.new(0, 12)
+btnCorner.Parent = driveBtn
+
+local btnStroke = Instance.new("UIStroke")
+btnStroke.Thickness = 1.5
+btnStroke.Color = Color3.fromRGB(76, 175, 80)
+btnStroke.Transparency = 0.3
+btnStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+btnStroke.Parent = driveBtn
+
+-- HOVER EFFECTS
+local normalColor = Color3.fromRGB(34, 139, 60)
+local hoverColor = Color3.fromRGB(45, 165, 75)
+local pressColor = Color3.fromRGB(22, 105, 42)
+
+driveBtn.MouseEnter:Connect(function()
+    TweenService:Create(driveBtn, TweenInfo.new(0.15), {BackgroundColor3 = hoverColor}):Play()
+    TweenService:Create(btnStroke, TweenInfo.new(0.15), {Transparency = 0.15}):Play()
+end)
+
+driveBtn.MouseLeave:Connect(function()
+    TweenService:Create(driveBtn, TweenInfo.new(0.15), {BackgroundColor3 = normalColor}):Play()
+    TweenService:Create(btnStroke, TweenInfo.new(0.15), {Transparency = 0.3}):Play()
+end)
+
+driveBtn.MouseButton1Down:Connect(function()
+    TweenService:Create(driveBtn, TweenInfo.new(0.05), {BackgroundColor3 = pressColor}):Play()
+    TweenService:Create(container, TweenInfo.new(0.05), {Size = UDim2.new(0, 134, 0, 45)}):Play()
+end)
+
+driveBtn.MouseButton1Up:Connect(function()
+    TweenService:Create(driveBtn, TweenInfo.new(0.1), {BackgroundColor3 = hoverColor}):Play()
+    TweenService:Create(container, TweenInfo.new(0.1, Enum.EasingStyle.Back), {Size = UDim2.new(0, 140, 0, 48)}):Play()
+end)
+
+-- DRIVE LOGIC
+local debounce = false
+
+driveBtn.MouseButton1Click:Connect(function()
+    if debounce then return end
+    debounce = true
+    driveBoatEvent:FireServer()
+    task.wait(0.5)
+    debounce = false
+end)
+
+-- PROXIMITY DETECTION
+local isNearOwnBoat = false
+
+local function getPlayerPosition()
+    local char = player.Character
+    if not char then return nil end
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return nil end
+    return hrp.Position
+end
+
+local function isPlayerSitting()
+    local char = player.Character
+    if not char then return false end
+    local humanoid = char:FindFirstChildOfClass("Humanoid")
+    if not humanoid then return false end
+    return humanoid.Sit
+end
+
+local function findNearbyOwnBoat()
+    local pos = getPlayerPosition()
+    if not pos then return false end
+    
+    local boatsFolder = workspace:FindFirstChild("Boats")
+    if not boatsFolder then return false end
+    
+    for _, boat in ipairs(boatsFolder:GetChildren()) do
+        if boat:IsA("Model") then
+            local ownerName = boat:GetAttribute("Owner")
+            if ownerName and ownerName == player.Name then
+                local primaryPart = boat.PrimaryPart or boat:FindFirstChild("Drive") or boat:FindFirstChild("Body")
+                if primaryPart then
+                    local dist = (primaryPart.Position - pos).Magnitude
+                    if dist <= DETECTION_RADIUS then
+                        return true
+                    end
+                end
+            end
+        end
+    end
+    
+    return false
+end
+
+-- Show/hide with tween
+local showTween = TweenService:Create(container, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+    Position = UDim2.new(0.5, 0, 1, -100)
+})
+local hideTween = TweenService:Create(container, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+    Position = UDim2.new(0.5, 0, 1, -30)
+})
+
+local function showDriveButton()
+    if container.Visible and isNearOwnBoat then return end
+    isNearOwnBoat = true
+    container.Position = UDim2.new(0.5, 0, 1, -30)
+    container.Visible = true
+    showTween:Play()
+end
+
+local function hideDriveButton()
+    if not isNearOwnBoat then return end
+    isNearOwnBoat = false
+    hideTween:Play()
+    hideTween.Completed:Once(function()
+        if not isNearOwnBoat then
+            container.Visible = false
+        end
+    end)
+end
+
+-- Periodic proximity check
+local lastCheck = 0
+RunService.Heartbeat:Connect(function()
+    lastCheck = lastCheck + 1
+    if lastCheck < (CHECK_INTERVAL * 60) then return end
+    lastCheck = 0
+    
+    -- Hide if player is already sitting
+    if isPlayerSitting() then
+        hideDriveButton()
+        return
+    end
+    
+    if findNearbyOwnBoat() then
+        showDriveButton()
+    else
+        hideDriveButton()
+    end
+end)
+
+print("✅ [BOAT DRIVE HUD] Started")

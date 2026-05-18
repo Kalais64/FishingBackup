@@ -1,0 +1,355 @@
+--[[
+    PLAYER INTERACTION HUD (CLIENT)
+    Place in StarterPlayerScripts/PlayerInteractionHUD
+    
+    A polished interaction system using professional game development practices.
+    Detects when the local player clicks on another player's character within range,
+    and displays a beautiful BillboardGui with interaction options (like Trade).
+]]
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local SoundService = game:GetService("SoundService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+local camera = workspace.CurrentCamera
+
+local DEBUG_ENABLED = false -- Enable debug output
+local __print = print
+local __warn = warn
+
+local function gatedPrint(...)
+	if DEBUG_ENABLED then
+		__print(...)
+	end
+end
+
+local function gatedWarn(...)
+	if DEBUG_ENABLED then
+		__warn(...)
+	end
+end
+
+local print = gatedPrint
+local warn = gatedWarn
+
+-- Modules
+local Modules = ReplicatedStorage:WaitForChild("Modules", 10)
+local TradeConfig = Modules and require(Modules:WaitForChild("TradeConfig"))
+
+-- Remotes
+local tradeRemotes = ReplicatedStorage:WaitForChild("TradeRemotes", 10)
+local sendRequestEvent = tradeRemotes and tradeRemotes:WaitForChild("TradeRequest")
+
+-- Constants
+local INTERACT_DISTANCE = 25 -- Max studs to open interaction menu
+local AUTO_CLOSE_DISTANCE = 30 -- Max studs before menu auto-closes
+
+-- Colors
+local COLORS = {
+	Background = Color3.fromRGB(20, 20, 25),
+	Panel = Color3.fromRGB(28, 28, 35),
+	Header = Color3.fromRGB(18, 18, 24),
+	Text = Color3.fromRGB(255, 255, 255),
+	TextSecondary = Color3.fromRGB(160, 160, 170),
+	Accent = Color3.fromRGB(70, 130, 255),
+	AccentHover = Color3.fromRGB(90, 150, 255),
+	Border = Color3.fromRGB(50, 50, 60),
+	Overlay = Color3.fromRGB(0, 0, 0),
+}
+if TradeConfig and TradeConfig.Colors then
+	COLORS = TradeConfig.Colors
+end
+
+-- STATE
+local activeTarget = nil -- Player object currently selected
+local interactionUI = nil -- The BillboardGui instance
+local updateConnection = nil
+
+-- SOUND
+local function playSound(soundId, vol)
+	if not soundId then return end
+	local s = Instance.new("Sound")
+	s.SoundId = soundId
+	s.Volume = vol or 0.4
+	s.Parent = SoundService
+	s:Play()
+	s.Ended:Connect(function() s:Destroy() end)
+end
+
+-- UI CREATION
+local function createUI()
+	if interactionUI then interactionUI:Destroy() end
+
+	local billboard = Instance.new("BillboardGui")
+	billboard.Name = "PlayerInteractionMenu"
+	billboard.AlwaysOnTop = true
+	billboard.Size = UDim2.new(0, 180, 0, 110)
+	billboard.StudsOffset = Vector3.new(0, 3, 0)
+	billboard.ResetOnSpawn = false
+	billboard.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	billboard.LightInfluence = 0
+	billboard.Active = true
+
+	local panel = Instance.new("Frame")
+	panel.Name = "MainPanel"
+	panel.Size = UDim2.new(1, 0, 1, 0)
+	panel.BackgroundColor3 = COLORS.Panel
+	panel.BorderSizePixel = 0
+	panel.ClipsDescendants = true
+	panel.Parent = billboard
+	
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 12)
+	corner.Parent = panel
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = COLORS.Border
+	stroke.Thickness = 2
+	stroke.Parent = panel
+
+	-- Header / Player Name
+	local header = Instance.new("Frame")
+	header.Name = "Header"
+	header.Size = UDim2.new(1, 0, 0, 32)
+	header.BackgroundColor3 = COLORS.Header
+	header.BorderSizePixel = 0
+	header.Parent = panel
+
+	local headerCorner = Instance.new("UICorner")
+	headerCorner.CornerRadius = UDim.new(0, 12)
+	headerCorner.Parent = header
+	
+	-- Square off bottom corners of header
+	local hBot = Instance.new("Frame")
+	hBot.Size = UDim2.new(1, 0, 0, 10)
+	hBot.Position = UDim2.new(0, 0, 1, -10)
+	hBot.BackgroundColor3 = COLORS.Header
+	hBot.BorderSizePixel = 0
+	hBot.Parent = header
+
+	local nameLbl = Instance.new("TextLabel")
+	nameLbl.Name = "PlayerName"
+	nameLbl.Size = UDim2.new(1, -20, 1, 0)
+	nameLbl.Position = UDim2.new(0, 10, 0, 0)
+	nameLbl.BackgroundTransparency = 1
+	nameLbl.Text = "Player"
+	nameLbl.TextColor3 = COLORS.Text
+	nameLbl.TextSize = 14
+	nameLbl.Font = Enum.Font.GothamBold
+	nameLbl.TextXAlignment = Enum.TextXAlignment.Center
+	nameLbl.Parent = header
+
+	-- Button Container
+	local container = Instance.new("Frame")
+	container.Name = "Container"
+	container.Size = UDim2.new(1, -16, 1, -40)
+	container.Position = UDim2.new(0, 8, 0, 36)
+	container.BackgroundTransparency = 1
+	container.Parent = panel
+
+	local listLayout = Instance.new("UIListLayout")
+	listLayout.Padding = UDim.new(0, 6)
+	listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	listLayout.Parent = container
+
+	-- Trade Button
+	local tradeBtn = Instance.new("TextButton")
+	tradeBtn.Name = "TradeBtn"
+	tradeBtn.Size = UDim2.new(1, 0, 0, 32)
+	tradeBtn.BackgroundColor3 = COLORS.Accent
+	tradeBtn.Text = "🤝 Trade"
+	tradeBtn.TextColor3 = COLORS.Text
+	tradeBtn.TextSize = 14
+	tradeBtn.Font = Enum.Font.GothamBold
+	tradeBtn.AutoButtonColor = false
+	tradeBtn.Parent = container
+
+	local btnCorner = Instance.new("UICorner")
+	btnCorner.CornerRadius = UDim.new(0, 8)
+	btnCorner.Parent = tradeBtn
+
+	-- Close Button (X in corner)
+	local closeBtn = Instance.new("TextButton")
+	closeBtn.Name = "CloseBtn"
+	closeBtn.Size = UDim2.new(0, 24, 0, 24)
+	closeBtn.Position = UDim2.new(1, -28, 0, 4)
+	closeBtn.BackgroundTransparency = 1
+	closeBtn.Text = "✕"
+	closeBtn.TextColor3 = COLORS.TextSecondary
+	closeBtn.TextSize = 14
+	closeBtn.Font = Enum.Font.GothamBold
+	closeBtn.Parent = header
+
+	-- Animations & Interactions
+	tradeBtn.MouseEnter:Connect(function()
+		TweenService:Create(tradeBtn, TweenInfo.new(0.15), {BackgroundColor3 = COLORS.AccentHover}):Play()
+	end)
+	tradeBtn.MouseLeave:Connect(function()
+		TweenService:Create(tradeBtn, TweenInfo.new(0.15), {BackgroundColor3 = COLORS.Accent}):Play()
+	end)
+
+	tradeBtn.MouseButton1Click:Connect(function()
+		if activeTarget and sendRequestEvent then
+			-- Fire trade request
+			playSound(TradeConfig and TradeConfig.Sounds and TradeConfig.Sounds.RequestPop or "rbxassetid://6895079853", 0.5)
+			sendRequestEvent:FireServer(activeTarget.UserId)
+			closeMenu()
+		end
+	end)
+
+	closeBtn.MouseEnter:Connect(function()
+		TweenService:Create(closeBtn, TweenInfo.new(0.15), {TextColor3 = COLORS.Text}):Play()
+	end)
+	closeBtn.MouseLeave:Connect(function()
+		TweenService:Create(closeBtn, TweenInfo.new(0.15), {TextColor3 = COLORS.TextSecondary}):Play()
+	end)
+	closeBtn.MouseButton1Click:Connect(function()
+		closeMenu()
+	end)
+
+	-- Scale animation setup
+	local uiScale = Instance.new("UIScale")
+	uiScale.Name = "Scale"
+	uiScale.Scale = 0
+	uiScale.Parent = panel
+
+	interactionUI = billboard
+	return billboard
+end
+
+-- MENU LOGIC
+function closeMenu()
+	if not activeTarget then return end
+	if interactionUI and interactionUI.Parent then
+		local panel = interactionUI:FindFirstChild("MainPanel")
+		if panel then
+			local scale = panel:FindFirstChild("Scale")
+			if scale then
+				local tw = TweenService:Create(scale, TweenInfo.new(0.15, Enum.EasingStyle.Back, Enum.EasingDirection.In), {Scale = 0})
+				tw:Play()
+				tw.Completed:Wait()
+			end
+		end
+		interactionUI.Parent = nil
+	end
+	activeTarget = nil
+	
+	if updateConnection then
+		updateConnection:Disconnect()
+		updateConnection = nil
+	end
+end
+
+local function openMenuForPlayer(targetPlayer)
+	if targetPlayer == player then return end -- Don't click self
+	if not targetPlayer.Character or not targetPlayer.Character.PrimaryPart then return end
+
+	-- Distance check
+	local myChar = player.Character
+	if not myChar or not myChar.PrimaryPart then return end
+	local dist = (myChar.PrimaryPart.Position - targetPlayer.Character.PrimaryPart.Position).Magnitude
+	if dist > INTERACT_DISTANCE then return end
+
+	-- Close existing
+	if activeTarget then
+		closeMenu()
+	end
+
+	activeTarget = targetPlayer
+
+	if not interactionUI then
+		createUI()
+	end
+
+	-- Setup UI
+	local panel = interactionUI.MainPanel
+	panel.Header.PlayerName.Text = targetPlayer.DisplayName
+
+	-- Attach to target
+	interactionUI.Adornee = targetPlayer.Character.PrimaryPart
+	interactionUI.Parent = playerGui
+
+	-- Animate In
+	local scale = panel:FindFirstChild("Scale")
+	if scale then
+		scale.Scale = 0
+		TweenService:Create(scale, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale = 1}):Play()
+	end
+	playSound("rbxassetid://6895079853", 0.3) -- soft pop
+
+	-- Distance monitoring loop
+	if updateConnection then updateConnection:Disconnect() end
+	updateConnection = RunService.Heartbeat:Connect(function()
+		if not activeTarget or not activeTarget.Character or not activeTarget.Character.PrimaryPart then
+			closeMenu()
+			return
+		end
+		if not player.Character or not player.Character.PrimaryPart then
+			closeMenu()
+			return
+		end
+
+		local d = (player.Character.PrimaryPart.Position - activeTarget.Character.PrimaryPart.Position).Magnitude
+		if d > AUTO_CLOSE_DISTANCE then
+			closeMenu()
+		end
+	end)
+end
+
+-- CLICK DETECTION
+-- Professional technique: use camera raycasting to find the clicked part
+
+local function getPlayerFromPart(part)
+	local current = part
+	while current and current ~= workspace and current ~= nil do
+		local p = Players:GetPlayerFromCharacter(current)
+		if p then return p end
+		current = current.Parent
+	end
+	return nil
+end
+
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+	-- We allow buttons even if gameProcessed is true for some cases,
+	-- but usually we want to ignore if they clicked a GUI button.
+	if gameProcessed then return end 
+
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		-- Cast a ray from mouse/touch position
+		local mousePos = UserInputService:GetMouseLocation()
+		
+		-- Use ScreenPointToRay which accounts for GUI inset correctly
+		local unitRay = camera:ScreenPointToRay(mousePos.X, mousePos.Y)
+		
+		-- Raycast parameters
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		local filterList = {player.Character}
+		-- Also exclude the interaction UI itself if it's open to prevent self-blocking
+		if interactionUI then table.insert(filterList, interactionUI) end
+		params.FilterDescendantsInstances = filterList
+		params.IgnoreWater = true
+		
+		local result = workspace:Raycast(unitRay.Origin, unitRay.Direction * 200, params)
+		
+		if result and result.Instance then
+			local targetPlayer = getPlayerFromPart(result.Instance)
+			if targetPlayer and targetPlayer ~= player then
+				openMenuForPlayer(targetPlayer)
+			else
+				-- If we didn't hit a player, close the menu (if clicking away)
+				closeMenu()
+			end
+		else
+			-- Clicked empty space
+			closeMenu()
+		end
+	end
+end)
+
+print("✅ [PLAYER INTERACTION] HUD loaded successfully")

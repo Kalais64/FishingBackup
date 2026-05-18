@@ -1,0 +1,322 @@
+--[[
+    REWARD SERVER
+    Place in ServerScriptService/RewardServer
+    
+    Handles:
+    - Daily Reward claim (30 days, resets monthly cycle)
+    - Time Reward claim (interval-based)
+    - Data persistence via DataHandler
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+-- Wait for DataHandler
+local ServerScriptService = game:GetService("ServerScriptService")
+local DataHandler = require(ServerScriptService:WaitForChild("DataHandler"))
+local RewardConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("RewardConfig"))
+local FishConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("FishConfig"))
+local FishWeightConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("FishWeightConfig"))
+local FishingRodConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("FishingRod.config"))
+
+local DEBUG_ENABLED = false -- Set to true to enable debug output
+local __print = print
+local __warn = warn
+
+local function debugPrint(...)
+	if DEBUG_ENABLED then
+		__print(...)
+	end
+end
+
+local function debugWarn(...)
+	if DEBUG_ENABLED then
+		__warn(...)
+	end
+end
+
+local print = debugPrint
+local warn = debugWarn
+
+-- Create Remotes
+local rewardRemotes = Instance.new("Folder")
+rewardRemotes.Name = "RewardRemotes"
+rewardRemotes.Parent = ReplicatedStorage
+
+local getRewardDataFunc = Instance.new("RemoteFunction")
+getRewardDataFunc.Name = "GetRewardData"
+getRewardDataFunc.Parent = rewardRemotes
+
+local claimDailyEvent = Instance.new("RemoteFunction")
+claimDailyEvent.Name = "ClaimDaily"
+claimDailyEvent.Parent = rewardRemotes
+
+local claimTimeEvent = Instance.new("RemoteFunction")
+claimTimeEvent.Name = "ClaimTime"
+claimTimeEvent.Parent = rewardRemotes
+
+-- Cooldown to prevent spam
+local claimCooldowns = {}
+
+-- HELPER FUNCTIONS
+
+local function getPlayerRewardData(player)
+	local data = DataHandler:GetData(player)
+	if not data then return nil end
+
+	-- Initialize reward data if not exists
+	if not data.RewardData then
+		data.RewardData = {
+			DailyClaimedDays = {},  -- {1, 2, 3, ...} days claimed in current cycle
+			DailyLastClaimTime = 0, -- os.time() of last daily claim
+			DailyCycleStart = 0,    -- os.time() when current 30-day cycle started
+			TimeLastClaim = {},     -- { [index] = os.time() } last claim per time reward
+		}
+		DataHandler:Set(player, "RewardData", data.RewardData)
+	end
+
+	return data.RewardData
+end
+
+local function getCurrentDay(rewardData)
+	-- Determine which day the player is on
+	if rewardData.DailyCycleStart == 0 then
+		return 1 -- First time, start at day 1
+	end
+
+	local now = os.time()
+	local elapsed = now - rewardData.DailyCycleStart
+	local dayNumber = math.floor(elapsed / 86400) + 1 -- 86400 = 24 hours
+
+	if dayNumber > 30 then
+		return -1 -- Cycle completed, needs reset
+	end
+
+	return dayNumber
+end
+
+local function canClaimDaily(rewardData)
+	local currentDay = getCurrentDay(rewardData)
+
+	-- Cycle completed - reset
+	if currentDay == -1 then
+		return true, 1 -- Reset cycle
+	end
+
+	-- Check if already claimed today
+	if rewardData.DailyLastClaimTime > 0 then
+		local now = os.time()
+		local lastClaim = rewardData.DailyLastClaimTime
+
+		-- Check if same UTC day
+		local lastClaimDay = math.floor(lastClaim / 86400)
+		local nowDay = math.floor(now / 86400)
+
+		if lastClaimDay == nowDay then
+			return false, currentDay -- Already claimed today
+		end
+	end
+
+	return true, currentDay
+end
+
+local function giveReward(player, rewardData)
+	local data = DataHandler:GetData(player)
+	if not data then return false end
+
+	if rewardData.Type == "Fish" then
+		-- Add fish to inventory (AddFishWeight juga menaikkan count FishInventory)
+		if not data.FishInventory then
+			data.FishInventory = {}
+		end
+		local fishData = FishConfig.Fish[rewardData.FishId]
+		for _ = 1, rewardData.Amount do
+			local w = FishWeightConfig.RollRandomWeight(rewardData.FishId, fishData)
+			DataHandler:AddFishWeight(player, rewardData.FishId, w)
+		end
+
+		-- Add to discovered fish
+		if not data.DiscoveredFish then
+			data.DiscoveredFish = {}
+		end
+		if not data.DiscoveredFish[rewardData.FishId] then
+			data.DiscoveredFish[rewardData.FishId] = true
+			DataHandler:Set(player, "DiscoveredFish", data.DiscoveredFish)
+		end
+
+		print(string.format("🎁 [REWARD] Gave %dx %s to %s", rewardData.Amount, rewardData.FishId, player.Name))
+		return true
+
+	elseif rewardData.Type == "Rod" then
+		-- Add rod to owned rods
+		if not data.OwnedRods then
+			data.OwnedRods = {"WoodRod"}
+		end
+		if not table.find(data.OwnedRods, rewardData.RodId) then
+			table.insert(data.OwnedRods, rewardData.RodId)
+			DataHandler:Set(player, "OwnedRods", data.OwnedRods)
+			print(string.format("🎣 [REWARD] Gave rod %s to %s", rewardData.RodId, player.Name))
+		else
+			-- Already owned, give money instead
+			local rodConfig = FishingRodConfig.Rods[rewardData.RodId]
+			local refundAmount = rodConfig and math.floor(rodConfig.Price * 0.5) or 5000
+			DataHandler:Increment(player, "Money", refundAmount)
+			print(string.format("💰 [REWARD] Rod %s already owned, gave $%d to %s", rewardData.RodId, refundAmount, player.Name))
+		end
+		return true
+
+	elseif rewardData.Type == "Money" then
+		DataHandler:Increment(player, "Money", rewardData.Amount)
+		print(string.format("💰 [REWARD] Gave $%d to %s", rewardData.Amount, player.Name))
+		return true
+	end
+
+	return false
+end
+
+-- REMOTE HANDLERS
+
+getRewardDataFunc.OnServerInvoke = function(player)
+	local rewardData = getPlayerRewardData(player)
+	if not rewardData then
+		return nil
+	end
+
+	local canClaim, currentDay = canClaimDaily(rewardData)
+
+	-- Calculate time reward availability
+	local timeRewardStatus = {}
+	local now = os.time()
+	for i, timeReward in ipairs(RewardConfig.TimeRewards) do
+		local lastClaim = rewardData.TimeLastClaim[tostring(i)] or 0
+		local elapsed = now - lastClaim
+		local remaining = math.max(0, timeReward.Interval - elapsed)
+		local canClaimTime = remaining <= 0
+
+		table.insert(timeRewardStatus, {
+			CanClaim = canClaimTime,
+			RemainingSeconds = remaining,
+		})
+	end
+
+	return {
+		DailyClaimedDays = rewardData.DailyClaimedDays,
+		CurrentDay = currentDay,
+		CanClaimDaily = canClaim,
+		TimeRewardStatus = timeRewardStatus,
+	}
+end
+
+claimDailyEvent.OnServerInvoke = function(player)
+	-- Cooldown check
+	local now = tick()
+	if claimCooldowns[player.UserId] and (now - claimCooldowns[player.UserId]) < 1 then
+		return { Success = false, Message = "Too fast!" }
+	end
+	claimCooldowns[player.UserId] = now
+
+	local rewardData = getPlayerRewardData(player)
+	if not rewardData then
+		return { Success = false, Message = "Data not loaded" }
+	end
+
+	local canClaim, currentDay = canClaimDaily(rewardData)
+
+	-- Reset cycle if needed
+	if currentDay == -1 or (currentDay == 1 and rewardData.DailyCycleStart == 0) then
+		rewardData.DailyClaimedDays = {}
+		rewardData.DailyCycleStart = os.time()
+		currentDay = 1
+		canClaim = true
+	end
+
+	if not canClaim then
+		return { Success = false, Message = "Already claimed today!" }
+	end
+
+	-- Check if this day already claimed
+	if table.find(rewardData.DailyClaimedDays, currentDay) then
+		return { Success = false, Message = "Day already claimed!" }
+	end
+
+	-- Get reward for this day
+	local dayReward = RewardConfig.DailyRewards[currentDay]
+	if not dayReward then
+		return { Success = false, Message = "No reward for this day!" }
+	end
+
+	-- Give reward
+	local success = giveReward(player, dayReward)
+	if not success then
+		return { Success = false, Message = "Failed to give reward" }
+	end
+
+	-- Mark as claimed
+	table.insert(rewardData.DailyClaimedDays, currentDay)
+	rewardData.DailyLastClaimTime = os.time()
+
+	DataHandler:Set(player, "RewardData", rewardData)
+
+	return {
+		Success = true,
+		Message = "Reward claimed!",
+		Day = currentDay,
+		Reward = dayReward,
+	}
+end
+
+claimTimeEvent.OnServerInvoke = function(player, rewardIndex)
+	-- Cooldown check
+	local now = tick()
+	if claimCooldowns[player.UserId] and (now - claimCooldowns[player.UserId]) < 1 then
+		return { Success = false, Message = "Too fast!" }
+	end
+	claimCooldowns[player.UserId] = now
+
+	if type(rewardIndex) ~= "number" then
+		return { Success = false, Message = "Invalid index" }
+	end
+
+	local timeReward = RewardConfig.TimeRewards[rewardIndex]
+	if not timeReward then
+		return { Success = false, Message = "Invalid reward" }
+	end
+
+	local rewardData = getPlayerRewardData(player)
+	if not rewardData then
+		return { Success = false, Message = "Data not loaded" }
+	end
+
+	-- Check cooldown
+	local osNow = os.time()
+	local lastClaim = rewardData.TimeLastClaim[tostring(rewardIndex)] or 0
+	local elapsed = osNow - lastClaim
+
+	if elapsed < timeReward.Interval then
+		local remaining = timeReward.Interval - elapsed
+		return { Success = false, Message = string.format("Wait %d seconds", remaining) }
+	end
+
+	-- Give reward
+	local success = giveReward(player, timeReward.Reward)
+	if not success then
+		return { Success = false, Message = "Failed to give reward" }
+	end
+
+	-- Mark as claimed
+	rewardData.TimeLastClaim[tostring(rewardIndex)] = osNow
+	DataHandler:Set(player, "RewardData", rewardData)
+
+	return {
+		Success = true,
+		Message = "Reward claimed!",
+		Reward = timeReward.Reward,
+	}
+end
+
+-- Cleanup cooldowns
+Players.PlayerRemoving:Connect(function(player)
+	claimCooldowns[player.UserId] = nil
+end)
+
+print("✅ [REWARD SERVER] System initialized")

@@ -1,0 +1,1469 @@
+--[[
+    ADMIN SYSTEM SERVER (Refactored)
+    Place in ServerScriptService/AdminServer
+    
+    Simplified:
+    - Uses Data Handler for all data operations
+    - Uses Notification System for all feedback
+    - Calls Title System for title management
+    - Focus: Admin commands only
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local DataStoreService = game:GetService("DataStoreService")
+
+local DataHandler = require(script.Parent.DataHandler)
+local NotificationService = require(script.Parent.NotificationServer)
+local TitleServer = require(script.Parent.TitleServer)
+
+-- GANTI JADI INI:
+local TitleConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("TitleConfig"))
+local DataStoreConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("DataStoreConfig"))
+local FishConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("FishConfig"))
+local FishWeightConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("FishWeightConfig"))
+local TutorialConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("TutorialConfig"))
+
+local DEBUG_ENABLED = false -- Set to true to enable debug output
+local __print = print
+local __warn = warn
+
+local function gatedPrint(...)
+	if DEBUG_ENABLED then
+		__print(...)
+	end
+end
+
+local function gatedWarn(...)
+	if DEBUG_ENABLED then
+		__warn(...)
+	end
+end
+
+local print = gatedPrint
+local securityWarn = warn -- always active, bypasses DEBUG_ENABLED gate
+local warn = gatedWarn
+
+local TUTORIAL_STEP_FIELD = "FishingTutorialStep"
+local TUTORIAL_DONE_STEP = TutorialConfig.DoneStep or 10
+
+-- Admin Log Service
+local AdminLogServer = require(script.Parent.AdminLogService)
+
+-- BAN SYSTEM DATASTORE (persistent)
+local BanDataStore = DataStoreService:GetDataStore(DataStoreConfig.BanList)
+local BannedUsersCache = {} -- In-memory cache for fast lookups
+
+-- Load ban status from DataStore
+local function isPlayerBanned(userId)
+	-- Check cache first
+	if BannedUsersCache[userId] ~= nil then
+		return BannedUsersCache[userId]
+	end
+	
+	-- Check DataStore
+	local success, isBanned = pcall(function()
+		return BanDataStore:GetAsync(tostring(userId))
+	end)
+	
+	if success and isBanned then
+		BannedUsersCache[userId] = true
+		return true
+	end
+	
+	BannedUsersCache[userId] = false
+	return false
+end
+
+-- Ban a player (save to DataStore)
+local function banPlayer(userId, bannedBy, reason)
+	local banData = {
+		BannedAt = os.time(),
+		BannedBy = bannedBy,
+		Reason = reason or "No reason provided"
+	}
+	
+	local success, err = pcall(function()
+		BanDataStore:SetAsync(tostring(userId), banData)
+	end)
+	
+	if success then
+		BannedUsersCache[userId] = true
+		return true
+	else
+		warn("[BAN SYSTEM] Failed to save ban:", err)
+		return false
+	end
+end
+
+-- Unban a player
+local function unbanPlayer(userId)
+	local success, err = pcall(function()
+		BanDataStore:RemoveAsync(tostring(userId))
+	end)
+	
+	if success then
+		BannedUsersCache[userId] = false
+		return true
+	else
+		warn("[BAN SYSTEM] Failed to remove ban:", err)
+		return false
+	end
+end
+
+-- Check if player is admin (using TitleConfig)
+local function isAdmin(userId)
+	return TitleConfig.IsAdmin(userId)
+end
+
+-- Check if player is PRIMARY admin (full access)
+local function isPrimaryAdmin(userId)
+	return TitleConfig.IsPrimaryAdmin(userId)
+end
+
+-- Create RemoteEvents folder
+local remoteFolder = ReplicatedStorage:FindFirstChild("AdminRemotes")
+if not remoteFolder then
+	remoteFolder = Instance.new("Folder")
+	remoteFolder.Name = "AdminRemotes"
+	remoteFolder.Parent = ReplicatedStorage
+end
+
+-- Create RemoteEvents
+local kickPlayerEvent = remoteFolder:FindFirstChild("KickPlayer")
+if not kickPlayerEvent then
+	kickPlayerEvent = Instance.new("RemoteEvent")
+	kickPlayerEvent.Name = "KickPlayer"
+	kickPlayerEvent.Parent = remoteFolder
+end
+
+local banPlayerEvent = remoteFolder:FindFirstChild("BanPlayer")
+if not banPlayerEvent then
+	banPlayerEvent = Instance.new("RemoteEvent")
+	banPlayerEvent.Name = "BanPlayer"
+	banPlayerEvent.Parent = remoteFolder
+end
+
+local teleportHereEvent = remoteFolder:FindFirstChild("TeleportHere")
+if not teleportHereEvent then
+	teleportHereEvent = Instance.new("RemoteEvent")
+	teleportHereEvent.Name = "TeleportHere"
+	teleportHereEvent.Parent = remoteFolder
+end
+
+local teleportToEvent = remoteFolder:FindFirstChild("TeleportTo")
+if not teleportToEvent then
+	teleportToEvent = Instance.new("RemoteEvent")
+	teleportToEvent.Name = "TeleportTo"
+	teleportToEvent.Parent = remoteFolder
+end
+
+local freezePlayerEvent = remoteFolder:FindFirstChild("FreezePlayer")
+if not freezePlayerEvent then
+	freezePlayerEvent = Instance.new("RemoteEvent")
+	freezePlayerEvent.Name = "FreezePlayer"
+	freezePlayerEvent.Parent = remoteFolder
+end
+
+local setSpeedEvent = remoteFolder:FindFirstChild("SetSpeed")
+if not setSpeedEvent then
+	setSpeedEvent = Instance.new("RemoteEvent")
+	setSpeedEvent.Name = "SetSpeed"
+	setSpeedEvent.Parent = remoteFolder
+end
+
+local setGravityEvent = remoteFolder:FindFirstChild("SetGravity")
+if not setGravityEvent then
+	setGravityEvent = Instance.new("RemoteEvent")
+	setGravityEvent.Name = "SetGravity"
+	setGravityEvent.Parent = remoteFolder
+end
+
+local killPlayerEvent = remoteFolder:FindFirstChild("KillPlayer")
+if not killPlayerEvent then
+	killPlayerEvent = Instance.new("RemoteEvent")
+	killPlayerEvent.Name = "KillPlayer"
+	killPlayerEvent.Parent = remoteFolder
+end
+
+local setPlayerTitleEvent = remoteFolder:FindFirstChild("SetPlayerTitle")
+if not setPlayerTitleEvent then
+	setPlayerTitleEvent = Instance.new("RemoteEvent")
+	setPlayerTitleEvent.Name = "SetPlayerTitle"
+	setPlayerTitleEvent.Parent = remoteFolder
+end
+
+local giveItemsEvent = remoteFolder:FindFirstChild("GiveItems")
+if not giveItemsEvent then
+	giveItemsEvent = Instance.new("RemoteEvent")
+	giveItemsEvent.Name = "GiveItems"
+	giveItemsEvent.Parent = remoteFolder
+end
+
+local modifyFishingDataEvent = remoteFolder:FindFirstChild("ModifyFishingData")
+if not modifyFishingDataEvent then
+	modifyFishingDataEvent = Instance.new("RemoteEvent")
+	modifyFishingDataEvent.Name = "ModifyFishingData"
+	modifyFishingDataEvent.Parent = remoteFolder
+end
+
+-- Give Title (unlock only, no auto-equip)
+local giveTitleEvent = remoteFolder:FindFirstChild("GiveTitle")
+if not giveTitleEvent then
+	giveTitleEvent = Instance.new("RemoteEvent")
+	giveTitleEvent.Name = "GiveTitle"
+	giveTitleEvent.Parent = remoteFolder
+end
+
+local searchLeaderboardEvent = remoteFolder:FindFirstChild("SearchLeaderboard")
+if not searchLeaderboardEvent then
+	searchLeaderboardEvent = Instance.new("RemoteFunction")
+	searchLeaderboardEvent.Name = "SearchLeaderboard"
+	searchLeaderboardEvent.Parent = remoteFolder
+end
+
+local deleteLeaderboardEvent = remoteFolder:FindFirstChild("DeleteLeaderboard")
+if not deleteLeaderboardEvent then
+	deleteLeaderboardEvent = Instance.new("RemoteEvent")
+	deleteLeaderboardEvent.Name = "DeleteLeaderboard"
+	deleteLeaderboardEvent.Parent = remoteFolder
+end
+
+-- GetLeaderboardData RemoteFunction (for leaderboard viewer)
+local getLeaderboardDataFunc = remoteFolder:FindFirstChild("GetLeaderboardData")
+if not getLeaderboardDataFunc then
+	getLeaderboardDataFunc = Instance.new("RemoteFunction")
+	getLeaderboardDataFunc.Name = "GetLeaderboardData"
+	getLeaderboardDataFunc.Parent = remoteFolder
+end
+
+-- Unban Player Remote Event
+local unbanPlayerEvent = remoteFolder:FindFirstChild("UnbanPlayer")
+if not unbanPlayerEvent then
+	unbanPlayerEvent = Instance.new("RemoteEvent")
+	unbanPlayerEvent.Name = "UnbanPlayer"
+	unbanPlayerEvent.Parent = remoteFolder
+end
+
+-- Give Fish Remote Event
+local giveFishEvent = remoteFolder:FindFirstChild("GiveFish")
+if not giveFishEvent then
+	giveFishEvent = Instance.new("RemoteEvent")
+	giveFishEvent.Name = "GiveFish"
+	giveFishEvent.Parent = remoteFolder
+end
+
+-- Admin Event Control Remote
+local adminEventControl = remoteFolder:FindFirstChild("AdminEventControl")
+if not adminEventControl then
+	adminEventControl = Instance.new("RemoteEvent")
+	adminEventControl.Name = "AdminEventControl"
+	adminEventControl.Parent = remoteFolder
+end
+
+local getOwnTutorialStateFunc = remoteFolder:FindFirstChild("GetOwnTutorialState")
+if not getOwnTutorialStateFunc then
+	getOwnTutorialStateFunc = Instance.new("RemoteFunction")
+	getOwnTutorialStateFunc.Name = "GetOwnTutorialState"
+	getOwnTutorialStateFunc.Parent = remoteFolder
+end
+
+local resetOwnTutorialFunc = remoteFolder:FindFirstChild("ResetOwnTutorial")
+if not resetOwnTutorialFunc then
+	resetOwnTutorialFunc = Instance.new("RemoteFunction")
+	resetOwnTutorialFunc.Name = "ResetOwnTutorial"
+	resetOwnTutorialFunc.Parent = remoteFolder
+end
+
+local function waitForPlayerData(player)
+	for _ = 1, 40 do
+		local data = DataHandler:GetData(player)
+		if data then return data end
+		task.wait(0.25)
+	end
+	return nil
+end
+
+local function publishTutorialStep(player, step)
+	player:SetAttribute(TUTORIAL_STEP_FIELD, step)
+	player:SetAttribute("FishingTutorialCompleted", step >= TUTORIAL_DONE_STEP)
+end
+
+local function buildOwnTutorialState(player, message)
+	local data = waitForPlayerData(player)
+	local step = data and data[TUTORIAL_STEP_FIELD] or player:GetAttribute(TUTORIAL_STEP_FIELD) or 1
+	if type(step) ~= "number" then step = 1 end
+
+	step = math.clamp(math.floor(step), 1, TUTORIAL_DONE_STEP)
+	local stepInfo = TutorialConfig.Steps[step] or {}
+	publishTutorialStep(player, step)
+
+	return {
+		Success = true,
+		Message = message,
+		UserId = player.UserId,
+		Username = player.Name,
+		DisplayName = player.DisplayName,
+		Step = step,
+		DoneStep = TUTORIAL_DONE_STEP,
+		TotalSteps = TutorialConfig.TotalSteps or 9,
+		Completed = step >= TUTORIAL_DONE_STEP,
+		StepName = stepInfo.Name or "Completed",
+		Instruction = stepInfo.Text or "Tutorial selesai.",
+	}
+end
+
+getOwnTutorialStateFunc.OnServerInvoke = function(admin)
+	if not isAdmin(admin.UserId) then
+		return {Success = false, Message = "Not authorized"}
+	end
+
+	return buildOwnTutorialState(admin)
+end
+
+resetOwnTutorialFunc.OnServerInvoke = function(admin)
+	if not isAdmin(admin.UserId) then
+		return {Success = false, Message = "Not authorized"}
+	end
+
+	local data = waitForPlayerData(admin)
+	if not data then
+		return {Success = false, Message = "Tutorial data belum siap."}
+	end
+
+	DataHandler:Set(admin, TUTORIAL_STEP_FIELD, 1)
+	DataHandler:SavePlayer(admin)
+	publishTutorialStep(admin, 1)
+
+	NotificationService:Send(admin, {
+		Message = "Tutorial kamu direset ke step 1.",
+		Type = "success",
+		Duration = 3
+	})
+
+	AdminLogServer:Log(admin.UserId, admin.Name, "reset_own_tutorial", {UserId = admin.UserId, Name = admin.Name}, "Step 1")
+	return buildOwnTutorialState(admin, "Tutorial direset ke step 1.")
+end
+
+print("✅ [ADMIN SERVER] Initialized")
+
+-- BAN CHECK ON PLAYER JOIN
+Players.PlayerAdded:Connect(function(player)
+	-- Check if player is banned (async check from DataStore or cache)
+	task.spawn(function()
+		if isPlayerBanned(player.UserId) then
+			print(string.format("🚫 [BAN SYSTEM] Kicking banned player: %s (%d)", player.Name, player.UserId))
+			player:Kick("You are permanently banned from this game.")
+		end
+	end)
+end)
+
+-- INVENTORY UPDATE EVENT (for real-time sync when admin gives items)
+local inventoryRemotes = ReplicatedStorage:FindFirstChild("InventoryRemotes")
+if not inventoryRemotes then
+	inventoryRemotes = Instance.new("Folder")
+	inventoryRemotes.Name = "InventoryRemotes"
+	inventoryRemotes.Parent = ReplicatedStorage
+end
+
+local inventoryUpdatedEvent = inventoryRemotes:FindFirstChild("InventoryUpdated")
+if not inventoryUpdatedEvent then
+	inventoryUpdatedEvent = Instance.new("RemoteEvent")
+	inventoryUpdatedEvent.Name = "InventoryUpdated"
+	inventoryUpdatedEvent.Parent = inventoryRemotes
+end
+
+print("✅ [ADMIN SERVER] Ban system and inventory sync ready")
+
+-- Global/Server Notification RemoteEvent
+local sendGlobalNotificationEvent = remoteFolder:FindFirstChild("SendGlobalNotification")
+if not sendGlobalNotificationEvent then
+	sendGlobalNotificationEvent = Instance.new("RemoteEvent")
+	sendGlobalNotificationEvent.Name = "SendGlobalNotification"
+	sendGlobalNotificationEvent.Parent = remoteFolder
+end
+
+-- Kick Player
+kickPlayerEvent.OnServerEvent:Connect(function(admin, targetUserId)
+	if not isAdmin(admin.UserId) then
+		securityWarn(string.format("⚠️ [ADMIN SERVER] Non-admin tried to kick: %s", admin.Name))
+		return
+	end
+
+	local targetPlayer = Players:GetPlayerByUserId(targetUserId)
+	if targetPlayer then
+		local targetName = targetPlayer.Name
+		targetPlayer:Kick("You have been kicked by an administrator")
+
+		NotificationService:Send(admin, {
+			Message = string.format("Kicked %s", targetName),
+			Type = "success",
+			Duration = 3
+		})
+
+		-- Log the action
+		AdminLogServer:Log(admin.UserId, admin.Name, "kick", {UserId = targetUserId, Name = targetName}, "")
+
+		print(string.format("👮 [ADMIN SERVER] %s kicked %s", admin.Name, targetName))
+	end
+end)
+
+-- Ban Player (with persistent DataStore)
+banPlayerEvent.OnServerEvent:Connect(function(admin, targetUserId)
+	if not isAdmin(admin.UserId) then
+		securityWarn(string.format("⚠️ [ADMIN SERVER] Non-admin tried to ban: %s", admin.Name))
+		return
+	end
+
+	-- Get target name (player may or may not be online)
+	local targetPlayer = Players:GetPlayerByUserId(targetUserId)
+	local targetName = targetPlayer and targetPlayer.Name or "Unknown"
+	
+	-- Save ban to DataStore (persistent)
+	local banSuccess = banPlayer(targetUserId, admin.Name, "Banned by admin")
+	
+	if banSuccess then
+		-- Kick if online
+		if targetPlayer then
+			targetName = targetPlayer.Name
+			targetPlayer:Kick("You have been banned by an administrator. Ban is permanent.")
+		end
+
+		NotificationService:Send(admin, {
+			Message = string.format("Banned %s (Permanent)", targetName),
+			Type = "success",
+			Duration = 3
+		})
+
+		-- Log the action
+		AdminLogServer:Log(admin.UserId, admin.Name, "ban", {UserId = targetUserId, Name = targetName}, "Permanent")
+
+		print(string.format("🚫 [ADMIN SERVER] %s PERMANENTLY banned %s (saved to DataStore)", admin.Name, targetName))
+	else
+		NotificationService:Send(admin, {
+			Message = "Failed to save ban to DataStore!",
+			Type = "error",
+			Duration = 3
+		})
+	end
+end)
+
+-- Unban Player (remove from DataStore)
+unbanPlayerEvent.OnServerEvent:Connect(function(admin, targetUserId)
+	if not isAdmin(admin.UserId) then
+		securityWarn(string.format("⚠️ [ADMIN SERVER] Non-admin tried to unban: %s", admin.Name))
+		return
+	end
+
+	-- Get username for logging
+	local targetName = "Unknown"
+	local nameSuccess, name = pcall(function()
+		return Players:GetNameFromUserIdAsync(targetUserId)
+	end)
+	if nameSuccess then
+		targetName = name
+	end
+
+	-- Remove ban from DataStore
+	local unbanSuccess = unbanPlayer(targetUserId)
+
+	if unbanSuccess then
+		NotificationService:Send(admin, {
+			Message = string.format("Unbanned %s", targetName),
+			Type = "success",
+			Duration = 3
+		})
+
+		-- Log the action
+		AdminLogServer:Log(admin.UserId, admin.Name, "unban", {UserId = targetUserId, Name = targetName}, "")
+
+		print(string.format("✅ [ADMIN SERVER] %s unbanned %s (removed from DataStore)", admin.Name, targetName))
+	else
+		NotificationService:Send(admin, {
+			Message = "Failed to unban player!",
+			Type = "error",
+			Duration = 3
+		})
+	end
+end)
+
+-- Teleport Here
+teleportHereEvent.OnServerEvent:Connect(function(admin, targetUserId)
+	if not isAdmin(admin.UserId) then return end
+
+	local targetPlayer = Players:GetPlayerByUserId(targetUserId)
+	if targetPlayer and targetPlayer.Character and admin.Character then
+		local targetRoot = targetPlayer.Character:FindFirstChild("HumanoidRootPart")
+		local adminRoot = admin.Character:FindFirstChild("HumanoidRootPart")
+
+		if targetRoot and adminRoot then
+			targetRoot.CFrame = adminRoot.CFrame * CFrame.new(0, 0, -5)
+
+			NotificationService:Send(admin, {
+				Message = string.format("Teleported %s here", targetPlayer.Name),
+				Type = "success",
+				Duration = 3
+			})
+
+			print(string.format("📍 [ADMIN SERVER] %s teleported %s here", admin.Name, targetPlayer.Name))
+		end
+	end
+end)
+
+-- Teleport To
+teleportToEvent.OnServerEvent:Connect(function(admin, targetUserId)
+	if not isAdmin(admin.UserId) then return end
+
+	local targetPlayer = Players:GetPlayerByUserId(targetUserId)
+	if targetPlayer and targetPlayer.Character and admin.Character then
+		local targetRoot = targetPlayer.Character:FindFirstChild("HumanoidRootPart")
+		local adminRoot = admin.Character:FindFirstChild("HumanoidRootPart")
+
+		if targetRoot and adminRoot then
+			adminRoot.CFrame = targetRoot.CFrame * CFrame.new(0, 0, 5)
+
+			NotificationService:Send(admin, {
+				Message = string.format("Teleported to %s", targetPlayer.Name),
+				Type = "success",
+				Duration = 3
+			})
+
+			print(string.format("📍 [ADMIN SERVER] %s teleported to %s", admin.Name, targetPlayer.Name))
+		end
+	end
+end)
+
+-- Freeze Player
+local frozenPlayers = {}
+
+freezePlayerEvent.OnServerEvent:Connect(function(admin, targetUserId, shouldFreeze)
+	if not isAdmin(admin.UserId) then return end
+
+	local targetPlayer = Players:GetPlayerByUserId(targetUserId)
+	if targetPlayer and targetPlayer.Character then
+		local humanoid = targetPlayer.Character:FindFirstChild("Humanoid")
+		if humanoid then
+			if shouldFreeze then
+				frozenPlayers[targetUserId] = {
+					originalWalkSpeed = humanoid.WalkSpeed,
+					originalJumpPower = humanoid.JumpPower
+				}
+				humanoid.WalkSpeed = 0
+				humanoid.JumpPower = 0
+
+				NotificationService:Send(admin, {
+					Message = string.format("Froze %s", targetPlayer.Name),
+					Type = "success",
+					Duration = 3
+				})
+
+				NotificationService:Send(targetPlayer, {
+					Message = "You have been frozen by an admin",
+					Type = "warning",
+					Duration = 5
+				})
+
+				print(string.format("❄️ [ADMIN SERVER] %s froze %s", admin.Name, targetPlayer.Name))
+
+				-- Log the action
+				AdminLogServer:Log(admin.UserId, admin.Name, "freeze", {UserId = targetUserId, Name = targetPlayer.Name}, "Frozen")
+
+				-- Auto unfreeze after 3 minutes
+				task.delay(180, function()
+					if frozenPlayers[targetUserId] and targetPlayer.Character then
+						local hum = targetPlayer.Character:FindFirstChild("Humanoid")
+						if hum then
+							hum.WalkSpeed = frozenPlayers[targetUserId].originalWalkSpeed
+							hum.JumpPower = frozenPlayers[targetUserId].originalJumpPower
+							frozenPlayers[targetUserId] = nil
+						end
+					end
+				end)
+			else
+				if frozenPlayers[targetUserId] then
+					humanoid.WalkSpeed = frozenPlayers[targetUserId].originalWalkSpeed
+					humanoid.JumpPower = frozenPlayers[targetUserId].originalJumpPower
+					frozenPlayers[targetUserId] = nil
+
+					NotificationService:Send(admin, {
+						Message = string.format("Unfroze %s", targetPlayer.Name),
+						Type = "success",
+						Duration = 3
+					})
+
+					NotificationService:Send(targetPlayer, {
+						Message = "You have been unfrozen",
+						Type = "info",
+						Duration = 3
+					})
+
+					print(string.format("🔥 [ADMIN SERVER] %s unfroze %s", admin.Name, targetPlayer.Name))
+
+					-- Log the action
+					AdminLogServer:Log(admin.UserId, admin.Name, "freeze", {UserId = targetUserId, Name = targetPlayer.Name}, "Unfrozen")
+				end
+			end
+		end
+	end
+end)
+
+-- Set Speed
+setSpeedEvent.OnServerEvent:Connect(function(admin, targetUserId, speedMultiplier)
+	if not isAdmin(admin.UserId) then return end
+
+	local targetPlayer = Players:GetPlayerByUserId(targetUserId)
+	if targetPlayer and targetPlayer.Character then
+		local humanoid = targetPlayer.Character:FindFirstChild("Humanoid")
+		if humanoid then
+			humanoid.WalkSpeed = 16 * speedMultiplier
+
+			NotificationService:Send(admin, {
+				Message = string.format("Set %s's speed to %dx", targetPlayer.Name, speedMultiplier),
+				Type = "success",
+				Duration = 3
+			})
+
+			print(string.format("⚡ [ADMIN SERVER] %s set %s's speed to %dx", admin.Name, targetPlayer.Name, speedMultiplier))
+		end
+	end
+end)
+
+-- Set Gravity
+setGravityEvent.OnServerEvent:Connect(function(admin, targetUserId, gravityValue)
+	if not isAdmin(admin.UserId) then return end
+
+	local targetPlayer = Players:GetPlayerByUserId(targetUserId)
+	if targetPlayer and targetPlayer.Character then
+		local humanoidRootPart = targetPlayer.Character:FindFirstChild("HumanoidRootPart")
+		if humanoidRootPart then
+			local bodyForce = humanoidRootPart:FindFirstChild("AdminGravityForce")
+			if not bodyForce then
+				bodyForce = Instance.new("BodyForce")
+				bodyForce.Name = "AdminGravityForce"
+				bodyForce.Parent = humanoidRootPart
+			end
+
+			local mass = 0
+			for _, part in ipairs(targetPlayer.Character:GetDescendants()) do
+				if part:IsA("BasePart") then
+					mass = mass + part:GetMass()
+				end
+			end
+
+			local gravityDifference = workspace.Gravity - gravityValue
+			bodyForce.Force = Vector3.new(0, mass * gravityDifference, 0)
+
+			NotificationService:Send(admin, {
+				Message = string.format("Set %s's gravity to %d", targetPlayer.Name, gravityValue),
+				Type = "success",
+				Duration = 3
+			})
+
+			print(string.format("🌍 [ADMIN SERVER] %s set %s's gravity to %d", admin.Name, targetPlayer.Name, gravityValue))
+		end
+	end
+end)
+
+-- Reset gravity on respawn
+Players.PlayerAdded:Connect(function(player)
+	player.CharacterAdded:Connect(function(character)
+		task.wait(1)
+		local hrp = character:FindFirstChild("HumanoidRootPart")
+		if hrp then
+			local bodyForce = hrp:FindFirstChild("AdminGravityForce")
+			if bodyForce then
+				bodyForce:Destroy()
+			end
+		end
+	end)
+end)
+
+-- Cleanup frozenPlayers when player leaves
+Players.PlayerRemoving:Connect(function(player)
+	if frozenPlayers[player.UserId] then
+		frozenPlayers[player.UserId] = nil
+	end
+end)
+
+-- Kill Player
+killPlayerEvent.OnServerEvent:Connect(function(admin, targetUserId)
+	if not isAdmin(admin.UserId) then return end
+
+	local targetPlayer = Players:GetPlayerByUserId(targetUserId)
+	if targetPlayer and targetPlayer.Character then
+		local humanoid = targetPlayer.Character:FindFirstChild("Humanoid")
+		if humanoid then
+			humanoid.Health = 0
+
+			NotificationService:Send(admin, {
+				Message = string.format("Killed %s", targetPlayer.Name),
+				Type = "success",
+				Duration = 3
+			})
+
+			print(string.format("💀 [ADMIN SERVER] %s killed %s", admin.Name, targetPlayer.Name))
+		end
+	end
+end)
+
+-- Set Player Title
+setPlayerTitleEvent.OnServerEvent:Connect(function(admin, targetUserId, titleName)
+	if not isAdmin(admin.UserId) then return end
+
+	local targetPlayer = Players:GetPlayerByUserId(targetUserId)
+	if not targetPlayer then 
+		NotificationService:Send(admin, {
+			Message = "Target player not found!",
+			Type = "error",
+			Duration = 3
+		})
+		return 
+	end
+
+	print(string.format("👑 [ADMIN SERVER] %s setting title for %s to %s", admin.Name, targetPlayer.Name, titleName))
+
+	-- Use Title System to set title
+	local success = TitleServer:SetTitle(targetPlayer, titleName, "admin", true)
+
+	if success then
+		-- Notify target player
+		NotificationService:Send(targetPlayer, {
+			Message = string.format("Admin %s gave you title: %s", admin.Name, titleName),
+			Type = "admin",
+			Duration = 5,
+			Icon = "👑"
+		})
+
+		-- Notify admin
+		NotificationService:Send(admin, {
+			Message = string.format("Set %s's title to %s", targetPlayer.Name, titleName),
+			Type = "success",
+			Duration = 3
+		})
+
+		print(string.format("✅ [ADMIN SERVER] Title set successfully"))
+
+		-- Log the action
+		AdminLogServer:Log(admin.UserId, admin.Name, "set_title", {UserId = targetUserId, Name = targetPlayer.Name}, "Title: " .. titleName)
+	else
+		NotificationService:Send(admin, {
+			Message = "Failed to set title!",
+			Type = "error",
+			Duration = 3
+		})
+	end
+end)
+
+-- Give Title (unlock only, no auto-equip)
+giveTitleEvent.OnServerEvent:Connect(function(admin, targetUserId, titleName)
+	if not isAdmin(admin.UserId) then return end
+
+	local targetPlayer = Players:GetPlayerByUserId(targetUserId)
+	if not targetPlayer then 
+		NotificationService:Send(admin, {
+			Message = "Target player not found!",
+			Type = "error",
+			Duration = 3
+		})
+		return 
+	end
+
+	-- Check if title is givable
+	local TitleConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("TitleConfig"))
+	local titleData = TitleConfig.SpecialTitles[titleName]
+	
+	if not titleData then
+		NotificationService:Send(admin, {
+			Message = "Title not found!",
+			Type = "error",
+			Duration = 3
+		})
+		return
+	end
+	
+	if titleData.Givable == false then
+		NotificationService:Send(admin, {
+			Message = "This title cannot be given!",
+			Type = "error",
+			Duration = 3
+		})
+		return
+	end
+
+	print(string.format("🎁 [ADMIN SERVER] %s giving title '%s' to %s", admin.Name, titleName, targetPlayer.Name))
+
+	-- Unlock title without equipping (add to OwnedTitles)
+	local success = false
+	
+	-- Try using TitleServer:UnlockTitle if available
+	if TitleServer.UnlockTitle then
+		success = TitleServer:UnlockTitle(targetPlayer, titleName, "admin")
+	else
+		-- Fallback: directly add to OwnedTitles via DataHandler
+		local ownedTitles = DataHandler:Get(targetPlayer, "OwnedTitles") or {}
+		
+		-- Check if already owned
+		local alreadyOwned = false
+		for _, owned in ipairs(ownedTitles) do
+			if owned == titleName then
+				alreadyOwned = true
+				break
+			end
+		end
+		
+		if not alreadyOwned then
+			DataHandler:AddToArray(targetPlayer, "OwnedTitles", titleName)
+			DataHandler:SavePlayer(targetPlayer)
+			success = true
+		else
+			NotificationService:Send(admin, {
+				Message = string.format("%s already owns this title!", targetPlayer.Name),
+				Type = "warning",
+				Duration = 3
+			})
+			return
+		end
+	end
+
+	if success then
+		-- Notify target player
+		NotificationService:Send(targetPlayer, {
+			Message = string.format("Admin %s gave you title: %s", admin.Name, titleName),
+			Type = "admin",
+			Duration = 5,
+			Icon = "🎁"
+		})
+
+		-- Notify admin
+		NotificationService:Send(admin, {
+			Message = string.format("Gave '%s' title to %s", titleName, targetPlayer.Name),
+			Type = "success",
+			Duration = 3
+		})
+
+		-- Log the action
+		AdminLogServer:Log(admin.UserId, admin.Name, "give_title", {UserId = targetUserId, Name = targetPlayer.Name}, "Title: " .. titleName)
+
+		print(string.format("✅ [ADMIN SERVER] Title '%s' given to %s (unlock only, no equip)", titleName, targetPlayer.Name))
+	else
+		NotificationService:Send(admin, {
+			Message = "Failed to give title!",
+			Type = "error",
+			Duration = 3
+		})
+	end
+end)
+
+-- Give Items (Money, Auras, Tools)
+giveItemsEvent.OnServerEvent:Connect(function(admin, targetUserId, auras, tools, moneyAmount)
+	if not isAdmin(admin.UserId) then return end
+
+	local targetPlayer = Players:GetPlayerByUserId(targetUserId)
+	if not targetPlayer then return end
+
+	print(string.format("🎁 [ADMIN SERVER] %s giving items to %s", admin.Name, targetPlayer.Name))
+
+	local itemList = {}
+
+	-- Give Money
+	if moneyAmount and moneyAmount > 0 then
+		DataHandler:Increment(targetPlayer, "Money", moneyAmount)
+		table.insert(itemList, string.format("$%d", moneyAmount))
+		print(string.format("💰 [ADMIN SERVER] Gave $%d to %s", moneyAmount, targetPlayer.Name))
+	end
+
+	-- Give Auras
+	if auras and #auras > 0 then
+		for _, auraId in ipairs(auras) do
+			DataHandler:AddToArray(targetPlayer, "OwnedAuras", auraId)
+		end
+		table.insert(itemList, string.format("%d Aura(s)", #auras))
+		print(string.format("✨ [ADMIN SERVER] Gave %d auras to %s", #auras, targetPlayer.Name))
+	end
+
+	-- Give Tools
+	if tools and #tools > 0 then
+		for _, toolId in ipairs(tools) do
+			DataHandler:AddToArray(targetPlayer, "OwnedTools", toolId)
+		end
+		table.insert(itemList, string.format("%d Tool(s)", #tools))
+		print(string.format("🔧 [ADMIN SERVER] Gave %d tools to %s", #tools, targetPlayer.Name))
+	end
+
+	-- Save data
+	DataHandler:SavePlayer(targetPlayer)
+
+	if #itemList > 0 then
+		-- Notify target player
+		NotificationService:Send(targetPlayer, {
+			Message = string.format("Admin %s gave you: %s", admin.Name, table.concat(itemList, ", ")),
+			Type = "admin",
+			Duration = 5,
+			Icon = "🎁"
+		})
+
+		-- Notify admin
+		NotificationService:Send(admin, {
+			Message = string.format("Gave %s: %s", targetPlayer.Name, table.concat(itemList, ", ")),
+			Type = "success",
+			Duration = 3
+		})
+
+		-- FIRE INVENTORY UPDATE EVENT (real-time UI refresh for player)
+		if inventoryUpdatedEvent then
+			local updatedData = {
+				OwnedAuras = DataHandler:Get(targetPlayer, "OwnedAuras") or {},
+				OwnedTools = DataHandler:Get(targetPlayer, "OwnedTools") or {},
+				EquippedAura = DataHandler:Get(targetPlayer, "EquippedAura"),
+				EquippedTool = DataHandler:Get(targetPlayer, "EquippedTool"),
+			}
+			inventoryUpdatedEvent:FireClient(targetPlayer, updatedData)
+			print(string.format("📦 [ADMIN SERVER] Inventory update event fired to %s", targetPlayer.Name))
+		end
+
+		print(string.format("✅ [ADMIN SERVER] Items given successfully"))
+	end
+end)
+
+-- GIVE FISH TO PLAYER
+giveFishEvent.OnServerEvent:Connect(function(admin, targetUserId, fishList)
+	if not isAdmin(admin.UserId) then return end
+
+	local targetPlayer = Players:GetPlayerByUserId(targetUserId)
+	if not targetPlayer then 
+		NotificationService:Send(admin, {
+			Message = "Target player not found!",
+			Type = "error",
+			Duration = 3
+		})
+		return 
+	end
+
+	if not fishList or type(fishList) ~= "table" or #fishList == 0 then
+		NotificationService:Send(admin, {
+			Message = "No fish specified!",
+			Type = "error",
+			Duration = 3
+		})
+		return
+	end
+
+	print(string.format("🐟 [ADMIN SERVER] %s giving fish to %s", admin.Name, targetPlayer.Name))
+
+	local totalFishCaught = DataHandler:Get(targetPlayer, "TotalFishCaught") or 0
+	local discoveredFishRaw = DataHandler:Get(targetPlayer, "DiscoveredFish") or {}
+	local discoveredFish = {}
+	for key, value in pairs(discoveredFishRaw) do
+		if type(key) == "string" and value == true then
+			discoveredFish[key] = true
+		elseif type(value) == "string" then
+			discoveredFish[value] = true
+		end
+	end
+	
+	local addedFish = {}
+	local totalAdded = 0
+
+	-- Add fish to inventory (HANYA ikan yang ada di FishConfig)
+	local skippedFish = {}
+	for _, fishData in ipairs(fishList) do
+		local fishId = type(fishData) == "table" and fishData.id or nil
+		local quantity = math.max(1, math.floor(tonumber(type(fishData) == "table" and fishData.quantity or 1) or 1))
+
+		if fishId and quantity > 0 then
+			-- Validasi: hanya terima fishId yang ada di FishConfig
+			local fishConfigData = FishConfig.Fish[fishId]
+			if fishConfigData then
+				local addedCount = 0
+				for _ = 1, quantity do
+					local weight = FishWeightConfig.RollRandomWeight(fishId, fishConfigData)
+					if DataHandler:AddFishWeight(targetPlayer, fishId, weight) then
+						addedCount = addedCount + 1
+					end
+				end
+
+				if addedCount > 0 then
+					totalAdded = totalAdded + addedCount
+					table.insert(addedFish, string.format("%s x%d", fishId, addedCount))
+					discoveredFish[fishId] = true
+				end
+			else
+				-- fishId tidak ada di config baru -> skip
+				table.insert(skippedFish, fishId)
+				warn(string.format("⚠️ [ADMIN SERVER] Skipped invalid fish ID: '%s' (not in FishConfig)", fishId))
+			end
+		end
+	end
+
+	-- Beri tahu admin jika ada ikan yang di-skip
+	if #skippedFish > 0 then
+		NotificationService:Send(admin, {
+			Message = string.format("⚠️ %d fish skipped (invalid ID): %s", #skippedFish, table.concat(skippedFish, ", ")),
+			Type = "warning",
+			Duration = 5
+		})
+	end
+
+	if totalAdded <= 0 then
+		NotificationService:Send(admin, {
+			Message = "No valid fish were added.",
+			Type = "warning",
+			Duration = 3
+		})
+		return
+	end
+
+	-- data
+	DataHandler:Set(targetPlayer, "DiscoveredFish", discoveredFish)
+	DataHandler:Set(targetPlayer, "TotalFishCaught", totalFishCaught + totalAdded)
+	DataHandler:SavePlayer(targetPlayer)
+
+	-- leaderstats
+	if targetPlayer:FindFirstChild("leaderstats") then
+		local fishValue = targetPlayer.leaderstats:FindFirstChild("Fish")
+		if fishValue then
+			fishValue.Value = totalFishCaught + totalAdded
+		end
+	end
+
+	-- Notify target player
+	NotificationService:Send(targetPlayer, {
+		Message = string.format("Admin %s gave you: %s", admin.Name, table.concat(addedFish, ", ")),
+		Type = "admin",
+		Duration = 5,
+		Icon = "🐟"
+	})
+
+	-- Notify admin
+	NotificationService:Send(admin, {
+		Message = string.format("Gave %s: %s", targetPlayer.Name, table.concat(addedFish, ", ")),
+		Type = "success",
+		Duration = 3
+	})
+
+	-- Log the action
+	AdminLogServer:Log(admin.UserId, admin.Name, "give_fish", {UserId = targetUserId, Name = targetPlayer.Name}, table.concat(addedFish, ", "))
+
+	print(string.format("✅ [ADMIN SERVER] Fish given successfully: %s", table.concat(addedFish, ", ")))
+end)
+
+-- SendGlobalNotification handler (PRIMARY ADMIN ONLY)
+sendGlobalNotificationEvent.OnServerEvent:Connect(function(admin, notifType, message, textColor, notificationType, duration)
+	-- Only Primary Admin can send notifications
+	if not isPrimaryAdmin(admin.UserId) then 
+		NotificationService:Send(admin, {
+			Message = "Only Primary Admin can send notifications!",
+			Type = "error",
+			Duration = 3
+		})
+		return 
+	end
+
+	print(string.format("📢 [ADMIN SERVER] %s sending %s notification: %s (type: %s, duration: %ds)", 
+		admin.Name, notifType, message, notificationType or "SideTextOnly", duration or 5))
+
+	if notifType == "global" or notifType == "server" then
+		-- Convert Color3 to table if needed
+		local colorData = textColor
+		if typeof(textColor) == "Color3" then
+			colorData = {textColor.R, textColor.G, textColor.B}
+		end
+
+		-- Send to all players with new notification type system
+		NotificationService:SendToAll({
+			Message = message,
+			NotificationType = notificationType or "SideTextOnly",
+			Duration = duration or 10,
+			-- Sender info for WithSender types
+			SenderUserId = admin.UserId,
+			SenderName = admin.DisplayName,
+			SenderUsername = admin.Name,
+			Sender = {
+				UserId = admin.UserId,
+				Name = admin.Name,
+				DisplayName = admin.DisplayName
+			}
+		}, admin) -- Pass admin as sender
+
+		-- Confirm to admin
+		NotificationService:Send(admin, {
+			Message = "Global notification sent!",
+			NotificationType = "SideTextOnly",
+			Duration = 3
+		})
+
+		print("✅ [ADMIN SERVER] Global notification sent")
+
+		-- Log the action
+		AdminLogServer:Log(admin.UserId, admin.Name, "notification", {UserId = 0, Name = "All Players"}, "Type: " .. notifType .. ", Msg: " .. string.sub(message, 1, 50))
+	end
+end)
+
+-- MODIFY FISHING DATA (TotalFishCaught)
+modifyFishingDataEvent.OnServerEvent:Connect(function(admin, targetUserId, newFishCaughtValue)
+	if not isAdmin(admin.UserId) then return end
+
+	if type(newFishCaughtValue) ~= "number" or newFishCaughtValue < 0 then
+		NotificationService:Send(admin, {
+			Message = "Invalid fish caught value!",
+			Type = "error",
+			Duration = 3
+		})
+		return
+	end
+
+	local targetPlayer = Players:GetPlayerByUserId(targetUserId)
+	if not targetPlayer then
+		NotificationService:Send(admin, {
+			Message = "Target player not found!",
+			Type = "error",
+			Duration = 3
+		})
+		return
+	end
+
+	print(string.format("[ADMIN] %s modifying fish caught for %s to %d", admin.Name, targetPlayer.Name, newFishCaughtValue))
+
+	-- 1. Update DataHandler & Save
+	DataHandler:Set(targetPlayer, "TotalFishCaught", newFishCaughtValue)
+	DataHandler:SavePlayer(targetPlayer)
+	print("[ADMIN] ✅ DataStore updated")
+	
+	-- 2. Update leaderstats UI
+	if targetPlayer:FindFirstChild("leaderstats") then
+		local fishValue = targetPlayer.leaderstats:FindFirstChild("Fish")
+		if fishValue then
+			fishValue.Value = newFishCaughtValue
+			print("[ADMIN] ✅ Leaderstats updated")
+		end
+	end
+
+	-- 3. Sync fisherman titles (add/remove based on new value)
+	task.spawn(function()
+		task.wait(0.5)
+		if TitleServer.UpdateFishermanTitle then
+			TitleServer:UpdateFishermanTitle(targetPlayer)
+			print("[ADMIN] ✅ Fisherman title synced")
+		end
+	end)
+
+	-- 4. Notify
+	NotificationService:Send(targetPlayer, {
+		Message = string.format("Admin set your total fish caught to %d", newFishCaughtValue),
+		Type = "info",
+		Duration = 5
+	})
+
+	NotificationService:Send(admin, {
+		Message = string.format("Set %s's fish caught to %d", targetPlayer.Name, newFishCaughtValue),
+		Type = "success",
+		Duration = 3
+	})
+
+	print(string.format("[ADMIN] ✅ DONE! %s fish caught = %d", targetPlayer.Name, newFishCaughtValue))
+
+	-- Log the action
+	AdminLogServer:Log(admin.UserId, admin.Name, "set_fish_caught", {UserId = targetUserId, Name = targetPlayer.Name}, "New value: " .. newFishCaughtValue)
+end)
+
+-- SEARCH LEADERBOARD DATA
+searchLeaderboardEvent.OnServerInvoke = function(admin, username)
+	if not isAdmin(admin.UserId) then
+		return {success = false, message = "Not authorized"}
+	end
+
+	print(string.format("[ADMIN] %s searching for: %s", admin.Name, username))
+
+	-- Get player by username
+	local targetUserId = nil
+	local targetUsername = nil
+
+	-- Try to get UserID from username
+	local success, result = pcall(function()
+		return Players:GetUserIdFromNameAsync(username)
+	end)
+
+	if not success or not result then
+		return {success = false, message = "Player not found"}
+	end
+
+	targetUserId = result
+
+	-- Get username (for display)
+	local nameSuccess, displayName = pcall(function()
+		return Players:GetNameFromUserIdAsync(targetUserId)
+	end)
+
+	targetUsername = nameSuccess and displayName or username
+
+	-- Get data from leaderboards (using centralized config)
+	local DataStoreService = game:GetService("DataStoreService")
+	local FishCaughtLeaderboard = DataStoreService:GetOrderedDataStore(DataStoreConfig.Leaderboards.FishCaught)
+	local DonationLeaderboard = DataStoreService:GetOrderedDataStore(DataStoreConfig.Leaderboards.Donation)
+
+	local leaderboardData = {
+		UserId = targetUserId,
+		Username = targetUsername,
+		FishCaught = 0,
+		Donation = 0
+	}
+
+	-- Get FishCaught data
+	pcall(function()
+		local data = FishCaughtLeaderboard:GetAsync(tostring(targetUserId))
+		if data then
+		leaderboardData.FishCaught = data
+		end
+	end)
+
+	-- Get Donation data
+	pcall(function()
+		local data = DonationLeaderboard:GetAsync(tostring(targetUserId))
+		if data then
+			leaderboardData.Donation = data
+		end
+	end)
+
+	return {success = true, data = leaderboardData}
+end
+
+deleteLeaderboardEvent.OnServerEvent:Connect(function(player, targetUserId, dataType)
+	if not isAdmin(player.UserId) then return end
+
+	print("[ADMIN] " .. player.Name .. " deleting " .. dataType .. " data for UserID: " .. targetUserId)
+
+	local DataStoreService = game:GetService("DataStoreService")
+	local PlayerDataStore = DataStoreService:GetDataStore(DataStoreConfig.PlayerData) -- ✅ Use config
+
+	-- LANGSUNG UPDATE DATASTORE dengan UpdateAsync (bypass cache completely)
+	local success, errorMsg = pcall(function()
+		return PlayerDataStore:UpdateAsync("Player_" .. targetUserId, function(oldData)
+			if not oldData then
+				oldData = DataHandler:GetData(Players:GetPlayerByUserId(targetUserId))
+				if not oldData then return nil end
+			end
+
+			-- Reset fields for fishing game
+			if dataType == "fish" or dataType == "all" then
+				oldData.TotalFishCaught = 0
+				oldData.FishInventory = {}
+				oldData.DiscoveredFish = {}
+			end
+			if dataType == "donate" or dataType == "all" then
+				oldData.TotalDonations = 0
+			end
+
+			print("[ADMIN] ✅ UpdateAsync writing: TotalFishCaught = " .. (oldData.TotalFishCaught or 0))
+			return oldData -- ✅ This OVERWRITES DataStore immediately
+		end)
+	end)
+
+	if not success then
+		warn("[ADMIN] ❌ Failed UpdateAsync: " .. tostring(errorMsg))
+		NotificationService:Send(player, {
+			Message = "Failed to delete data!",
+			Type = "error",
+			Duration = 3
+		})
+		return
+	end
+
+	print("[ADMIN] ✅ DataStore updated via UpdateAsync")
+
+	-- DELETE FROM LEADERBOARDS (fishing game)
+	local FishCaughtLeaderboard = DataStoreService:GetOrderedDataStore(DataStoreConfig.Leaderboards.FishCaught)
+	local DonationLeaderboard = DataStoreService:GetOrderedDataStore(DataStoreConfig.Leaderboards.Donation)
+
+	if dataType == "fish" or dataType == "all" then
+		pcall(function() FishCaughtLeaderboard:RemoveAsync(tostring(targetUserId)) end)
+	end
+	if dataType == "donate" or dataType == "all" then
+		pcall(function() DonationLeaderboard:RemoveAsync(tostring(targetUserId)) end)
+	end
+
+	-- IN-MEMORY CACHE (kalau player online)
+	local targetPlayer = Players:GetPlayerByUserId(targetUserId)
+	if targetPlayer then
+		-- FORCE reload data from DataStore
+		task.spawn(function()
+			task.wait(0.5)
+
+			-- Get fresh data from DataStore
+			local freshData = nil
+			pcall(function()
+				freshData = PlayerDataStore:GetAsync("Player_" .. targetUserId)
+			end)
+
+			if freshData then
+				-- DataHandler cache dengan data fresh
+				local cache = DataHandler:GetData(targetPlayer)
+				if cache then
+					if dataType == "fish" or dataType == "all" then
+						cache.TotalFishCaught = 0
+						cache.FishInventory = {}
+						cache.DiscoveredFish = {}
+					end
+					if dataType == "donate" or dataType == "all" then
+						cache.TotalDonations = 0
+					end
+					print("[ADMIN] ✅ Updated in-memory cache")
+				end
+
+				-- leaderstats
+				if targetPlayer:FindFirstChild("leaderstats") then
+					local leaderstats = targetPlayer.leaderstats
+					if (dataType == "fish" or dataType == "all") and leaderstats:FindFirstChild("Fish") then
+						leaderstats.Fish.Value = 0
+					end
+					print("[ADMIN] ✅ Updated leaderstats")
+				end
+			end
+		end)
+
+		-- Notify player
+		NotificationService:Send(targetPlayer, {
+			Message = string.format("%s data has been reset to 0!", dataType:upper()),
+			Type = "warning",
+			Duration = 5
+		})
+	end
+
+	task.delay(1, function()
+		local refreshEvent = game.ServerScriptService:FindFirstChild("RefreshLeaderboardsEvent")
+		if refreshEvent and refreshEvent:IsA("BindableEvent") then
+			refreshEvent:Fire("All")  -- Refresh all leaderboards
+			print("[ADMIN] ✅ Leaderboard display refresh triggered")
+		end
+	end)
+
+	-- Notify admin
+	NotificationService:Send(player, {
+		Message = string.format("%s data PERMANENTLY deleted!", dataType:upper()),
+		Type = "success",
+		Duration = 5
+	})
+
+	-- Log the action (get target username)
+	local targetUsername = "Unknown"
+	pcall(function()
+		targetUsername = Players:GetNameFromUserIdAsync(targetUserId)
+	end)
+	AdminLogServer:Log(player.UserId, player.Name, "delete_data", {UserId = targetUserId, Name = targetUsername}, "Type: " .. dataType:upper())
+
+	print("[ADMIN] ✅ DONE! Data deleted via UpdateAsync")
+end)
+
+
+
+
+
+print("✅ [ADMIN SERVER] System loaded")
+
+-- GET LEADERBOARD DATA (for leaderboard viewer)
+getLeaderboardDataFunc.OnServerInvoke = function(admin, leaderboardType, limit)
+	if not isAdmin(admin.UserId) then
+		return {success = false, message = "Not authorized"}
+	end
+	
+	limit = limit or 50 -- Default limit
+	if limit > 100 then limit = 100 end -- Max limit
+	
+	print(string.format("[ADMIN] %s fetching %s leaderboard (limit: %d)", admin.Name, leaderboardType, limit))
+	
+	local DataStoreService = game:GetService("DataStoreService")
+	local leaderboard = nil
+	local isAscending = false -- For speedrun, lower is better
+	local formatValue = nil
+	
+	if leaderboardType == "fish" then
+		leaderboard = DataStoreService:GetOrderedDataStore(DataStoreConfig.Leaderboards.FishCaught)
+		formatValue = function(val) return tostring(val) end
+	elseif leaderboardType == "donate" then
+		leaderboard = DataStoreService:GetOrderedDataStore(DataStoreConfig.Leaderboards.Donation)
+		formatValue = function(val) return "R$" .. tostring(val) end
+	else
+		return {success = false, message = "Invalid leaderboard type"}
+	end
+	
+	local entries = {}
+	
+	local success, errorMsg = pcall(function()
+		local pages
+		if isAscending then
+			pages = leaderboard:GetSortedAsync(true, limit) -- Ascending for speedrun
+		else
+			pages = leaderboard:GetSortedAsync(false, limit) -- Descending for others
+		end
+		
+		local currentPage = pages:GetCurrentPage()
+		
+		for rank, entry in ipairs(currentPage) do
+			local userId = tonumber(entry.key)
+			local value = entry.value
+			
+			-- Get username
+			local username = "Unknown"
+			local nameSuccess, displayName = pcall(function()
+				return Players:GetNameFromUserIdAsync(userId)
+			end)
+			if nameSuccess then
+				username = displayName
+			end
+			
+			table.insert(entries, {
+				Rank = rank,
+				UserId = userId,
+				Username = username,
+				Value = value,
+				FormattedValue = formatValue(value)
+			})
+		end
+	end)
+	
+	if not success then
+		warn("[ADMIN] Failed to fetch leaderboard: " .. tostring(errorMsg))
+		return {success = false, message = "Failed to fetch data"}
+	end
+	
+	return {success = true, data = entries, type = leaderboardType}
+end
+
+-- EVENT CONTROL HANDLER
+adminEventControl.OnServerEvent:Connect(function(admin, action, bossId)
+	if not isAdmin(admin.UserId) then return end
+
+	if not _G.BossFishEvent then
+		NotificationService:Send(admin, {
+			Message = "Boss Event system is not initialized!",
+			Type = "error",
+			Duration = 3
+		})
+		return
+	end
+
+	if action == "TriggerRandom" then
+		_G.BossFishEvent.TriggerRandom()
+		NotificationService:Send(admin, {
+			Message = "Triggered Random Boss Event!",
+			Type = "success",
+			Duration = 3
+		})
+		AdminLogServer:Log(admin.UserId, admin.Name, "trigger_boss_event", {UserId = admin.UserId, Name = "System"}, "Random Event")
+	elseif action == "TriggerBoss" and bossId then
+		_G.BossFishEvent.TriggerBoss(bossId)
+		NotificationService:Send(admin, {
+			Message = string.format("Triggered %s Event!", bossId),
+			Type = "success",
+			Duration = 3
+		})
+		AdminLogServer:Log(admin.UserId, admin.Name, "trigger_boss_event", {UserId = admin.UserId, Name = "System"}, "Boss: " .. bossId)
+	elseif action == "Reset" then
+		_G.BossFishEvent.Reset()
+		NotificationService:Send(admin, {
+			Message = "Reset Boss Event!",
+			Type = "warning",
+			Duration = 3
+		})
+		AdminLogServer:Log(admin.UserId, admin.Name, "reset_boss_event", {UserId = admin.UserId, Name = "System"}, "Reset Action")
+	end
+end)

@@ -1,0 +1,346 @@
+--[[
+    SHOP SERVER (SIMPLIFIED)
+    Place in ServerScriptService/ShopServer
+    
+    Handles:
+    - Shop UI data requests
+    - In-game money purchases
+    - Gamepass purchases
+    - Passive income
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local MarketplaceService = game:GetService("MarketplaceService")
+local ServerScriptService = game:GetService("ServerScriptService")
+
+local DataHandler = require(script.Parent.DataHandler)
+local NotificationService = require(script.Parent.NotificationServer)
+local TitleServer = require(ServerScriptService:WaitForChild("TitleServer"))
+
+local ShopConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("ShopConfig"))
+local PASSIVE_INCOME_INTERVAL = 30
+
+local DEBUG_ENABLED = false -- Set to true to enable debug output
+local __print = print
+local __warn = warn
+
+local function gatedPrint(...)
+	if DEBUG_ENABLED then
+		__print(...)
+	end
+end
+
+local function findMoneyPackByProductId(productId)
+	local numericProductId = tonumber(productId)
+	if not numericProductId then
+		return nil
+	end
+
+	for _, pack in ipairs(ShopConfig.MoneyPacks or {}) do
+		if pack.ProductId == numericProductId then
+			return pack
+		end
+	end
+
+	return nil
+end
+
+local function gatedWarn(...)
+	if DEBUG_ENABLED then
+		__warn(...)
+	end
+end
+
+local print = gatedPrint
+local securityWarn = warn -- always active, bypasses DEBUG_ENABLED gate
+local warn = gatedWarn
+
+-- Create RemoteEvents
+local remoteFolder = ReplicatedStorage:FindFirstChild("ShopRemotes")
+if not remoteFolder then
+	remoteFolder = Instance.new("Folder")
+	remoteFolder.Name = "ShopRemotes"
+	remoteFolder.Parent = ReplicatedStorage
+end
+
+local getShopDataEvent = remoteFolder:FindFirstChild("GetShopData")
+if not getShopDataEvent then
+	getShopDataEvent = Instance.new("RemoteFunction")
+	getShopDataEvent.Name = "GetShopData"
+	getShopDataEvent.Parent = remoteFolder
+end
+
+local purchaseItemEvent = remoteFolder:FindFirstChild("PurchaseItem")
+if not purchaseItemEvent then
+	purchaseItemEvent = Instance.new("RemoteEvent")
+	purchaseItemEvent.Name = "PurchaseItem"
+	purchaseItemEvent.Parent = remoteFolder
+end
+
+local purchaseGamepassEvent = remoteFolder:FindFirstChild("PurchaseGamepass")
+if not purchaseGamepassEvent then
+	purchaseGamepassEvent = Instance.new("RemoteEvent")
+	purchaseGamepassEvent.Name = "PurchaseGamepass"
+	purchaseGamepassEvent.Parent = remoteFolder
+end
+
+local purchaseMoneyPackEvent = remoteFolder:FindFirstChild("PurchaseMoneyPack")
+if not purchaseMoneyPackEvent then
+	purchaseMoneyPackEvent = Instance.new("RemoteEvent")
+	purchaseMoneyPackEvent.Name = "PurchaseMoneyPack"
+	purchaseMoneyPackEvent.Parent = remoteFolder
+end
+
+local updatePlayerDataEvent = remoteFolder:FindFirstChild("UpdatePlayerData")
+if not updatePlayerDataEvent then
+	updatePlayerDataEvent = Instance.new("RemoteEvent")
+	updatePlayerDataEvent.Name = "UpdatePlayerData"
+	updatePlayerDataEvent.Parent = remoteFolder
+end
+
+print("✅ [SHOP SERVER] Initialized")
+
+-- Helper: Check gamepass ownership
+local function hasGamepass(userId, gamepassId)
+	if not gamepassId or gamepassId == 0 then return false end
+
+	local success, hasPass = pcall(function()
+		return MarketplaceService:UserOwnsGamePassAsync(userId, gamepassId)
+	end)
+
+	return success and hasPass
+end
+
+-- Helper: Send data update to client
+local function sendDataUpdate(player)
+	local data = DataHandler:GetData(player)
+	if not data then return end
+
+	pcall(function()
+		updatePlayerDataEvent:FireClient(player, {
+			Money = data.Money,
+			OwnedAuras = data.OwnedAuras,
+			OwnedTools = data.OwnedTools,
+		})
+	end)
+end
+
+-- Get Shop Data
+getShopDataEvent.OnServerInvoke = function(player)
+	local data = DataHandler:GetData(player)
+	if not data then
+		return {
+			Money = 0,
+			OwnedAuras = {},
+			OwnedTools = {},
+			OwnedGamepasses = {}
+		}
+	end
+
+	local ownedGamepasses = {}
+	if ShopConfig.Gamepasses then
+		for _, gamepass in ipairs(ShopConfig.Gamepasses) do
+			if hasGamepass(player.UserId, gamepass.GamepassId) then
+				table.insert(ownedGamepasses, gamepass.Name)
+			end
+		end
+	end
+
+	return {
+		Money = data.Money or 0,
+		OwnedAuras = data.OwnedAuras or {},
+		OwnedTools = data.OwnedTools or {},
+		OwnedGamepasses = ownedGamepasses
+	}
+end
+
+-- Helper: Look up item config server-side by type and ID
+local function findItemConfig(itemType, itemId)
+	local configList, idField
+	if itemType == "Aura" then
+		configList = ShopConfig.Auras
+		idField = "AuraId"
+	elseif itemType == "Tool" then
+		configList = ShopConfig.Tools
+		idField = "ToolId"
+	else
+		return nil
+	end
+	if not configList then return nil end
+	for _, item in ipairs(configList) do
+		if item[idField] == itemId then
+			return item
+		end
+	end
+	return nil
+end
+
+-- Purchase Item (Aura/Tool) - SERVER-SIDE PRICE VALIDATION
+purchaseItemEvent.OnServerEvent:Connect(function(player, itemType, itemId)
+	print(string.format("🛒 [SHOP] Purchase request: %s - %s %s", player.Name, itemType, itemId))
+
+	-- Validate itemType
+	if itemType ~= "Aura" and itemType ~= "Tool" then
+		securityWarn(string.format("⚠️ [SHOP] Invalid itemType from %s: %s", player.Name, tostring(itemType)))
+		return
+	end
+
+	-- Look up item config server-side (NEVER trust client price/isPremium)
+	local itemConfig = findItemConfig(itemType, itemId)
+	if not itemConfig then
+		NotificationService:Send(player, {
+			Message = "Item not found!",
+			Type = "error",
+			Duration = 3
+		})
+		securityWarn(string.format("⚠️ [SHOP] %s tried to buy unknown %s: %s", player.Name, itemType, tostring(itemId)))
+		return
+	end
+
+	local price = itemConfig.Price
+	local isPremium = itemConfig.IsPremium
+	local productId = itemConfig.ProductId
+
+	local arrayField = itemType == "Aura" and "OwnedAuras" or "OwnedTools"
+	if DataHandler:ArrayContains(player, arrayField, itemId) then
+		NotificationService:Send(player, {
+			Message = "You already own this item!",
+			Type = "error",
+			Duration = 3
+		})
+		return
+	end
+
+	if isPremium then
+		if not productId or productId == 0 then
+			NotificationService:Send(player, {
+				Message = "Invalid product ID!",
+				Type = "error",
+				Duration = 3
+			})
+			return
+		end
+		MarketplaceService:PromptProductPurchase(player, productId)
+	else
+		local currentMoney = DataHandler:Get(player, "Money") or 0
+
+		if currentMoney >= price then
+			DataHandler:Increment(player, "Money", -price)
+			DataHandler:AddToArray(player, arrayField, itemId)
+			DataHandler:SavePlayer(player)
+
+			NotificationService:Send(player, {
+				Message = string.format("Purchased %s for $%d!", itemId, price),
+				Type = "success",
+				Duration = 5,
+				Icon = "✅"
+			})
+
+			sendDataUpdate(player)
+			print(string.format("✅ [SHOP] %s purchased %s %s for $%d", player.Name, itemType, itemId, price))
+		else
+			NotificationService:Send(player, {
+				Message = "Not enough money!",
+				Type = "error",
+				Duration = 3
+			})
+		end
+	end
+end)
+
+-- Purchase Gamepass
+purchaseGamepassEvent.OnServerEvent:Connect(function(player, gamepassName)
+	print(string.format("🛒 [SHOP] Gamepass request: %s - %s", player.Name, gamepassName))
+
+	local gamepassData = nil
+	for _, gp in ipairs(ShopConfig.Gamepasses) do
+		if gp.Name == gamepassName then
+			gamepassData = gp
+			break
+		end
+	end
+
+	if not gamepassData then
+		NotificationService:Send(player, {
+			Message = "Invalid gamepass!",
+			Type = "error"
+		})
+		return
+	end
+
+	if gamepassData.GamepassId == 0 then
+		NotificationService:Send(player, {
+			Message = "Gamepass ID not configured!",
+			Type = "error"
+		})
+		return
+	end
+
+	MarketplaceService:PromptGamePassPurchase(player, gamepassData.GamepassId)
+end)
+
+-- Handle Gamepass Purchase Success
+MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player, gamepassId, wasPurchased)
+	if not wasPurchased then return end
+
+	print(string.format("🎉 [SHOP] Gamepass purchased: %s - ID %d", player.Name, gamepassId))
+
+	for _, gp in ipairs(ShopConfig.Gamepasses) do
+		if gp.GamepassId == gamepassId then
+			DataHandler:AddToArray(player, "OwnedGamepasses", gp.Name)
+
+			-- JANGAN SET TITLE UNTUK MULTIPLIER GAMEPASSES
+			if gp.Name ~= "x2 Summit" and gp.Name ~= "x4 Summit" then
+				TitleServer:SetTitle(player, gp.Name, "gamepass", true)
+			end
+
+			DataHandler:SavePlayer(player)
+
+			NotificationService:Send(player, {
+				Message = string.format("You now have %s! 🎉", gp.DisplayName),
+				Type = "success",
+				Duration = 5,
+				Icon = gp.Icon or "🌟"
+			})
+
+			sendDataUpdate(player)
+			print(string.format("✅ [SHOP] %s received %s", player.Name, gp.Name))
+			break
+		end
+	end
+end)
+
+
+-- Purchase Money Pack
+purchaseMoneyPackEvent.OnServerEvent:Connect(function(player, productId)
+	print(string.format("💰 [SHOP] Money pack request: %s - Product %s", player.Name, tostring(productId)))
+
+	local moneyPack = findMoneyPackByProductId(productId)
+	if not moneyPack or moneyPack.ProductId == 0 then
+		NotificationService:Send(player, {
+			Message = "Invalid money pack!",
+			Type = "error"
+		})
+		securityWarn(string.format("⚠️ [SHOP] %s requested invalid money pack product: %s", player.Name, tostring(productId)))
+		return
+	end
+
+	MarketplaceService:PromptProductPurchase(player, moneyPack.ProductId)
+end)
+
+-- Money passive income ($1 per second, batched to reduce network/DataStore pressure)
+Players.PlayerAdded:Connect(function(player)
+	task.spawn(function()
+		while player.Parent do
+			task.wait(PASSIVE_INCOME_INTERVAL)
+			if not player.Parent then
+				break
+			end
+			DataHandler:Increment(player, "Money", PASSIVE_INCOME_INTERVAL)
+			sendDataUpdate(player)
+		end
+	end)
+end)
+
+print("✅ [SHOP SERVER] System loaded")

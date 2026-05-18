@@ -1,0 +1,378 @@
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+local FishConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("FishConfig"))
+local FishCaughtEvent = ReplicatedStorage:WaitForChild("FishCaughtEvent")
+
+local DEBUG_ENABLED = false
+
+local function debugPrint(...)
+	if DEBUG_ENABLED then
+		print(...)
+	end
+end
+
+debugPrint("🔍 [DEBUG UI] NewFishDiscovery script starting...")
+
+-- MODERN COLOR PALETTE
+local Colors = {
+	Background = Color3.fromRGB(18, 18, 22),
+	CardBg = Color3.fromRGB(28, 28, 35),
+	Success = Color3.fromRGB(67, 181, 129),
+	TextPrimary = Color3.fromRGB(255, 255, 255),
+	TextSecondary = Color3.fromRGB(163, 166, 183),
+
+	-- Rarity colors (modern, softer)
+	Common = Color3.fromRGB(163, 166, 183),
+	Uncommon = Color3.fromRGB(67, 181, 129),
+	Rare = Color3.fromRGB(88, 166, 255),
+	Epic = Color3.fromRGB(163, 108, 229),
+	Legendary = Color3.fromRGB(255, 193, 7)
+}
+
+-- SIMPLE NOTIFICATION
+local function showSimpleNotification(fishData, quantity, weightInfo)
+	debugPrint("📢 [DEBUG UI] showSimpleNotification for:", fishData.Name)
+
+	local masterGui = playerGui:WaitForChild("SimpleFishNotif", 10)
+	if not masterGui then
+		warn("[DISCOVERY UI] SimpleFishNotif template not found in PlayerGui — ensure it exists in StarterGui")
+		return
+	end
+	masterGui.Enabled = true
+	local templates = masterGui:WaitForChild("Templates")
+	local templateNotif = templates:WaitForChild("NotificationTemplate")
+	
+	local notifGui = Instance.new("ScreenGui")
+	notifGui.Name = "SimpleFishNotif_Instance"
+	notifGui.ResetOnSpawn = false
+	notifGui.DisplayOrder = 100
+	notifGui.Parent = playerGui
+	
+	local frame = templateNotif:Clone()
+	frame.Visible = true
+	frame.Parent = notifGui
+
+	local accentBar = frame:WaitForChild("AccentBar")
+	accentBar.BackgroundColor3 = Colors[fishData.Rarity] or Colors.Common
+	
+	local iconBg = frame:WaitForChild("IconBg")
+	local icon = iconBg:WaitForChild("Icon")
+	icon.Image = (fishData.ImageID and fishData.ImageID ~= "" and fishData.ImageID) or FishConfig.DefaultImageID
+	
+	local label = frame:WaitForChild("Label")
+	local labelText = string.format("%s x%d", fishData.Name, quantity)
+	if weightInfo and weightInfo.WeightFormatted and weightInfo.WeightFormatted ~= "" then
+		labelText = labelText .. " · ⚖️ " .. weightInfo.WeightFormatted
+	end
+	label.Text = labelText
+
+	local powerLabel = frame:WaitForChild("PowerLabel")
+	local weightText = "⚖️ Weight: ?"
+	if weightInfo and weightInfo.WeightFormatted and weightInfo.WeightFormatted ~= "" then
+		weightText = "⚖️ Weight: " .. weightInfo.WeightFormatted
+	end
+	if weightInfo and weightInfo.WeightTier and weightInfo.WeightTier ~= "normal" then
+		local tierLabels = { mega = "MEGA!", trophy = "TROPHY!", large = "BIG", small = "small", mini = "mini" }
+		local tag = tierLabels[weightInfo.WeightTier]
+		if tag then weightText = weightText .. "  [" .. tag .. "]" end
+	end
+	powerLabel.Text = weightText
+	
+	local pColor = Colors.Common
+	if weightInfo and weightInfo.WeightTier then
+		local tierColors = {
+			mega = Color3.fromRGB(255, 60, 60),
+			trophy = Color3.fromRGB(255, 180, 50),
+			large = Color3.fromRGB(255, 230, 100),
+			normal = Colors.Common,
+			small = Color3.fromRGB(170, 200, 220),
+			mini = Color3.fromRGB(150, 170, 200),
+		}
+		if tierColors[weightInfo.WeightTier] then
+			pColor = tierColors[weightInfo.WeightTier]
+		end
+	end
+	powerLabel.TextColor3 = pColor
+
+	-- Animate
+	local tweenIn = TweenService:Create(frame, TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+		{Position = UDim2.new(1, -330, 0, 20)})
+	tweenIn:Play()
+
+	-- Shorter display time when AFK
+	local displayTime = (_G.afkMode and 2) or 3
+	task.wait(displayTime)
+
+	local tweenOut = TweenService:Create(frame, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+		{Position = UDim2.new(1, 10, 0, 20)})
+	tweenOut:Play()
+	tweenOut.Completed:Wait()
+
+	notifGui:Destroy()
+end
+
+-- DISCOVERY BANNER (ULTRA PREMIUM)
+local function showNewDiscoveryBanner(fishID, fishData, quantity, weightInfo)
+	debugPrint("🌟 [DEBUG UI] NEW DISCOVERY BANNER (PREMIUM) TRIGGERED")
+
+	-- Determine rarity color and text from fishData
+	local rarityColor = Colors[fishData.Rarity] or Colors.Common
+	local rarityText = fishData.Rarity or "Common"
+
+	-- 1. Setup ScreenGui utama
+	local bannerTemplate = playerGui:WaitForChild("NewFishDiscovery", 10)
+	if not bannerTemplate then
+		warn("[DISCOVERY UI] NewFishDiscovery template not found in PlayerGui — ensure it exists in StarterGui")
+		return
+	end
+	bannerTemplate.Enabled = true
+
+	local bannerGui = Instance.new("ScreenGui")
+	bannerGui.Name = "NewFishDiscovery_Display"
+	bannerGui.ResetOnSpawn = false
+	bannerGui.DisplayOrder = 1000
+	bannerGui.IgnoreGuiInset = true
+	bannerGui.Parent = playerGui
+	
+	local backdrop = bannerTemplate.Backdrop:Clone()
+	backdrop.Parent = bannerGui
+	
+	local card = bannerTemplate.Card:Clone()
+	card.Parent = bannerGui
+
+	-- LEFT SIDE: VISUALS (Rays + 3D Model)
+	local visualContainer = card:WaitForChild("VisualContainer")
+	local raysContainer = visualContainer:WaitForChild("RaysContainer")
+	
+	for i=1, 8 do
+		local ray = raysContainer:WaitForChild("Ray" .. i)
+		ray.BackgroundColor3 = rarityColor
+	end
+
+	-- Rotating Animation for Rays
+	task.spawn(function()
+		local rot = 0
+		while raysContainer.Parent do
+			rot = rot + 0.5
+			raysContainer.Rotation = rot
+			task.wait(0.016)
+		end
+	end)
+
+	-- 3D Model Viewport (The Star of the Show)
+	local viewport = visualContainer:WaitForChild("Viewport")
+
+	-- RIGHT SIDE: INFO & DETAILS
+	local infoContainer = card:WaitForChild("InfoContainer")
+	
+	local headerLabel = infoContainer:WaitForChild("HeaderLabel")
+	local nameLabel = infoContainer:WaitForChild("NameLabel")
+	nameLabel.Text = fishData.Name
+	local nameShadow = nameLabel:WaitForChild("NameShadow")
+	nameShadow.Text = fishData.Name
+	nameShadow.TextColor3 = rarityColor
+	
+	local metaContainer = infoContainer:WaitForChild("MetaContainer")
+	local rarityBadge = metaContainer:WaitForChild("RarityBadge")
+	rarityBadge.BackgroundColor3 = rarityColor
+	local rarityTextLabel = rarityBadge:WaitForChild("RarityTextLabel")
+	rarityTextLabel.Text = rarityText
+	
+	local priceTag = metaContainer:WaitForChild("PriceTag")
+	priceTag.Text = "💰 $" .. tostring(fishData.Price)
+	
+	local powerBadge = metaContainer:WaitForChild("PowerBadge")
+	local weightText = "⚖️ Weight: ?"
+	if weightInfo and weightInfo.WeightFormatted and weightInfo.WeightFormatted ~= "" then
+		weightText = "⚖️ Weight: " .. weightInfo.WeightFormatted
+	end
+	powerBadge.Text = weightText
+	
+	local pColor = Colors.Common
+	if weightInfo and weightInfo.WeightTier then
+		local tierColors = {
+			mega = Color3.fromRGB(255, 60, 60),
+			trophy = Color3.fromRGB(255, 180, 50),
+			large = Color3.fromRGB(255, 230, 100),
+			normal = Colors.Common,
+			small = Color3.fromRGB(170, 200, 220),
+			mini = Color3.fromRGB(150, 170, 200),
+		}
+		if tierColors[weightInfo.WeightTier] then
+			pColor = tierColors[weightInfo.WeightTier]
+		end
+	end
+	powerBadge.TextColor3 = pColor
+
+	-- MODEL LOADING LOGIC (FIXED: searches rarity sub-folders)
+	local FishModelsFolder = ReplicatedStorage:FindFirstChild("FishModels") 
+		or (ReplicatedStorage:FindFirstChild("Models") and ReplicatedStorage.Models:FindFirstChild("Fish"))
+		or (ReplicatedStorage:FindFirstChild("Assets") and ReplicatedStorage.Assets:FindFirstChild("FishModels"))
+		or workspace:FindFirstChild("FishModels")
+
+	-- Helper to search model in folder AND rarity sub-folders
+	local function findFishModelRecursive(folder, fid)
+		if not folder then return nil end
+		-- Direct child first
+		local direct = folder:FindFirstChild(fid)
+		if direct then return direct end
+		-- Search rarity sub-folders (Common, Uncommon, Rare, Epic, etc.)
+		for _, sub in ipairs(folder:GetChildren()) do
+			if sub:IsA("Folder") or sub:IsA("Model") then
+				local found = sub:FindFirstChild(fid)
+				if found then return found end
+			end
+		end
+		-- Try with spaces instead of underscores
+		local spaceName = fid:gsub("_", " ")
+		if spaceName ~= fid then
+			direct = folder:FindFirstChild(spaceName)
+			if direct then return direct end
+			for _, sub in ipairs(folder:GetChildren()) do
+				if sub:IsA("Folder") or sub:IsA("Model") then
+					local found = sub:FindFirstChild(spaceName)
+					if found then return found end
+				end
+			end
+		end
+		return nil
+	end
+
+	if FishModelsFolder then
+		local fishModel = findFishModelRecursive(FishModelsFolder, fishID)
+		if fishModel then
+			local worldModel = Instance.new("WorldModel")
+			worldModel.Parent = viewport
+			
+			local clonedModel = fishModel:Clone()
+			clonedModel.Parent = worldModel
+
+			if clonedModel:IsA("Model") then clonedModel:PivotTo(CFrame.new(0, 0, 0))
+			elseif clonedModel:IsA("BasePart") then clonedModel.CFrame = CFrame.new(0, 0, 0) end
+
+			-- AUTO-FIT LOGIC
+			local modelSize = clonedModel:GetExtentsSize()
+			local maxDim = math.max(modelSize.X, modelSize.Y, modelSize.Z)
+			
+			local fov = 65
+			local fillFactor = 1.15
+			local distance = (maxDim / 2) / math.tan(math.rad(fov / 2)) * fillFactor
+			
+			local camera = Instance.new("Camera")
+			camera.FieldOfView = fov
+			
+			local angle = math.rad(20)
+			local camX = distance * math.cos(angle) * 0.9
+			local camY = maxDim * 0.15
+			local camZ = distance * math.sin(angle) * 0.9 + distance * 0.5
+			
+			camera.CFrame = CFrame.new(Vector3.new(camX, camY, camZ), Vector3.new(0, 0, 0))
+			camera.Parent = viewport
+			viewport.CurrentCamera = camera
+
+			-- Smooth Rotation
+			local rot = 0
+			task.spawn(function()
+				while viewport.Parent do
+					rot = rot + 0.8
+					if clonedModel and clonedModel.Parent then
+						local currentCF = clonedModel:GetPivot()
+						clonedModel:PivotTo(currentCF * CFrame.Angles(0, math.rad(0.8), 0))
+					end
+					task.wait(0.016)
+				end
+			end)
+		else
+			print("⚠️ [DISCOVERY UI] Fish model NOT FOUND for: " .. tostring(fishID))
+		end
+	end
+
+	-- ANIMATIONS (ENTRANCE & SHINE)
+	
+	-- 1. Fade Backdrop
+	TweenService:Create(backdrop, TweenInfo.new(0.5), {BackgroundTransparency = 0.4}):Play()
+
+	-- 2. Card Pop Entrance (Scale-based, from 0 to full)
+	card.Size = UDim2.new(0, 0, 0, 0) -- Start at 0
+	card.Visible = true
+	
+	-- Target size is scale-based (constraints will handle aspect ratio) - COMPACT
+	local popTween = TweenService:Create(card, 
+		TweenInfo.new(0.5, Enum.EasingStyle.Back, Enum.EasingDirection.Out), -- Faster, snappier animation
+		{Size = UDim2.new(0.55, 0, 0.38, 0)} -- COMPACT: 55% width, 38% height
+	)
+	popTween:Play()
+
+	-- 3. Shine Effect (Highlight sweep)
+	local shine = card:WaitForChild("Shine")
+	
+	task.delay(0.3, function()
+		local shineTween = TweenService:Create(shine, 
+			TweenInfo.new(0.7, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), 
+			{Position = UDim2.new(1.5, 0, -0.5, 0)}
+		)
+		shineTween:Play()
+	end)
+
+	-- CLOSE LOGIC
+	local closeButton = bannerTemplate.CloseButton:Clone()
+	closeButton.Visible = true
+	closeButton.Parent = bannerGui
+
+	local closing = false
+	local function closeBanner()
+		if closing then return end
+		closing = true
+		
+		-- Animate Out
+		TweenService:Create(backdrop, TweenInfo.new(0.3), {BackgroundTransparency = 1}):Play()
+		local closeTween = TweenService:Create(card, 
+			TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.In), 
+			{Size = UDim2.new(0, 0, 0, 0)}
+		)
+		closeTween:Play()
+		
+		closeTween.Completed:Wait()
+		bannerGui:Destroy()
+	end
+
+	closeButton.MouseButton1Click:Connect(closeBanner)
+
+	-- AUTO-CLOSE: 2 seconds if AFK, 8 seconds max regardless
+	if _G.afkMode then
+		task.delay(2, closeBanner)
+	else
+		task.delay(8, closeBanner)
+	end
+end
+
+-- EVENT LISTENER
+FishCaughtEvent.OnClientEvent:Connect(function(data)
+	debugPrint("📩 [DEBUG UI] FishCaughtEvent received!")
+	debugPrint("📩 [DEBUG UI] Fish:", data.FishData.Name, "| New:", data.IsNewDiscovery)
+	debugPrint("📩 [DEBUG UI] Fish ID:", data.FishID)
+
+	if data.IsNewDiscovery then
+		showNewDiscoveryBanner(data.FishID, data.FishData, data.Quantity, {
+			Weight = data.Weight,
+			WeightFormatted = data.WeightFormatted,
+			WeightTier = data.WeightTier,
+			StandardWeight = data.StandardWeight,
+		})
+	else
+		showSimpleNotification(data.FishData, data.Quantity, {
+			Weight = data.Weight,
+			WeightFormatted = data.WeightFormatted,
+			WeightTier = data.WeightTier,
+			StandardWeight = data.StandardWeight,
+		})
+	end
+end)
+
+print("✅ New Fish Discovery UI Loaded!")

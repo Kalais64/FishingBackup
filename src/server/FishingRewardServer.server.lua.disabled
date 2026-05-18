@@ -1,0 +1,594 @@
+--[[
+    FISHING REWARD SERVER (POWER SYSTEM UPDATE)
+    Place in ServerScriptService
+
+    Handles fish catching rewards using centralized DataHandler.
+    Sekarang menggunakan Power System:
+    - Server pre-select ikan SEBELUM minigame dimulai
+    - Server hitung difficulty berdasarkan Rod Power vs Fish Power
+    - Client terima difficulty settings dan jalankan minigame
+    - Server validasi hasil untuk anti-exploit
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
+local HttpService = game:GetService("HttpService")
+
+local FishConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("FishConfig"))
+local FishWeightConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("FishWeightConfig"))
+local FishAreaSystem = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("FishAreaSystem"))
+local FishingRodConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("FishingRod.config"))
+local PowerSystem = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("PowerSystem"))
+local WaterDetection = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("WaterDetection"))
+local DataHandler = require(script.Parent.DataHandler)
+local FishToolManager = require(script.Parent.FishToolManager)
+
+local DEBUG_ENABLED = false -- Set to true to enable debug output
+local __print = print
+local __warn = warn
+
+local function debugPrint(...)
+	if DEBUG_ENABLED then
+		__print(...)
+	end
+end
+
+local function debugWarn(...)
+	if DEBUG_ENABLED then
+		__warn(...)
+	end
+end
+
+local print = debugPrint
+local warn = debugWarn
+
+-- REMOTE EVENTS SETUP
+
+local function getOrCreate(name, className)
+	local obj = ReplicatedStorage:FindFirstChild(name)
+	if not obj then
+		obj = Instance.new(className)
+		obj.Name = name
+		obj.Parent = ReplicatedStorage
+	end
+	return obj
+end
+
+local FishingSuccessEvent = getOrCreate("FishingSuccessEvent", "RemoteEvent")
+local FishCaughtEvent     = getOrCreate("FishCaughtEvent", "RemoteEvent")
+local RequestFishBite     = getOrCreate("RequestFishBite", "RemoteFunction")
+local GetFishInventoryFunc = getOrCreate("GetFishInventory", "RemoteFunction")
+local SetAfkModeEvent     = getOrCreate("SetAfkMode", "RemoteEvent")
+local FishingPullInputEvent = getOrCreate("FishingPullInput", "RemoteEvent")
+local FishingPullStateEvent = getOrCreate("FishingPullState", "RemoteEvent")
+
+local serverCastMarkers = ServerStorage:FindFirstChild("FishingCastMarkers")
+if not serverCastMarkers then
+	serverCastMarkers = Instance.new("Folder")
+	serverCastMarkers.Name = "FishingCastMarkers"
+	serverCastMarkers.Parent = ServerStorage
+end
+
+if not WaterDetection.IsActive() then
+	WaterDetection.Initialize(1)
+end
+
+-- STATE PER PLAYER (Anti-exploit)
+
+local playerFishingState = {}
+
+local INITIAL_PROGRESS = 0.4
+local PENDING_SESSION_TIMEOUT = 20
+local MAX_BOBBER_DRIFT = 12
+local MAX_CAST_AGE = 30
+local MIN_TAP_INTERVAL = 0.05
+local AUTO_CATCH_RESOLVE_DELAY = 0.8
+
+local giveFishReward
+
+local function cancelTask(taskHandle)
+	if taskHandle then
+		pcall(task.cancel, taskHandle)
+	end
+end
+
+local function clearFishingState(player, expectedSessionId)
+	local currentState = playerFishingState[player.UserId]
+	if not currentState then return end
+	if expectedSessionId and currentState.SessionId ~= expectedSessionId then
+		return
+	end
+
+	cancelTask(currentState.TimeoutTask)
+	cancelTask(currentState.AutoCatchTask)
+	playerFishingState[player.UserId] = nil
+end
+
+-- AFK TRACKING STATE
+-- AFK status ditentukan oleh tombol AFK yang ditekan player.
+-- Client mengirim status via SetAfkMode RemoteEvent.
+
+local playerAfkState = {}
+local afkToggleCooldown = {}
+
+local function isPlayerAfk(player)
+	return playerAfkState[player.UserId] == true
+end
+
+local function clearAfkState(player)
+	playerAfkState[player.UserId] = nil
+end
+
+local function getCastMarker(player)
+	local marker = serverCastMarkers:FindFirstChild("CastMarker_" .. tostring(player.UserId))
+	if marker and marker:IsA("BasePart") then
+		return marker
+	end
+	return nil
+end
+
+local function getCastState(player)
+	local targetPos = player:GetAttribute("FishingCastTargetPos")
+	return {
+		Active = player:GetAttribute("FishingCastActive") == true,
+		CastId = player:GetAttribute("FishingCastId"),
+		State = player:GetAttribute("FishingCastState"),
+		TargetPos = typeof(targetPos) == "Vector3" and targetPos or nil,
+		StartedAt = tonumber(player:GetAttribute("FishingCastStartedAt")) or 0,
+	}
+end
+
+local function sendPullState(player, payload)
+	if player and player.Parent then
+		FishingPullStateEvent:FireClient(player, payload)
+	end
+end
+
+local function decaySessionProgress(session, now)
+	if session.Status ~= "active" then
+		return session.Progress or INITIAL_PROGRESS
+	end
+
+	local lastUpdate = session.LastProgressUpdate or session.StartTime or now
+	local elapsed = math.max(0, now - lastUpdate)
+	if elapsed > 0 then
+		session.Progress = math.max(0, (session.Progress or INITIAL_PROGRESS) - ((session.DifficultySettings.decayRate or 0) * elapsed))
+		session.LastProgressUpdate = now
+	end
+
+	return session.Progress or INITIAL_PROGRESS
+end
+
+local function resolveFishingSession(player, session, wasSuccessful, reason)
+	local currentState = playerFishingState[player.UserId]
+	if not session or currentState ~= session or session.Resolved then
+		return
+	end
+
+	if session.Status == "active" and not wasSuccessful then
+		decaySessionProgress(session, os.clock())
+	end
+
+	session.Resolved = true
+	if wasSuccessful and player.Parent then
+		session.Progress = 1
+		giveFishReward(player, session.FishId, session.FishData)
+	end
+
+	sendPullState(player, {
+		type = "resolved",
+		sessionId = session.SessionId,
+		success = wasSuccessful,
+		reason = reason,
+		progress = session.Progress or 0,
+	})
+
+	clearFishingState(player, session.SessionId)
+end
+
+local function beginFishingSession(player, session)
+	local currentState = playerFishingState[player.UserId]
+	if not session or currentState ~= session or session.Resolved or session.Status ~= "pending" then
+		return false
+	end
+
+	local castState = getCastState(player)
+	if not castState.Active or castState.CastId ~= session.CastId then
+		resolveFishingSession(player, session, false, "cast_invalidated")
+		return false
+	end
+
+	session.Status = "active"
+	session.StartTime = os.clock()
+	session.LastProgressUpdate = session.StartTime
+	session.Progress = session.Progress or INITIAL_PROGRESS
+	cancelTask(session.TimeoutTask)
+
+	if session.DifficultySettings.isAutoCatch then
+		session.AutoCatchTask = task.delay(AUTO_CATCH_RESOLVE_DELAY, function()
+			local activeSession = playerFishingState[player.UserId]
+			if activeSession ~= session or session.Resolved then
+				return
+			end
+
+			session.Progress = 1
+			resolveFishingSession(player, session, true, "auto_catch")
+		end)
+	else
+		local timeLimit = math.max(session.DifficultySettings.timeLimit or 0, 1)
+		session.Deadline = session.StartTime + timeLimit
+		session.TimeoutTask = task.delay(timeLimit + 0.25, function()
+			local activeSession = playerFishingState[player.UserId]
+			if activeSession ~= session or session.Resolved then
+				return
+			end
+
+			resolveFishingSession(player, session, false, "timeout")
+		end)
+	end
+
+	sendPullState(player, {
+		type = "progress",
+		sessionId = session.SessionId,
+		progress = session.Progress,
+		timeRemaining = session.Deadline and math.max(0, session.Deadline - session.StartTime) or 0,
+	})
+
+	return true
+end
+
+local function validateServerBobber(player, floaterPosition)
+	local castState = getCastState(player)
+	if not castState.Active then
+		return nil, nil, "no_active_cast"
+	end
+
+	if castState.State ~= "floating" then
+		return nil, nil, "cast_not_ready"
+	end
+
+	if type(castState.CastId) ~= "string" or castState.CastId == "" then
+		return nil, nil, "invalid_cast_id"
+	end
+
+	if not castState.TargetPos then
+		return nil, nil, "missing_target_pos"
+	end
+
+	if (castState.TargetPos - floaterPosition).Magnitude > MAX_BOBBER_DRIFT then
+		return nil, nil, "cast_target_mismatch"
+	end
+
+	local castMarker = getCastMarker(player)
+	if not castMarker then
+		return nil, nil, "missing_bobber_marker"
+	end
+
+	if castMarker:GetAttribute("CastId") ~= castState.CastId then
+		return nil, nil, "marker_cast_mismatch"
+	end
+
+	if (castMarker.Position - floaterPosition).Magnitude > MAX_BOBBER_DRIFT then
+		return nil, nil, "marker_position_mismatch"
+	end
+
+	if castState.StartedAt > 0 and (os.clock() - castState.StartedAt) > MAX_CAST_AGE then
+		return nil, nil, "cast_expired"
+	end
+
+	local ok, inWater = pcall(function()
+		return WaterDetection.IsPositionInWater(castMarker.Position)
+	end)
+	if not ok or not inWater then
+		return nil, nil, "not_in_water"
+	end
+
+	return castMarker, castState, nil
+end
+
+Players.PlayerRemoving:Connect(function(player)
+	clearFishingState(player)
+	clearAfkState(player)
+	afkToggleCooldown[player.UserId] = nil
+end)
+
+-- HELPER: DAPATKAN ROD POWER PLAYER
+
+local function getRodPowerForPlayer(player)
+	local data = DataHandler:GetData(player)
+	if not data then return 5 end
+
+	local equippedRod = data.EquippedRod or FishingRodConfig.DefaultRod or "WoodRod"
+	local rodConfig = FishingRodConfig.Rods and FishingRodConfig.Rods[equippedRod]
+	return PowerSystem.GetRodPower(rodConfig)
+end
+
+-- Removed local createFishTool, now using FishToolManager
+
+-- GIVE FISH REWARD
+
+giveFishReward = function(player, fishId, fishData)
+	local data = DataHandler:GetData(player)
+	if not data then
+		warn("⚠️ No player data for", player.Name)
+		return
+	end
+
+	-- Roll random weight untuk fish ini (0.1 kg - 999 ton, bias ke sekitar StandardWeight).
+	local weight = FishWeightConfig.RollRandomWeight(fishId, fishData)
+
+	local addedFish = DataHandler:AddFishWeight(player, fishId, weight)
+	if not addedFish then
+		warn("⚠️ [FISHING REWARD] Failed to add fish weight for", player.Name, fishId)
+		return
+	end
+	DataHandler:Increment(player, "TotalFishCaught", 1)
+	local fishInventory = DataHandler:Get(player, "FishInventory") or {}
+
+	local discoveredFish = DataHandler:Get(player, "DiscoveredFish") or {}
+	local isNewDiscovery = not discoveredFish[fishId]
+	if isNewDiscovery then
+		discoveredFish[fishId] = true
+		DataHandler:Set(player, "DiscoveredFish", discoveredFish)
+	end
+
+	DataHandler:MarkDirty(player)
+
+	-- Tool di-scale berdasarkan berat terberat yang dimiliki player (trophy display).
+	local heaviest = DataHandler:GetHeaviestFishWeight(player, fishId)
+	if heaviest <= 0 then heaviest = weight end
+
+	local success, err = pcall(function()
+		FishToolManager.GiveFishTool(player, fishId, heaviest)
+	end)
+	
+	if not success then
+		warn("❌ [FISHING REWARD] Error giving fish tool:", err)
+	end
+
+	local fishCount = fishInventory[fishId] or 0
+
+	FishCaughtEvent:FireClient(player, {
+		FishID         = fishId,
+		FishData       = fishData,
+		IsNewDiscovery = isNewDiscovery,
+		Quantity       = 1,
+		FishCount      = fishCount,
+		Price          = fishData.Price or 0,
+		Weight         = weight,
+		WeightFormatted = FishWeightConfig.FormatWeight(weight),
+		WeightTier     = FishWeightConfig.GetWeightTier(fishId, weight, fishData),
+		StandardWeight = FishWeightConfig.GetStandardWeight(fishId, fishData),
+	})
+
+	local ok, PlayerStats = pcall(function()
+		return require(script.Parent.PlayerStatsServer)
+	end)
+	if ok and PlayerStats and PlayerStats.UpdateFishCaught then
+		PlayerStats.UpdateFishCaught(player)
+	end
+end
+
+-- REMOTE: RequestFishBite (Power System)
+-- Client calls this when floater lands in water and is ready for a fish bite
+-- Server pre-selects fish, calculates Power Ratio, sends difficulty settings back
+
+-- Bug #3: Max allowed distance between player and floater
+local MAX_FLOATER_DISTANCE = 150
+
+RequestFishBite.OnServerInvoke = function(player, floaterPosition)
+	if typeof(floaterPosition) ~= "Vector3" then
+		return { isImpossible = true, reason = "invalid_position" }
+	end
+
+	local existingSession = playerFishingState[player.UserId]
+	if existingSession then
+		local latestCastId = player:GetAttribute("FishingCastId")
+		if latestCastId ~= existingSession.CastId or player:GetAttribute("FishingCastActive") ~= true then
+			clearFishingState(player)
+		else
+			return { isImpossible = true, reason = "session_active" }
+		end
+	end
+
+	-- Bug #3: Validate floaterPosition against actual player position
+	local character = player.Character
+	local hrp = character and character:FindFirstChild("HumanoidRootPart")
+	if hrp then
+		local distance = (floaterPosition - hrp.Position).Magnitude
+		if distance > MAX_FLOATER_DISTANCE then
+			warn(string.format(
+				"⚠️ [ANTI-EXPLOIT] %s floater too far from player! (%.1f > %d studs)",
+				player.Name, distance, MAX_FLOATER_DISTANCE
+			))
+			return { isImpossible = true, reason = "position_too_far" }
+		end
+	end
+
+	local castMarker, castState, castValidationError = validateServerBobber(player, floaterPosition)
+	if not castMarker or not castState then
+		warn(string.format("⚠️ [ANTI-EXPLOIT] %s invalid fishing cast: %s", player.Name, tostring(castValidationError)))
+		return { isImpossible = true, reason = castValidationError or "invalid_cast" }
+	end
+
+	-- Check AFK status (dari tombol AFK yang ditekan player)
+	local afk = isPlayerAfk(player)
+
+	local rodPower = getRodPowerForPlayer(player)
+	local fishId, fishData, areaName = FishAreaSystem.GetRandomFishInArea(castMarker.Position, afk)
+
+	if not fishId or not fishData then
+		return { isImpossible = true, reason = "no_fish_available" }
+	end
+
+	local fishPower = PowerSystem.GetFishPower(fishData)
+	local settings = PowerSystem.GetDifficultySettings(rodPower, fishPower)
+	local sessionId = HttpService:GenerateGUID(false)
+	local session = {
+		SessionId = sessionId,
+		Status = "pending",
+		Resolved = false,
+		FishId = fishId,
+		FishData = fishData,
+		FishPower = fishPower,
+		RodPower = rodPower,
+		DifficultySettings = settings,
+		FloaterPosition = castMarker.Position,
+		CastId = castState.CastId,
+		Progress = INITIAL_PROGRESS,
+	}
+
+	-- Store server-side state for anti-exploit validation
+	playerFishingState[player.UserId] = session
+	session.TimeoutTask = task.delay(PENDING_SESSION_TIMEOUT, function()
+		local activeSession = playerFishingState[player.UserId]
+		if activeSession ~= session or session.Resolved or session.Status ~= "pending" then
+			return
+		end
+
+		resolveFishingSession(player, session, false, "pending_timeout")
+	end)
+
+	print(string.format(
+		"🎣 [PULL POWER] %s → %s (FishPower:%d, RodPower:%d, Ratio:%.2f, Tier:%s, AFK:%s)",
+		player.Name, fishId, fishPower, rodPower,
+		rodPower / math.max(fishPower, 1), tostring(settings.tier), tostring(afk)
+	))
+
+	-- Bug #10: Don't send fish identity before minigame
+	-- Only send difficulty settings. Fish identity revealed AFTER success.
+	return {
+		SessionId       = sessionId,
+		InitialProgress = INITIAL_PROGRESS,
+		FishPower      = fishPower,
+		RodPower       = rodPower,
+		isImpossible   = settings.isImpossible,
+		isAutoCatch    = settings.isAutoCatch,
+		tier           = settings.tier,
+		progressPerTap = settings.progressPerTap,
+		decayRate      = settings.decayRate,
+		timeLimit      = settings.timeLimit,
+		minPowerNeeded = PowerSystem.GetMinRodPower(fishPower),
+	}
+end
+
+-- REMOTE: FishingSuccessEvent (legacy rejection)
+
+FishingSuccessEvent.OnServerEvent:Connect(function(player)
+	warn(string.format(
+		"⚠️ [ANTI-EXPLOIT] %s fired legacy FishingSuccessEvent. Ignored.",
+		player.Name
+	))
+end)
+
+-- REMOTE: FishingPullInput (authoritative pull session)
+
+FishingPullInputEvent.OnServerEvent:Connect(function(player, sessionId, action)
+	if type(sessionId) ~= "string" or type(action) ~= "string" then
+		return
+	end
+
+	local session = playerFishingState[player.UserId]
+	if not session or session.SessionId ~= sessionId or session.Resolved then
+		return
+	end
+
+	if action == "cancel" then
+		resolveFishingSession(player, session, false, "cancelled")
+		return
+	end
+
+	if action == "begin" then
+		beginFishingSession(player, session)
+		return
+	end
+
+	if action ~= "tap" or session.Status ~= "active" then
+		return
+	end
+
+	local castState = getCastState(player)
+	if not castState.Active or castState.CastId ~= session.CastId then
+		resolveFishingSession(player, session, false, "cast_invalidated")
+		return
+	end
+
+	if session.DifficultySettings.isAutoCatch then
+		return
+	end
+
+	local now = os.clock()
+	if session.Deadline and now > session.Deadline then
+		resolveFishingSession(player, session, false, "timeout")
+		return
+	end
+
+	if now - (session.LastTapTime or 0) < MIN_TAP_INTERVAL then
+		local rejected = (session.RejectedTapCount or 0) + 1
+		session.RejectedTapCount = rejected
+		if rejected == 50 then
+			warn(string.format("⚠️ [ANTI-EXPLOIT] %s may be using auto-clicker: %d rejected taps in session %s",
+				player.Name, rejected, session.SessionId))
+		end
+		return
+	end
+
+	session.LastTapTime = now
+	local progress = decaySessionProgress(session, now)
+	progress = math.min(progress + (session.DifficultySettings.progressPerTap or 0), 1)
+	session.Progress = progress
+	session.LastProgressUpdate = now
+
+	if progress >= 1 then
+		resolveFishingSession(player, session, true, "caught")
+		return
+	end
+
+	sendPullState(player, {
+		type = "progress",
+		sessionId = session.SessionId,
+		progress = session.Progress,
+		timeRemaining = session.Deadline and math.max(0, session.Deadline - now) or 0,
+	})
+end)
+
+-- REMOTE: SetAfkMode (with server-side rate limit)
+
+-- Bug #12: Add server-side rate limiting for AFK toggle
+SetAfkModeEvent.OnServerEvent:Connect(function(player, isAfk)
+	-- Validate input type
+	if typeof(isAfk) ~= "boolean" then return end
+	
+	-- Rate limit: max 1 toggle per 5 seconds
+	local now = os.clock()
+	local lastToggle = afkToggleCooldown[player.UserId] or 0
+	if now - lastToggle < 5 then return end
+	afkToggleCooldown[player.UserId] = now
+	
+	playerAfkState[player.UserId] = isAfk
+	
+	if isAfk then
+		print(string.format("🤖 [AFK] %s AFK mode ON", player.Name))
+	else
+		print(string.format("🤖 [AFK] %s AFK mode OFF", player.Name))
+	end
+end)
+
+-- NOTE: afkToggleCooldown cleanup is handled in the main PlayerRemoving handler above
+
+-- REMOTE: GetFishInventory
+
+GetFishInventoryFunc.OnServerInvoke = function(player)
+	local data = DataHandler:GetData(player)
+	if data then
+		return {
+			DiscoveredFish  = data.DiscoveredFish or {},
+			TotalFishCaught = data.TotalFishCaught or 0,
+			Money           = data.Money or 0
+		}
+	end
+	return nil
+end
+
+print("✅ [FISHING REWARD SERVER] Power System loaded (with AFK detection)")

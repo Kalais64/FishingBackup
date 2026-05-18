@@ -1,0 +1,115 @@
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local DataHandler = require(script.Parent:WaitForChild("DataHandler"))
+local TutorialConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("TutorialConfig"))
+
+local REMOTE_FOLDER_NAME = "FishingTutorialRemotes"
+local STEP_FIELD = "FishingTutorialStep"
+local DONE_STEP = TutorialConfig.DoneStep or 10
+
+local remoteFolder = ReplicatedStorage:FindFirstChild(REMOTE_FOLDER_NAME)
+if not remoteFolder then
+	remoteFolder = Instance.new("Folder")
+	remoteFolder.Name = REMOTE_FOLDER_NAME
+	remoteFolder.Parent = ReplicatedStorage
+end
+
+local function getOrCreateRemote(name, className)
+	local existing = remoteFolder:FindFirstChild(name)
+	if existing then return existing end
+
+	local remote = Instance.new(className)
+	remote.Name = name
+	remote.Parent = remoteFolder
+	return remote
+end
+
+local getTutorialStateFunc = getOrCreateRemote("GetTutorialState", "RemoteFunction")
+local setTutorialStepEvent = getOrCreateRemote("SetTutorialStep", "RemoteEvent")
+
+local function waitForData(player)
+	for _ = 1, 80 do
+		local data = DataHandler:GetData(player)
+		if data then return data end
+		task.wait(0.25)
+	end
+	return nil
+end
+
+local function publishStep(player, step)
+	player:SetAttribute(STEP_FIELD, step)
+	player:SetAttribute("FishingTutorialCompleted", step >= DONE_STEP)
+end
+
+local function getSavedStep(player)
+	local data = waitForData(player)
+	if not data then return 1, false end
+
+	if RunService:IsStudio() then
+		print(string.format("[TUTORIAL PROGRESS] Studio play: forcing %s to step 1", player.Name))
+		publishStep(player, 1)
+		return 1, true
+	end
+
+	local step = data[STEP_FIELD]
+	if type(step) ~= "number" then
+		step = 1
+		DataHandler:Set(player, STEP_FIELD, step)
+	end
+
+	step = math.clamp(math.floor(step), 1, DONE_STEP)
+	publishStep(player, step)
+	return step, true
+end
+
+getTutorialStateFunc.OnServerInvoke = function(player)
+	local step, ready = getSavedStep(player)
+	return {
+		Ready = ready,
+		Step = step,
+		DoneStep = DONE_STEP,
+		Completed = step >= DONE_STEP,
+	}
+end
+
+setTutorialStepEvent.OnServerEvent:Connect(function(player, requestedStep)
+	if type(requestedStep) ~= "number" then return end
+
+	local nextStep = math.clamp(math.floor(requestedStep), 1, DONE_STEP)
+
+	if RunService:IsStudio() then
+		publishStep(player, nextStep)
+		return
+	end
+
+	local data = DataHandler:GetData(player)
+	if not data then return end
+
+	local currentStep = data[STEP_FIELD]
+	if type(currentStep) ~= "number" then currentStep = 1 end
+
+	if nextStep <= currentStep then
+		publishStep(player, currentStep)
+		return
+	end
+
+	DataHandler:Set(player, STEP_FIELD, nextStep)
+	DataHandler:SavePlayer(player)
+	publishStep(player, nextStep)
+end)
+
+Players.PlayerAdded:Connect(function(player)
+	task.spawn(function()
+		getSavedStep(player)
+	end)
+end)
+
+for _, player in ipairs(Players:GetPlayers()) do
+	task.spawn(function()
+		getSavedStep(player)
+	end)
+end
+
+print("[TUTORIAL PROGRESS] Server loaded")

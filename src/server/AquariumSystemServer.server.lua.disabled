@@ -1,0 +1,1448 @@
+--[[
+    [FISHING VILLAGE] AQUARIUM SYSTEM SERVER (Housing + Aquarium CRUD)
+    Place in ServerScriptService
+
+    ⚠️  KHUSUS FISHING VILLAGE — Script ini hanya aktif di place Fishing Village.
+        Di place lain (Sea, dll.) script ini akan langsung keluar tanpa error.
+
+    Handles:
+    - Housing plot assignment (10 plots max per server)
+    - Add/remove fish from aquarium
+    - Aquarium upgrade system
+    - Broadcast aquarium data to all clients
+    - Server-side fish model spawning (visible to ALL players)
+    
+    MULTIPLAYER-SAFE:
+    - Fish models spawned on server are visible to ALL clients
+    - Clients HIDE (not destroy) server models and animate local clones
+    - Rate limiting & validation on all remotes
+    - Proper cleanup on player leave
+]]
+
+local DEBUG_ENABLED = false -- Set to true to enable debug output
+local __print = print
+local __warn = warn
+
+local function debugPrint(...)
+	if DEBUG_ENABLED then
+		__print(...)
+	end
+end
+
+local function debugWarn(...)
+	if DEBUG_ENABLED then
+		__warn(...)
+	end
+end
+
+local print = debugPrint
+local warn = debugWarn
+
+-- PLACE GUARD
+-- Hanya aktif di Fishing Village. Jika tidak ada folder "Base" di Workspace,
+-- anggap ini bukan Fishing Village dan keluar.
+local _baseFolder = workspace:FindFirstChild("Base")
+if not _baseFolder then
+    warn("⚠️ [AQUARIUM SYSTEM SERVER] 'Base' folder tidak ditemukan di Workspace — kemungkinan bukan Fishing Village. Script keluar.")
+    return
+end
+
+warn("🚨 [AQUARIUM SYSTEM] Server script starting...")
+
+local Players = game:GetService("Players")
+local MemoryStoreService = game:GetService("MemoryStoreService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local HttpService = game:GetService("HttpService")
+
+-- LOGGING
+
+local function log(msg)
+	print("💎 [AQUARIUM SERVER] " .. msg)
+end
+
+local function logErr(msg)
+	warn("❌ [AQUARIUM SERVER] " .. msg)
+end
+
+-- MODULE REQUIRES
+
+log("Loading modules...")
+
+local DataHandler = require(script.Parent:WaitForChild("DataHandler"))
+log("DataHandler loaded")
+
+local TradeLockService = require(script.Parent:WaitForChild("TradeLockService"))
+log("TradeLockService loaded")
+
+local modulesFolder = ReplicatedStorage:WaitForChild("Modules")
+local FishConfig = require(modulesFolder:WaitForChild("FishConfig"))
+log("FishConfig loaded")
+
+local FishWeightConfig = require(modulesFolder:WaitForChild("FishWeightConfig"))
+log("FishWeightConfig loaded")
+
+local FishInventorySerializer = require(modulesFolder:WaitForChild("FishInventorySerializer"))
+log("FishInventorySerializer loaded")
+
+local AquariumConfig = require(modulesFolder:WaitForChild("AquariumConfig"))
+log("AquariumConfig loaded")
+
+local SeaLobbyConfig = require(modulesFolder:WaitForChild("SeaLobbyConfig"))
+log("SeaLobbyConfig loaded")
+
+-- AdminConfig dari shared (kosong) tidak digunakan untuk validasi server;
+-- gunakan ServerAdminConfig yang server-only.
+local ServerAdminConfig = require(script.Parent:WaitForChild("ServerAdminConfig"))
+log("ServerAdminConfig loaded")
+
+local FishToolManager = require(script.Parent:WaitForChild("FishToolManager"))
+log("FishToolManager loaded")
+
+local NotificationService = require(script.Parent:WaitForChild("NotificationServer"))
+log("NotificationServer loaded")
+
+-- REMOTE SETUP
+
+log("Setting up remotes...")
+
+local remoteFolder = ReplicatedStorage:FindFirstChild("AquariumRemotes")
+if not remoteFolder then
+	remoteFolder = Instance.new("Folder")
+	remoteFolder.Name = "AquariumRemotes"
+	remoteFolder.Parent = ReplicatedStorage
+end
+
+local function createRemote(name, isFunction)
+	local existing = remoteFolder:FindFirstChild(name)
+	if existing then return existing end
+
+	local remote
+	if isFunction then
+		remote = Instance.new("RemoteFunction")
+	else
+		remote = Instance.new("RemoteEvent")
+	end
+	remote.Name = name
+	remote.Parent = remoteFolder
+	return remote
+end
+
+local getAquariumDataFunc = createRemote("GetAquariumData", true)
+local isAdminCheckFunc = createRemote("IsAdminCheck", true)  -- server-side admin check for clients
+local addFishEvent = createRemote("AddFishToAquarium", false)
+local removeFishEvent = createRemote("RemoveFishFromAquarium", false)
+local upgradeAquariumEvent = createRemote("UpgradeAquarium", false)
+local aquariumUpdatedEvent = createRemote("AquariumUpdated", false)
+local getPlotAquariumDataFunc = createRemote("GetPlotAquariumData", true)
+local getAllPlotsDataFunc = createRemote("GetAllPlotsData", true)
+local adminTransferPlotFunc = createRemote("AdminTransferPlot", true)  -- Admin only: move player to specific plot
+
+log("Remotes created")
+
+-- IsAdminCheck: client calls this to gate debug UI (admin IDs never exposed to client)
+isAdminCheckFunc.OnServerInvoke = function(requestingPlayer)
+	return ServerAdminConfig:IsAdmin(requestingPlayer)
+end
+
+-- RATE LIMITING
+-- Prevent remote spam/exploits in multiplayer
+
+local rateLimitTracker = {} -- { [player] = { [action] = lastTime } }
+local RATE_LIMIT_COOLDOWN = 0.5 -- seconds between same action
+
+local function checkRateLimit(player, action)
+	if not rateLimitTracker[player] then
+		rateLimitTracker[player] = {}
+	end
+	
+	local now = tick()
+	local lastTime = rateLimitTracker[player][action] or 0
+	
+	if now - lastTime < RATE_LIMIT_COOLDOWN then
+		return false -- Rate limited
+	end
+	
+	rateLimitTracker[player][action] = now
+	return true
+end
+
+-- NOTIFICATION HELPER
+
+local function sendNotification(player, message, notifType, icon)
+	NotificationService:Send(player, {
+		Message = message,
+		Type = notifType or "info",
+		Duration = 3,
+		Icon = icon
+	})
+end
+
+-- HOUSING SYSTEM
+
+local activePlots = {}   -- { plotModel = playerUserId }
+local plotsList = {}     -- ordered array of { Model, PlotId, Index, AquariumPart }
+local playerPlotMap = {} -- { player = plotData }
+local userIdPlotMap = {} -- { [userId] = plotData }
+local retainedPlotsByUserId = {} -- { [userId] = { plotData, ownerName, retainedAt } }
+
+local playerTrackerMap = MemoryStoreService:GetSortedMap(SeaLobbyConfig.MEMORY_STORE_PLAYER_TRACKER_MAP)
+local privateBasePlotRosterMap = MemoryStoreService:GetSortedMap(SeaLobbyConfig.MEMORY_STORE_PRIVATE_BASE_PLOT_ROSTER_MAP)
+local RETAINED_PLOT_CHECK_INTERVAL = math.max(SeaLobbyConfig.HEARTBEAT_INTERVAL or 10, 5)
+local RETAINED_PLOT_TRACKER_RETRIES = 8
+local RETAINED_PLOT_TRACKER_RETRY_DELAY = 0.25
+local RETAINED_PLOT_REJOIN_GRACE_SECONDS = 20
+local privateBasePlotRosterHydrated = false
+local writePrivateBasePlotRoster
+
+-- Find aquarium part inside a Base model
+local function findAquariumPart(baseModel)
+	-- Search by name
+	for _, searchName in ipairs(AquariumConfig.AquariumSearchNames) do
+		local found = baseModel:FindFirstChild(searchName, true) -- recursive search
+		if found then
+			return found
+		end
+	end
+
+	-- Fallback: search for any descendant with "Aquarium" in name
+	for _, desc in ipairs(baseModel:GetDescendants()) do
+		if desc.Name:lower():find("aquarium") then
+			return desc
+		end
+	end
+
+	-- Last resort: use the base model itself
+	return baseModel
+end
+
+-- Initialize plots: scan Workspace/Base folder
+local function initializePlots()
+	log("Initializing plots...")
+	local baseFolder = workspace:FindFirstChild(AquariumConfig.BaseFolderName)
+	if not baseFolder then
+		logErr("Base folder '" .. AquariumConfig.BaseFolderName .. "' not found in Workspace!")
+		return
+	end
+
+	local bases = {}
+	for _, child in ipairs(baseFolder:GetChildren()) do
+		if child:IsA("Model") then
+			table.insert(bases, child)
+		end
+	end
+
+	-- Sort by position for consistent ordering
+	table.sort(bases, function(a, b)
+		local posA = a:GetPivot().Position
+		local posB = b:GetPivot().Position
+		if math.abs(posA.X - posB.X) > 1 then
+			return posA.X < posB.X
+		end
+		if math.abs(posA.Z - posB.Z) > 1 then
+			return posA.Z < posB.Z
+		end
+		return posA.Y < posB.Y
+	end)
+
+	-- Assign plot IDs
+	for i, baseModel in ipairs(bases) do
+		local plotId = "Plot_" .. i
+		baseModel:SetAttribute("PlotId", plotId)
+		baseModel:SetAttribute("PlotIndex", i)
+		baseModel:SetAttribute("OwnerUserId", 0)
+		baseModel:SetAttribute("OwnerName", "")
+
+		local aquariumPart = findAquariumPart(baseModel)
+
+		table.insert(plotsList, {
+			Model = baseModel,
+			PlotId = plotId,
+			Index = i,
+			AquariumPart = aquariumPart,
+		})
+
+		log(string.format("Plot %s initialized (Aquarium: %s)", plotId, aquariumPart.Name))
+	end
+
+	log(string.format("✅ %d housing plots initialized", #plotsList))
+end
+
+-- Find plot by plotId
+local function findPlotByPlotId(plotId)
+	for _, plotData in ipairs(plotsList) do
+		if plotData.PlotId == plotId then
+			return plotData
+		end
+	end
+	return nil
+end
+
+-- Find plot owned by player
+local function findPlotByPlayer(player)
+	return playerPlotMap[player]
+end
+
+local function findPlotByUserId(userId)
+	return userIdPlotMap[userId]
+end
+
+local function bindPlotToPlayer(player, plotData)
+	activePlots[plotData.Model] = player.UserId
+	playerPlotMap[player] = plotData
+	userIdPlotMap[player.UserId] = plotData
+	retainedPlotsByUserId[player.UserId] = nil
+	plotData.Model:SetAttribute("OwnerUserId", player.UserId)
+	plotData.Model:SetAttribute("OwnerName", player.Name)
+	if writePrivateBasePlotRoster then
+		writePrivateBasePlotRoster()
+	end
+	return plotData
+end
+
+local function unbindPlayerFromPlot(player)
+	local plotData = playerPlotMap[player]
+	if plotData then
+		playerPlotMap[player] = nil
+	end
+	return plotData
+end
+
+local function decodeTrackerEntry(rawValue)
+	if type(rawValue) == "table" then
+		return rawValue
+	end
+
+	if type(rawValue) ~= "string" or rawValue == "" then
+		return nil
+	end
+
+	local ok, decoded = pcall(function()
+		return HttpService:JSONDecode(rawValue)
+	end)
+
+	if ok and type(decoded) == "table" then
+		return decoded
+	end
+
+	return nil
+end
+
+local function encodeMemoryEntry(data)
+	local ok, encoded = pcall(function()
+		return HttpService:JSONEncode(data)
+	end)
+
+	if ok then
+		return encoded
+	end
+
+	return nil
+end
+
+local function memorySetEntry(map, key, data, expirySeconds)
+	local payload = encodeMemoryEntry(data)
+	if not payload then
+		return false, "JSON encode failed"
+	end
+
+	local ok, result = pcall(function()
+		map:SetAsync(key, payload, expirySeconds or SeaLobbyConfig.MEMORY_STORE_EXPIRY, os.time())
+	end)
+
+	return ok, result
+end
+
+local function memoryGetEntry(map, key)
+	local ok, result = pcall(function()
+		return map:GetAsync(key)
+	end)
+
+	if not ok then
+		return nil, result
+	end
+
+	return decodeTrackerEntry(result), nil
+end
+
+local function memoryRemoveEntry(map, key)
+	local ok, result = pcall(function()
+		map:RemoveAsync(key)
+	end)
+
+	return ok, result
+end
+
+local function isPrivateBaseHousingServer()
+	if game.PrivateServerId == nil or game.PrivateServerId == "" then
+		return false
+	end
+
+	return game.PrivateServerOwnerId ~= nil and game.PrivateServerOwnerId > 0
+end
+
+local function getPrivateBasePlotRosterKey()
+	if not isPrivateBaseHousingServer() then
+		return nil
+	end
+
+	return tostring(game.PrivateServerId)
+end
+
+local function getTrackerEntryByUserId(userId)
+	local ok, result = pcall(function()
+		return playerTrackerMap:GetAsync(tostring(userId))
+	end)
+
+	if not ok then
+		logErr(string.format("Failed to read sea tracker for %d: %s", userId, tostring(result)))
+		return nil
+	end
+
+	return decodeTrackerEntry(result)
+end
+
+-- Assign a plot to a player (always picks lowest-numbered empty plot)
+local function assignPlot(player)
+	-- Prevent double assignment
+	if playerPlotMap[player] then
+		log(player.Name .. " already has plot " .. playerPlotMap[player].PlotId .. ", skipping")
+		return playerPlotMap[player]
+	end
+
+	local existingPlotData = findPlotByUserId(player.UserId)
+	if existingPlotData then
+		bindPlotToPlayer(player, existingPlotData)
+		DataHandler:Set(player, "HousingPlotId", existingPlotData.PlotId)
+		log(player.Name .. " reclaimed retained plot " .. existingPlotData.PlotId)
+		return existingPlotData
+	end
+
+	local data = DataHandler:GetData(player)
+	if not data then return nil end
+
+	local preferredPlotId = data.HousingPlotId
+	if type(preferredPlotId) == "string" and preferredPlotId ~= "" then
+		local preferredPlotData = findPlotByPlotId(preferredPlotId)
+		if preferredPlotData and not activePlots[preferredPlotData.Model] then
+			bindPlotToPlayer(player, preferredPlotData)
+			DataHandler:Set(player, "HousingPlotId", preferredPlotData.PlotId)
+			DataHandler:SavePlayer(player)
+			log(string.format("%s reclaimed preferred plot %s", player.Name, preferredPlotData.PlotId))
+			return preferredPlotData
+		end
+	end
+
+	-- Always find the lowest-numbered empty plot
+	for _, plotData in ipairs(plotsList) do
+		if not activePlots[plotData.Model] then
+			bindPlotToPlayer(player, plotData)
+			DataHandler:Set(player, "HousingPlotId", plotData.PlotId)
+			DataHandler:SavePlayer(player)
+			log(string.format("%s assigned to plot %s", player.Name, plotData.PlotId))
+			return plotData
+		end
+	end
+
+	logErr(string.format("No available plots for %s", player.Name))
+	return nil
+end
+
+-- BaseFishSpawn folder for server-side fish models
+local baseFishSpawn = workspace:FindFirstChild("BaseFishSpawn")
+
+-- Clear all fish models from a plot folder
+local function clearPlotFishModels(plotId)
+	if not baseFishSpawn then return end
+	local plotFolder = baseFishSpawn:FindFirstChild(plotId)
+	if not plotFolder then return end
+
+	for _, child in ipairs(plotFolder:GetChildren()) do
+		if child.Name:sub(1, 13) == "AquariumFish_" then
+			child:Destroy()
+		end
+	end
+end
+
+local function retainPlotForOfflineOwner(userId, ownerName, plotData, reason)
+	retainedPlotsByUserId[userId] = {
+		plotData = plotData,
+		ownerName = ownerName,
+		retainedAt = os.time(),
+	}
+	activePlots[plotData.Model] = userId
+	userIdPlotMap[userId] = plotData
+	plotData.Model:SetAttribute("OwnerUserId", userId)
+	plotData.Model:SetAttribute("OwnerName", ownerName or "")
+	log(string.format("%s retained plot %s%s", ownerName or tostring(userId), plotData.PlotId, reason and (" (" .. reason .. ")") or ""))
+	if writePrivateBasePlotRoster then
+		writePrivateBasePlotRoster()
+	end
+end
+
+local function releasePlotByUserId(userId, ownerName, reason)
+	local plotData = findPlotByUserId(userId)
+	if not plotData then
+		retainedPlotsByUserId[userId] = nil
+		return false
+	end
+
+	for mappedPlayer, mappedPlotData in pairs(playerPlotMap) do
+		if mappedPlotData == plotData or mappedPlayer.UserId == userId then
+			playerPlotMap[mappedPlayer] = nil
+		end
+	end
+
+	activePlots[plotData.Model] = nil
+	userIdPlotMap[userId] = nil
+	retainedPlotsByUserId[userId] = nil
+	plotData.Model:SetAttribute("OwnerUserId", 0)
+	plotData.Model:SetAttribute("OwnerName", "")
+
+	-- Clear fish models from BaseFishSpawn
+	clearPlotFishModels(plotData.PlotId)
+
+	-- Broadcast plot released (nil data tells clients to clear visuals)
+	aquariumUpdatedEvent:FireAllClients(plotData.PlotId, nil)
+
+	log(string.format("%s released plot %s%s", ownerName or tostring(userId), plotData.PlotId, reason and (" (" .. reason .. ")") or ""))
+	if writePrivateBasePlotRoster then
+		writePrivateBasePlotRoster()
+	end
+	return true
+end
+
+writePrivateBasePlotRoster = function()
+	local rosterKey = getPrivateBasePlotRosterKey()
+	if not rosterKey then
+		return
+	end
+
+	if next(userIdPlotMap) == nil then
+		local ok, err = memoryRemoveEntry(privateBasePlotRosterMap, rosterKey)
+		if not ok then
+			logErr("Failed to clear private base roster: " .. tostring(err))
+		end
+		return
+	end
+
+	local plotOwners = {}
+	for userId, plotData in pairs(userIdPlotMap) do
+		local ownerName = tostring(plotData.Model:GetAttribute("OwnerName") or "")
+		local activePlayer = Players:GetPlayerByUserId(userId)
+		local retainedState = retainedPlotsByUserId[userId]
+
+		if activePlayer then
+			ownerName = activePlayer.Name
+		elseif retainedState and retainedState.ownerName and retainedState.ownerName ~= "" then
+			ownerName = retainedState.ownerName
+		end
+
+		table.insert(plotOwners, {
+			UserId = userId,
+			PlotId = plotData.PlotId,
+			OwnerName = ownerName,
+		})
+	end
+
+	table.sort(plotOwners, function(a, b)
+		if a.PlotId == b.PlotId then
+			return a.UserId < b.UserId
+		end
+		return tostring(a.PlotId) < tostring(b.PlotId)
+	end)
+
+	local ok, err = memorySetEntry(privateBasePlotRosterMap, rosterKey, {
+		privateServerId = game.PrivateServerId,
+		privateServerOwnerUserId = game.PrivateServerOwnerId,
+		updatedAt = os.time(),
+		plotOwners = plotOwners,
+	}, SeaLobbyConfig.PRIVATE_BASE_PLOT_ROSTER_EXPIRY)
+
+	if not ok then
+		logErr("Failed to save private base roster: " .. tostring(err))
+	end
+end
+
+local function hydratePrivateBasePlotRoster()
+	if privateBasePlotRosterHydrated then
+		return
+	end
+
+	privateBasePlotRosterHydrated = true
+
+	local rosterKey = getPrivateBasePlotRosterKey()
+	if not rosterKey then
+		return
+	end
+
+	local rosterEntry, err = memoryGetEntry(privateBasePlotRosterMap, rosterKey)
+	if not rosterEntry then
+		if err then
+			logErr("Failed to load private base roster: " .. tostring(err))
+		end
+		return
+	end
+
+	local plotOwners = rosterEntry.plotOwners
+	if type(plotOwners) ~= "table" then
+		return
+	end
+
+	local restoredCount = 0
+	for _, plotOwner in ipairs(plotOwners) do
+		local userId = tonumber(plotOwner and plotOwner.UserId)
+		local plotId = plotOwner and plotOwner.PlotId
+		local ownerName = plotOwner and plotOwner.OwnerName or ""
+
+		if userId and userId > 0 and type(plotId) == "string" and plotId ~= "" then
+			local plotData = findPlotByPlotId(plotId)
+			if plotData and not activePlots[plotData.Model] and not userIdPlotMap[userId] then
+				retainedPlotsByUserId[userId] = {
+					plotData = plotData,
+					ownerName = ownerName,
+					retainedAt = os.time(),
+				}
+				activePlots[plotData.Model] = userId
+				userIdPlotMap[userId] = plotData
+				plotData.Model:SetAttribute("OwnerUserId", userId)
+				plotData.Model:SetAttribute("OwnerName", ownerName)
+				restoredCount += 1
+			end
+		end
+	end
+
+	if restoredCount > 0 then
+		log(string.format("Restored %d retained plots for private server owner %s", restoredCount, tostring(rosterEntry.privateServerOwnerUserId or game.PrivateServerOwnerId)))
+		writePrivateBasePlotRoster()
+	end
+end
+
+local function shouldRetainPlotOnLeave(player)
+	if player:GetAttribute(SeaLobbyConfig.TELEPORTING_TO_SEA_ATTRIBUTE) == true then
+		return true
+	end
+
+	for attempt = 1, RETAINED_PLOT_TRACKER_RETRIES do
+		local trackerEntry = getTrackerEntryByUserId(player.UserId)
+		local trackedPlace = trackerEntry and tonumber(trackerEntry.place)
+		if trackedPlace == 2 then
+			return true
+		end
+		if trackedPlace == 1 then
+			return false
+		end
+
+		if attempt < RETAINED_PLOT_TRACKER_RETRIES then
+			task.wait(RETAINED_PLOT_TRACKER_RETRY_DELAY)
+		end
+	end
+
+	return false
+end
+
+local function shouldReleaseRetainedPlot(userId, retainedState)
+	if Players:GetPlayerByUserId(userId) then
+		return false
+	end
+
+	local trackerEntry = getTrackerEntryByUserId(userId)
+	if not trackerEntry then
+		return true, "session ended"
+	end
+
+	local trackedPlace = tonumber(trackerEntry.place)
+	if trackedPlace == 2 then
+		return false
+	end
+
+	if trackedPlace == 1 then
+		local trackerJobId = tostring(trackerEntry.jobId or "")
+		if trackerJobId ~= "" and trackerJobId ~= game.JobId then
+			return true, "moved to another base server"
+		end
+
+		local retainedAt = retainedState and retainedState.retainedAt or 0
+		if retainedAt > 0 and (os.time() - retainedAt) < RETAINED_PLOT_REJOIN_GRACE_SECONDS then
+			return false
+		end
+
+		return true, "stale base tracker"
+	end
+
+	return true, "tracker left sea"
+end
+
+-- Release or retain a plot when player leaves
+local function releasePlot(player)
+	local plotData = unbindPlayerFromPlot(player) or findPlotByUserId(player.UserId)
+	if plotData then
+		if shouldRetainPlotOnLeave(player) then
+			retainPlotForOfflineOwner(player.UserId, player.Name, plotData, "teleporting to Sea")
+		else
+			releasePlotByUserId(player.UserId, player.Name, "player left server")
+		end
+	end
+
+	-- Clean up rate limit tracker
+	rateLimitTracker[player] = nil
+end
+
+-- AQUARIUM HELPERS
+
+local function getTotalFishInAquarium(aquariumInventory)
+	local total = 0
+	for _, count in pairs(aquariumInventory) do
+		total = total + count
+	end
+	return total
+end
+
+-- SERVER-SIDE FISH SPAWNING
+-- Fish models are spawned on the server so ALL players can see them.
+-- Animation is handled client-side by each player's FishSwimController.
+-- Clients HIDE (not destroy) server models and create local clones for animation.
+
+-- Fish models - search multiple locations (same as ToolGiver)
+local fishModelsFolder = ReplicatedStorage:FindFirstChild("FishModels")
+	or (ReplicatedStorage:FindFirstChild("Modules") and ReplicatedStorage.Modules:FindFirstChild("FishModels"))
+	or (ReplicatedStorage:FindFirstChild("Assets") and ReplicatedStorage.Assets:FindFirstChild("FishModels"))
+	or workspace:FindFirstChild("FishModels")
+
+if fishModelsFolder then
+	log("🐟 FishModels folder found at: " .. fishModelsFolder:GetFullName() .. " (" .. #fishModelsFolder:GetChildren() .. " models)")
+else
+	logErr("🐟 FishModels folder NOT FOUND in any location!")
+end
+
+-- Resolve fishId (underscore) to model name (space)
+local function resolveFishModelName(fishId)
+	return fishId:gsub("_", " ")
+end
+
+-- Find fish template - mencari di root AND sub-folder (sama dengan NewFishDiscoveryUi)
+local function findFishTemplate(fishId)
+	if not fishModelsFolder then return nil end
+
+	local spaceName = resolveFishModelName(fishId)
+	local lowerSpace = spaceName:lower()
+	local lowerFishId = fishId:lower()
+
+	-- Helper: cari di folder tertentu (direct + case-insensitive)
+	local function searchInFolder(folder)
+		-- Direct name match (space version)
+		local t = folder:FindFirstChild(spaceName)
+		if t then return t end
+		-- Direct name match (underscore version)
+		t = folder:FindFirstChild(fishId)
+		if t then return t end
+		-- Case-insensitive fallback
+		for _, child in ipairs(folder:GetChildren()) do
+			local low = child.Name:lower()
+			if low == lowerSpace or low == lowerFishId then
+				return child
+			end
+		end
+		return nil
+	end
+
+	-- 1. Cari di root FishModels folder
+	local found = searchInFolder(fishModelsFolder)
+	if found then return found end
+
+	-- 2. Cari di setiap sub-folder (misal: Common/, Rare/, Legendary/, dll.)
+	for _, sub in ipairs(fishModelsFolder:GetChildren()) do
+		if sub:IsA("Folder") or sub:IsA("Model") then
+			found = searchInFolder(sub)
+			if found then return found end
+		end
+	end
+
+	return nil
+end
+
+-- PLACEHOLDER FISH MODEL
+-- 1 Part saja per ikan (ringan). Di-cache per rarity agar tidak buat ulang terus.
+
+local RARITY_COLORS = {
+	Common    = Color3.fromRGB(180, 200, 210),
+	Uncommon  = Color3.fromRGB(100, 220, 130),
+	Rare      = Color3.fromRGB(80,  150, 255),
+	Epic      = Color3.fromRGB(180, 100, 240),
+	Legendary = Color3.fromRGB(255, 175,  30),
+	Mythic    = Color3.fromRGB(255,  60, 110),
+	Secret    = Color3.fromRGB(255, 240,  80),
+	Monster   = Color3.fromRGB(210,  30,  40),
+}
+
+local placeholderCache = {} -- { [rarity] = templateModel }
+
+local function getPlaceholderTemplate(rarity)
+	if placeholderCache[rarity] then
+		return placeholderCache[rarity]
+	end
+
+	local bodyColor = RARITY_COLORS[rarity] or RARITY_COLORS.Common
+
+	local model = Instance.new("Model")
+	model.Name = "Placeholder_" .. rarity
+
+	local body = Instance.new("Part")
+	body.Name = "Body"
+	body.Shape = Enum.PartType.Ball
+	body.Size = Vector3.new(2, 1.2, 1.2)
+	body.Color = bodyColor
+	body.Material = Enum.Material.SmoothPlastic
+	body.Anchored = true
+	body.CanCollide = false
+	body.CFrame = CFrame.new(0, 0, 0)
+	body.Parent = model
+
+	model.PrimaryPart = body
+	placeholderCache[rarity] = model
+	return model
+end
+
+-- Spawn fish models for a plot (server-side, visible to all)
+local function spawnPlotFishModels(player, plotData)
+	local plotId = plotData.PlotId
+	log("🐟 spawnPlotFishModels START for " .. plotId)
+
+	-- Clear existing fish first
+	clearPlotFishModels(plotId)
+
+	if not baseFishSpawn then
+		logErr("BaseFishSpawn folder not found in Workspace!")
+		return
+	end
+
+	local plotFolder = baseFishSpawn:FindFirstChild(plotId)
+	if not plotFolder then
+		logErr("Plot folder '" .. plotId .. "' not found in BaseFishSpawn!")
+		return
+	end
+	log("🐟 Plot folder found: " .. plotFolder:GetFullName())
+
+	local data = DataHandler:GetData(player)
+	if not data then
+		logErr("No data for " .. player.Name)
+		return
+	end
+
+	local aqInv = data.AquariumInventory or {}
+	if not next(aqInv) then
+		log("🐟 " .. player.Name .. " has empty aquarium inventory, skipping")
+		return
+	end
+
+	local aqWeights = data.AquariumFishWeights or {}
+
+	-- Get bounds from AquariumBoundingBox part inside plot folder
+	local boundingBox = plotFolder:FindFirstChild("AquariumBoundingBox")
+	if not boundingBox then
+		logErr("AquariumBoundingBox not found in BaseFishSpawn." .. plotId)
+		return
+	end
+
+	local aquariumCF = boundingBox.CFrame
+	local aquariumSize = boundingBox.Size
+
+	local padding = AquariumConfig.SwimBoundsPadding or 1.5
+	local halfSize = (aquariumSize / 2) - Vector3.new(padding, padding, padding)
+	halfSize = Vector3.new(
+		math.max(halfSize.X, 0.5),
+		math.max(halfSize.Y, 0.5),
+		math.max(halfSize.Z, 0.5)
+	)
+
+	-- Note: FOR STREAMING: Set bounds as attributes so clients get them instantly
+	plotFolder:SetAttribute("AquariumCF", aquariumCF)
+	plotFolder:SetAttribute("AquariumSize", aquariumSize)
+
+	local totalSpawned = 0
+	local placeholderCount = 0
+	local maxFish = AquariumConfig.MaxVisibleFish or 20
+
+	for fishId, count in pairs(aqInv) do
+		if totalSpawned >= maxFish then break end
+
+		local fishConfigData = FishConfig.Fish[fishId]
+		local rarity = fishConfigData and fishConfigData.Rarity or "Common"
+		local fishTemplate = findFishTemplate(fishId)
+		local usedPlaceholder = false
+
+		if not fishTemplate then
+			-- Fallback: pakai cached placeholder (1 part, ringan)
+			fishTemplate = getPlaceholderTemplate(rarity)
+			usedPlaceholder = true
+			placeholderCount = placeholderCount + 1
+		end
+
+		local spawnCount = math.min(count, maxFish - totalSpawned)
+		-- Ambil list weight untuk fish ini (terurut descending agar terberat duluan ditampilkan)
+		local weightsForFish = {}
+		if aqWeights[fishId] then
+			for _, w in ipairs(aqWeights[fishId]) do
+				if type(w) == "number" and w > 0 then table.insert(weightsForFish, w) end
+			end
+			table.sort(weightsForFish, function(a, b) return a > b end)
+		end
+
+		for i = 1, spawnCount do
+			local fishModel = fishTemplate:Clone()
+			fishModel.Name = "AquariumFish_" .. fishId .. "_" .. i
+
+			-- Tentukan berat instance ini (hanya untuk metadata, tidak mempengaruhi ukuran)
+			local instanceWeight = weightsForFish[i]
+			if not instanceWeight then
+				instanceWeight = FishWeightConfig.GetStandardWeight(fishId, fishConfigData)
+			end
+
+			-- Set properties pada semua parts
+			for _, desc in ipairs(fishModel:GetDescendants()) do
+				if desc:IsA("BasePart") then
+					desc.Anchored = true
+					desc.CanCollide = false
+				end
+			end
+
+			-- Auto-scale: gunakan ukuran asli model, clamped ke FishMaxSize.
+			-- Proporsi asli model dipertahankan - berat tidak mempengaruhi ukuran.
+			local TARGET_MAX_SIZE = AquariumConfig.FishMaxSize or 4  -- studs, dari AquariumConfig
+			local ok_scale, extents = pcall(function()
+				return fishModel:GetExtentsSize()
+			end)
+			if ok_scale and extents then
+				local maxDim = math.max(extents.X, extents.Y, extents.Z)
+				if maxDim > TARGET_MAX_SIZE then
+					pcall(function() fishModel:ScaleTo(TARGET_MAX_SIZE / maxDim) end)
+				end
+			end
+
+			-- Random position inside aquarium bounds
+			local randomOffset = Vector3.new(
+				math.random() * halfSize.X * 2 - halfSize.X,
+				math.random() * halfSize.Y * 0.5,
+				math.random() * halfSize.Z * 2 - halfSize.Z
+			)
+			fishModel:PivotTo(aquariumCF * CFrame.new(randomOffset))
+
+			-- Store metadata as attributes for client-side animation
+			fishModel:SetAttribute("FishId", fishId)
+			fishModel:SetAttribute("Rarity", rarity)
+			fishModel:SetAttribute("IsPlaceholder", usedPlaceholder)
+			fishModel:SetAttribute("FishWeight", instanceWeight)
+
+			fishModel.Parent = plotFolder
+			totalSpawned = totalSpawned + 1
+		end
+	end
+
+	if placeholderCount > 0 then
+		log(string.format("🔶 %d fish types used placeholder (no 3D model)", placeholderCount))
+	end
+	log(string.format("🐟 ✅ TOTAL: Spawned %d fish in BaseFishSpawn.%s", totalSpawned, plotId))
+end
+
+-- BROADCAST
+
+local function getAquariumBroadcastData(player, plotId)
+	local data = DataHandler:GetData(player)
+	if not data then return nil end
+
+	return {
+		PlotId = plotId,
+		OwnerUserId = player.UserId,
+		OwnerName = player.Name,
+		AquariumInventory = data.AquariumInventory or {},
+		AquariumMaxSlots = data.AquariumMaxSlots or 20,
+		AquariumUpgradeLevel = data.AquariumUpgradeLevel or 0,
+		TotalFish = getTotalFishInAquarium(data.AquariumInventory or {}),
+	}
+end
+
+-- Broadcast aquarium update to all clients + spawn fish on server
+local function broadcastAquariumUpdate(player)
+	local plotData = findPlotByPlayer(player)
+	if not plotData then return end
+
+	-- Spawn fish models on server (visible to all)
+	spawnPlotFishModels(player, plotData)
+
+	-- Beri waktu agar model ter-replicate ke client sebelum event dikirim
+	task.wait(0.5)
+
+	local broadcastData = getAquariumBroadcastData(player, plotData.PlotId)
+	if broadcastData then
+		aquariumUpdatedEvent:FireAllClients(plotData.PlotId, broadcastData)
+	end
+end
+
+-- REMOTE HANDLERS
+
+-- Get own aquarium data
+getAquariumDataFunc.OnServerInvoke = function(player)
+	local data = DataHandler:GetData(player)
+	if not data then return nil end
+
+	local fishInventory = data.FishInventory or {}
+	local aquariumInventory = data.AquariumInventory or {}
+	local fishWeights = data.FishWeights or {}
+	local aqWeights = data.AquariumFishWeights or {}
+
+	-- Build grouped fish lists. Monster rarity is handled by MonsterAquariumServer.
+	local inventoryList = FishInventorySerializer.BuildFishList(fishInventory, fishWeights, FishConfig, FishWeightConfig, {
+		ExcludeRarity = "Monster",
+	})
+	local aquariumList = FishInventorySerializer.BuildFishList(aquariumInventory, aqWeights, FishConfig, FishWeightConfig)
+
+	-- Get plot info
+	local plotData = findPlotByPlayer(player)
+
+	return {
+		FishInventory = inventoryList,
+		AquariumInventory = aquariumList,
+		AquariumMaxSlots = data.AquariumMaxSlots or 20,
+		AquariumUpgradeLevel = data.AquariumUpgradeLevel or 0,
+		TotalFishInAquarium = getTotalFishInAquarium(aquariumInventory),
+		PlotId = plotData and plotData.PlotId or nil,
+		Money = data.Money or 0,
+	}
+end
+
+-- Get aquarium data for a specific plot (for viewing other players' aquariums)
+getPlotAquariumDataFunc.OnServerInvoke = function(requestingPlayer, plotId)
+	-- Validate input
+	if type(plotId) ~= "string" then return nil end
+	
+	local plotData = findPlotByPlotId(plotId)
+	if not plotData then return nil end
+
+	local ownerUserId = activePlots[plotData.Model]
+	if not ownerUserId then return nil end
+
+	-- Find owner player
+	local ownerPlayer = nil
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p.UserId == ownerUserId then
+			ownerPlayer = p
+			break
+		end
+	end
+
+	if not ownerPlayer then return nil end
+
+	return getAquariumBroadcastData(ownerPlayer, plotId)
+end
+
+-- Get all active plots data (for initial loading)
+getAllPlotsDataFunc.OnServerInvoke = function(requestingPlayer)
+	local allData = {}
+
+	for _, plotData in ipairs(plotsList) do
+		local ownerUserId = activePlots[plotData.Model]
+		if ownerUserId then
+			for _, p in ipairs(Players:GetPlayers()) do
+				if p.UserId == ownerUserId then
+					local broadcastData = getAquariumBroadcastData(p, plotData.PlotId)
+					if broadcastData then
+						table.insert(allData, broadcastData)
+					end
+					break
+				end
+			end
+		end
+	end
+
+	return allData
+end
+
+-- ADD FISH TO AQUARIUM
+
+addFishEvent.OnServerEvent:Connect(function(player, fishId, quantity)
+	if not player or not player.Parent then return end
+	if not fishId or type(fishId) ~= "string" then return end
+	
+	-- Rate limit check
+	if not checkRateLimit(player, "addFish") then return end
+
+	quantity = math.max(1, quantity or 1)
+
+	local data = DataHandler:GetData(player)
+	if not data then
+		sendNotification(player, "Data not loaded!", "error", "❌")
+		return
+	end
+
+	-- Validate fish exists in config
+	local fishData = FishConfig.Fish[fishId]
+	if not fishData then
+		sendNotification(player, "Invalid fish!", "error", "❌")
+		return
+	end
+
+	-- Block Monster rarity fish - they belong in the Monster Aquarium only
+	if fishData.Rarity == "Monster" then
+		sendNotification(player, "Monster fish must be placed in the Monster Showcase!", "warning", "🐉")
+		return
+	end
+
+	-- Check player has enough in inventory
+	local fishInventory = data.FishInventory or {}
+	local currentCount = fishInventory[fishId] or 0
+	local lockedCount = TradeLockService:GetLockedCount(player, fishId)
+	local availableCount = math.max(0, currentCount - lockedCount)
+	quantity = math.min(quantity, availableCount)
+
+	if currentCount <= 0 or quantity <= 0 then
+		if currentCount > 0 and availableCount <= 0 then
+			sendNotification(player, "This fish is locked in a trade!", "error", "🔒")
+		else
+			sendNotification(player, "You don't have this fish!", "error", "❌")
+		end
+		return
+	end
+
+	-- Check aquarium capacity
+	local aquariumInventory = data.AquariumInventory or {}
+	local totalInAquarium = getTotalFishInAquarium(aquariumInventory)
+	local maxSlots = data.AquariumMaxSlots or 20
+	local availableSlots = maxSlots - totalInAquarium
+
+	if availableSlots <= 0 then
+		sendNotification(player, "Aquarium is full! Upgrade for more slots.", "warning", "🐟")
+		return
+	end
+
+	quantity = math.min(quantity, availableSlots)
+
+	-- Move fish: inventory -> aquarium
+	-- Ambil yang paling berat (trophy) agar ditampilkan di aquarium
+	local removedWeights = DataHandler:RemoveFishWeights(player, fishId, quantity, "heaviest", TradeLockService:GetLockedInstanceIds(player, fishId))
+	quantity = #removedWeights
+	if quantity <= 0 then
+		sendNotification(player, "This fish is locked in a trade!", "error", "🔒")
+		return
+	end
+	DataHandler:PushAquariumFishWeights(player, fishId, removedWeights)
+
+	-- Re-sync fish tool: kalau masih ada fish tersisa, scale ke berat terberat baru; kalau habis, hapus tool
+	if (data.FishInventory[fishId] or 0) <= 0 then
+		-- Bersihkan tool fish dari backpack/character
+		local function destroyTool(container)
+			if not container then return end
+			for _, tool in ipairs(container:GetChildren()) do
+				if tool:IsA("Tool") and tool.Name == fishData.Name then
+					tool:Destroy()
+				end
+			end
+		end
+		destroyTool(player:FindFirstChild("Backpack"))
+		destroyTool(player.Character)
+	else
+		local heaviest = DataHandler:GetHeaviestFishWeight(player, fishId)
+		if heaviest > 0 then
+			pcall(function() FishToolManager.GiveFishTool(player, fishId, heaviest) end)
+		end
+	end
+
+	DataHandler:SavePlayer(player)
+
+	sendNotification(player, string.format("Added %dx %s to Aquarium! 🐠", quantity, fishData.Name), "success", "🐟")
+
+	broadcastAquariumUpdate(player)
+	log(string.format("%s added %dx %s to aquarium", player.Name, quantity, fishData.Name))
+end)
+
+-- REMOVE FISH FROM AQUARIUM
+
+removeFishEvent.OnServerEvent:Connect(function(player, fishId, quantity)
+	if not player or not player.Parent then return end
+	if not fishId or type(fishId) ~= "string" then return end
+	
+	-- Rate limit check
+	if not checkRateLimit(player, "removeFish") then return end
+
+	quantity = math.max(1, quantity or 1)
+
+	local data = DataHandler:GetData(player)
+	if not data then
+		sendNotification(player, "Data not loaded!", "error", "❌")
+		return
+	end
+
+	local fishData = FishConfig.Fish[fishId]
+	if not fishData then
+		sendNotification(player, "Invalid fish!", "error", "❌")
+		return
+	end
+
+	-- Check aquarium has fish
+	local aquariumInventory = data.AquariumInventory or {}
+	local currentCount = aquariumInventory[fishId] or 0
+	quantity = math.min(quantity, currentCount)
+
+	if currentCount <= 0 or quantity <= 0 then
+		sendNotification(player, "This fish is not in the aquarium!", "error", "❌")
+		return
+	end
+
+	-- Move fish: aquarium -> inventory
+	-- Kembalikan fish (pilih yang terberat lebih dulu agar trophy kembali ke inventory)
+	local removedWeights = DataHandler:RemoveAquariumFishWeights(player, fishId, quantity, "heaviest")
+	quantity = #removedWeights
+	if quantity <= 0 then
+		sendNotification(player, "This fish is not in the aquarium!", "error", "❌")
+		return
+	end
+	DataHandler:PushFishWeights(player, fishId, removedWeights)
+
+	DataHandler:SavePlayer(player)
+
+
+	-- Give tool to player backpack if they don't have it (scale ke berat terberat)
+	pcall(function()
+		local heaviest = DataHandler:GetHeaviestFishWeight(player, fishId)
+		if heaviest <= 0 and FishWeightConfig then
+			heaviest = FishWeightConfig.GetStandardWeight(fishId, fishData)
+		end
+		FishToolManager.GiveFishTool(player, fishId, heaviest)
+	end)
+
+	sendNotification(player, string.format("Removed %dx %s from Aquarium", quantity, fishData.Name), "info", "📦")
+
+	broadcastAquariumUpdate(player)
+	log(string.format("%s removed %dx %s from aquarium", player.Name, quantity, fishData.Name))
+end)
+
+-- UPGRADE AQUARIUM
+
+upgradeAquariumEvent.OnServerEvent:Connect(function(player)
+	if not player or not player.Parent then return end
+	
+	-- Rate limit check
+	if not checkRateLimit(player, "upgrade") then return end
+
+	local data = DataHandler:GetData(player)
+	if not data then
+		sendNotification(player, "Data not loaded!", "error", "❌")
+		return
+	end
+
+	local currentLevel = data.AquariumUpgradeLevel or 0
+
+	if currentLevel >= AquariumConfig.MaxUpgradeLevel then
+		sendNotification(player, "Aquarium is already at max level!", "warning", "⬆️")
+		return
+	end
+
+	local nextTier = AquariumConfig.GetNextUpgradeTier(currentLevel)
+	if not nextTier then
+		sendNotification(player, "No more upgrades available!", "warning", "⬆️")
+		return
+	end
+
+	local currentMoney = data.Money or 0
+	if currentMoney < nextTier.Cost then
+		sendNotification(player, string.format("Not enough money! Need $%d", nextTier.Cost), "error", "💰")
+		return
+	end
+
+	DataHandler:Increment(player, "Money", -nextTier.Cost)
+	DataHandler:Set(player, "AquariumUpgradeLevel", nextTier.Level)
+	DataHandler:Set(player, "AquariumMaxSlots", nextTier.MaxSlots)
+	DataHandler:SavePlayer(player)
+
+	sendNotification(player, string.format("Aquarium upgraded to Level %d! Max fish: %d 🎉", nextTier.Level, nextTier.MaxSlots), "success", "⬆️")
+
+	broadcastAquariumUpdate(player)
+	log(string.format("%s upgraded aquarium to Level %d (Max: %d)", player.Name, nextTier.Level, nextTier.MaxSlots))
+end)
+
+-- ADMIN: TRANSFER PLOT
+-- Allows an admin to move themselves (or target player) to a specific plotId.
+-- Releases old plot, assigns new one, respawns fish, broadcasts to all clients.
+
+adminTransferPlotFunc.OnServerInvoke = function(requestingPlayer, targetPlotId, targetPlayerUserId)
+	-- Admin check
+	if not ServerAdminConfig:IsAdmin(requestingPlayer) then
+		logErr(string.format("[AdminTransferPlot] REJECTED: %s is not admin", requestingPlayer.Name))
+		return { Success = false, Message = "Bukan admin!" }
+	end
+
+	-- Validate plotId
+	if type(targetPlotId) ~= "string" then
+		return { Success = false, Message = "PlotId tidak valid" }
+	end
+
+	-- Determine which player to transfer (default: requesting player)
+	local targetPlayer = requestingPlayer
+	if targetPlayerUserId and type(targetPlayerUserId) == "number" then
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p.UserId == targetPlayerUserId then
+				targetPlayer = p
+				break
+			end
+		end
+	end
+
+	-- Find target plot
+	local targetPlotData = findPlotByPlotId(targetPlotId)
+	if not targetPlotData then
+		return { Success = false, Message = "Plot '" .. targetPlotId .. "' tidak ditemukan" }
+	end
+
+	-- Check if target plot is already owned by someone else
+	local currentOwnerId = activePlots[targetPlotData.Model]
+	if currentOwnerId and currentOwnerId ~= targetPlayer.UserId then
+		-- Find the current owner player object
+		local currentOwner = nil
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p.UserId == currentOwnerId then
+				currentOwner = p
+				break
+			end
+		end
+		local currentOwnerName = currentOwner and currentOwner.Name or targetPlotData.Model:GetAttribute("OwnerName") or ("UserId " .. tostring(currentOwnerId))
+		return { Success = false, Message = "Plot " .. targetPlotId .. " sudah dimiliki oleh " .. currentOwnerName }
+	end
+
+	-- If player already owns this plot, nothing to do
+	local currentPlotData = findPlotByUserId(targetPlayer.UserId)
+	if currentPlotData and currentPlotData.PlotId == targetPlotId then
+		return { Success = false, Message = "Sudah berada di plot " .. targetPlotId }
+	end
+
+	log(string.format("[AdminTransferPlot] %s transferring %s → %s",
+		requestingPlayer.Name, targetPlayer.Name, targetPlotId))
+
+	-- Step 1: Release old plot (clear fish, broadcast nil to clients)
+	if currentPlotData then
+		releasePlotByUserId(targetPlayer.UserId, targetPlayer.Name, "admin transfer")
+	end
+
+	-- Step 2: Assign new plot
+	bindPlotToPlayer(targetPlayer, targetPlotData)
+	DataHandler:Set(targetPlayer, "HousingPlotId", targetPlotId)
+	DataHandler:SavePlayer(targetPlayer)
+	log(string.format("[AdminTransferPlot] Assigned %s to %s", targetPlayer.Name, targetPlotId))
+
+	-- Step 3: Respawn fish on new plot + broadcast to all clients
+	task.wait(0.2)
+	broadcastAquariumUpdate(targetPlayer)
+
+	log(string.format("[AdminTransferPlot] ✅ Transfer complete: %s is now on %s", targetPlayer.Name, targetPlotId))
+	return { Success = true, Message = "Berhasil pindah ke " .. targetPlotId }
+end
+
+-- PLAYER EVENTS
+
+Players.PlayerAdded:Connect(function(player)
+	log("Player " .. player.Name .. " joined, waiting for data...")
+
+	-- Poll for data instead of fixed wait
+	local data = nil
+	for attempt = 1, 20 do
+		data = DataHandler:GetData(player)
+		if data then break end
+		task.wait(0.5)
+	end
+
+	if not data then
+		logErr(string.format("No data for %s after 10s, skipping plot assignment", player.Name))
+		return
+	end
+
+	-- Wait for plots to be initialized
+	for attempt = 1, 20 do
+		if #plotsList > 0 then break end
+		task.wait(0.5)
+	end
+
+	if #plotsList == 0 then
+		logErr(string.format("Plots not initialized for %s", player.Name))
+		return
+	end
+
+	hydratePrivateBasePlotRoster()
+
+	-- Initialize AquariumInventory if it doesn't exist
+	if not data.AquariumInventory then
+		DataHandler:Set(player, "AquariumInventory", {})
+	end
+	if not data.AquariumMaxSlots then
+		DataHandler:Set(player, "AquariumMaxSlots", 20)
+	end
+	if not data.AquariumUpgradeLevel then
+		DataHandler:Set(player, "AquariumUpgradeLevel", 0)
+	end
+
+	-- Assign housing plot
+	local plotData = assignPlot(player)
+	if plotData then
+		task.wait(0.5)
+		broadcastAquariumUpdate(player)
+		log(string.format("✅ %s fully set up on %s", player.Name, plotData.PlotId))
+	end
+end)
+
+Players.PlayerRemoving:Connect(function(player)
+	releasePlot(player)
+end)
+
+task.spawn(function()
+	while true do
+		task.wait(RETAINED_PLOT_CHECK_INTERVAL)
+		for userId, retainedState in pairs(retainedPlotsByUserId) do
+			local shouldRelease, reason = shouldReleaseRetainedPlot(userId, retainedState)
+			if shouldRelease then
+				releasePlotByUserId(userId, retainedState.ownerName, reason)
+			end
+		end
+	end
+end)
+
+-- INITIALIZE
+
+initializePlots()
+hydratePrivateBasePlotRoster()
+
+-- Handle players who joined before this script initialized (Studio test play)
+task.spawn(function()
+	task.wait(3) -- Give PlayerAdded time to finish first
+	for _, existingPlayer in ipairs(Players:GetPlayers()) do
+		-- Double-check: skip if PlayerAdded already assigned them
+		if playerPlotMap[existingPlayer] then
+			log(string.format("%s already assigned via PlayerAdded, skipping late-assign", existingPlayer.Name))
+			continue
+		end
+
+		local data = nil
+		for attempt = 1, 10 do
+			data = DataHandler:GetData(existingPlayer)
+			if data then break end
+			task.wait(0.5)
+		end
+
+		if data and #plotsList > 0 then
+			-- Initialize AquariumInventory if it doesn't exist
+			if not data.AquariumInventory then
+				DataHandler:Set(existingPlayer, "AquariumInventory", {})
+			end
+			if not data.AquariumMaxSlots then
+				DataHandler:Set(existingPlayer, "AquariumMaxSlots", 20)
+			end
+			if not data.AquariumUpgradeLevel then
+				DataHandler:Set(existingPlayer, "AquariumUpgradeLevel", 0)
+			end
+			
+			local plotData = assignPlot(existingPlayer)
+			if plotData then
+				task.wait(0.5)
+				broadcastAquariumUpdate(existingPlayer)
+				log(string.format("Late-assigned %s to %s", existingPlayer.Name, plotData.PlotId))
+			end
+		end
+	end
+end)
+
+warn("✅ [AQUARIUM SYSTEM] Server fully initialized and running (MULTIPLAYER-SAFE)!")

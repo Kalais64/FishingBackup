@@ -1,0 +1,395 @@
+--[[
+    LIGHTING CLIENT - LOCAL ONLY
+    Lighting changes are purely local (per-player)
+    No server involvement - theme resets on rejoin
+    
+    Uses HUD template button for main trigger (Right side)
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local Lighting = game:GetService("Lighting")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+local DEBUG_ENABLED = false -- Enable debug output
+local __print = print
+local __warn = warn
+
+local function gatedPrint(...)
+    if DEBUG_ENABLED then
+        __print(...)
+    end
+end
+
+local function gatedWarn(...)
+    if DEBUG_ENABLED then
+        __warn(...)
+    end
+end
+
+local print = gatedPrint
+local warn = gatedWarn
+
+-- LOAD CONFIG
+local LightingConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("LightingConfig"))
+
+-- PANEL MANAGER
+local PanelManager = require(script.Parent:WaitForChild("PanelManager"))
+
+-- SKYBOX FOLDER
+local skyboxesFolder = ReplicatedStorage:FindFirstChild("Skyboxes")
+
+-- CURRENT THEME
+local currentTheme = LightingConfig.DefaultTheme
+
+-- COLOR SCHEME
+local COLORS = {
+    Background = Color3.fromRGB(25, 25, 30),
+    Panel = Color3.fromRGB(30, 30, 35),
+    Header = Color3.fromRGB(35, 35, 40),
+    Button = Color3.fromRGB(45, 45, 50),
+    ButtonHover = Color3.fromRGB(55, 55, 60),
+    ButtonActive = Color3.fromRGB(88, 101, 242),
+    Accent = Color3.fromRGB(255, 170, 80),
+    AccentHover = Color3.fromRGB(255, 190, 100),
+    Text = Color3.fromRGB(255, 255, 255),
+    TextSecondary = Color3.fromRGB(180, 180, 185),
+    Success = Color3.fromRGB(67, 181, 129),
+    Border = Color3.fromRGB(50, 50, 55)
+}
+
+local THEME_COLORS = {
+    Siang = Color3.fromRGB(255, 200, 100),
+    Sore = Color3.fromRGB(255, 120, 80),
+    Malam = Color3.fromRGB(80, 100, 180),
+}
+
+-- UTILITY FUNCTIONS
+local function createCorner(radius)
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, radius)
+    return corner
+end
+
+local function createStroke(color, thickness)
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = color
+    stroke.Thickness = thickness
+    stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    return stroke
+end
+
+local screenGui = playerGui:WaitForChild("LightingGui")
+screenGui.Enabled = true
+local popupPanel = screenGui:WaitForChild("LightingPopup")
+local header = popupPanel:WaitForChild("Header")
+local closeButton = header:WaitForChild("CloseButton")
+local contentContainer = popupPanel:WaitForChild("ContentContainer")
+local scrollFrame = contentContainer:WaitForChild("ScrollFrame")
+local templates = screenGui:WaitForChild("Templates")
+local themeButtonTemplate = templates:WaitForChild("ThemeButtonTemplate")
+
+-- PANEL STATE
+local panelOpen = false
+local togglePanel -- forward declaration
+
+-- Ensure panel starts hidden (sync state with panelOpen = false)
+popupPanel.Visible = false
+
+-- HUD BUTTON (Right side - same pattern as GraphicsSettingsClient)
+local hudGui = playerGui:WaitForChild("HUD", 10)
+local rightFrame = hudGui and hudGui:FindFirstChild("Right")
+local buttonTemplate = rightFrame and rightFrame:FindFirstChild("ButtonTemplate")
+
+local floatingButton = nil
+local buttonText = nil
+local buttonContainer = nil
+
+if buttonTemplate then
+    -- Hide the original template
+    buttonTemplate.Visible = false
+    
+    -- Clone the template
+    buttonContainer = buttonTemplate:Clone()
+    buttonContainer.Name = "LightButton"
+    buttonContainer.Visible = true
+    buttonContainer.LayoutOrder = 4 -- Fourth button on right (after Photo)
+    buttonContainer.BackgroundTransparency = 1
+    buttonContainer.Parent = rightFrame
+    
+    -- Get references
+    floatingButton = buttonContainer:FindFirstChild("ImageButton")
+    buttonText = buttonContainer:FindFirstChild("TextLabel")
+    
+    -- Set button properties
+    if floatingButton then
+        floatingButton.Image = "rbxassetid://96662038912013"
+        floatingButton.BackgroundTransparency = 1
+    end
+    
+    if buttonText then
+        buttonText.Text = "Light"
+    end
+    
+    print("✅ [LIGHTING] Using HUD template button (Right)")
+else
+    -- Fallback uses original template
+	warn("[LIGHTING] HUD template not found, this case won't be used realistically. Wait for HUD to load properly")
+end
+
+-- ACTIVE THEME VISUALS (forward declaration)
+local updateThemeVisuals
+
+-- APPLY LIGHTING LOCALLY (purely local, no server)
+local function applyLightingLocal(themeKey)
+    local theme = LightingConfig.Themes[themeKey]
+    if not theme then
+        warn(string.format("[LIGHTING] ❌ Theme not found: %s", themeKey))
+        return
+    end
+    
+    print(string.format("[LIGHTING] 🎨 Applying theme: %s", themeKey))
+    
+    local tweenInfo = TweenInfo.new(1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+    
+    -- Apply lighting properties
+    TweenService:Create(Lighting, tweenInfo, {
+        Ambient = theme.Ambient,
+        Brightness = theme.Brightness,
+        ExposureCompensation = theme.ExposureCompensation,
+        OutdoorAmbient = theme.OutdoorAmbient,
+        ColorShift_Top = theme.ColorShift_Top,
+        GeographicLatitude = theme.GeographicLatitude
+    }):Play()
+    
+    Lighting.TimeOfDay = theme.TimeOfDay
+    
+    -- Apply atmosphere
+    local atmosphere = Lighting:FindFirstChildOfClass("Atmosphere")
+    if atmosphere then
+        TweenService:Create(atmosphere, tweenInfo, {
+            Density = theme.AtmosphereDensity,
+            Offset = theme.AtmosphereOffset
+        }):Play()
+    end
+    
+    -- Apply skybox
+    if skyboxesFolder then
+        local skyboxTemplate = skyboxesFolder:FindFirstChild(theme.Skybox)
+        
+        if skyboxTemplate and skyboxTemplate:IsA("Sky") then
+            -- Remove existing Sky objects
+            for _, child in ipairs(Lighting:GetChildren()) do
+                if child:IsA("Sky") then
+                    child:Destroy()
+                end
+            end
+            
+            task.wait()
+            
+            -- Clone and apply new skybox
+            local newSky = skyboxTemplate:Clone()
+            newSky.Name = theme.Skybox
+            newSky.Parent = Lighting
+        end
+    end
+    
+    currentTheme = themeKey
+    if updateThemeVisuals then
+        updateThemeVisuals(themeKey)
+    end
+    print(string.format("[LIGHTING] ✅ Theme applied: %s", themeKey))
+end
+
+-- CREATE THEME BUTTONS
+local themeButtons = {}
+
+for index, themeKey in ipairs(LightingConfig.ThemeOrder) do
+    local theme = LightingConfig.Themes[themeKey]
+    if not theme then continue end
+    
+    local buttonColor = THEME_COLORS[themeKey] or COLORS.Accent
+    
+    local themeBtn = themeButtonTemplate:Clone()
+	themeBtn.Visible = true
+	themeBtn.Name = themeKey .. "Button"
+	themeBtn.LayoutOrder = index
+	themeBtn.Size = UDim2.new(1, 0, 0, 90)
+	themeBtn.Parent = scrollFrame
+	
+	local activeBar = themeBtn:WaitForChild("ActiveBar")
+	activeBar.BackgroundColor3 = buttonColor
+	
+	local btnIcon = themeBtn:WaitForChild("BtnIcon")
+	btnIcon.Text = theme.Icon
+	btnIcon.TextSize = 28
+	
+	local btnTitle = themeBtn:WaitForChild("BtnTitle")
+	btnTitle.Text = theme.DisplayName
+	btnTitle.TextSize = 18
+	
+	local btnDesc = themeBtn:WaitForChild("BtnDesc")
+	btnDesc.Text = theme.Description
+	btnDesc.TextSize = 14
+	
+	local checkmark = themeBtn:WaitForChild("Checkmark")
+    
+    themeBtn.MouseEnter:Connect(function()
+        TweenService:Create(themeBtn, TweenInfo.new(0.2), {
+            BackgroundColor3 = COLORS.ButtonHover
+        }):Play()
+        TweenService:Create(activeBar, TweenInfo.new(0.2), {
+            BackgroundTransparency = 0.3
+        }):Play()
+    end)
+    
+    themeBtn.MouseLeave:Connect(function()
+        if currentTheme ~= themeKey then
+            TweenService:Create(themeBtn, TweenInfo.new(0.2), {
+                BackgroundColor3 = COLORS.Button
+            }):Play()
+            TweenService:Create(activeBar, TweenInfo.new(0.2), {
+                BackgroundTransparency = 0.7
+            }):Play()
+        end
+    end)
+    
+    themeBtn.MouseButton1Click:Connect(function()
+        if currentTheme == themeKey then return end
+        
+        -- Apply lighting locally
+        applyLightingLocal(themeKey)
+        
+        -- Close panel after selection
+        if panelOpen then
+            togglePanel()
+        end
+    end)
+    
+    themeButtons[themeKey] = {
+        Button = themeBtn,
+        ActiveBar = activeBar,
+        Checkmark = checkmark,
+        Color = buttonColor
+    }
+end
+
+-- ACTIVE THEME VISUALS
+updateThemeVisuals = function(themeKey)
+    for key, data in pairs(themeButtons) do
+        if key == themeKey then
+            TweenService:Create(data.Button, TweenInfo.new(0.3), {
+                BackgroundColor3 = Color3.fromRGB(
+                    math.floor(data.Color.R * 255 * 0.3 + COLORS.Button.R * 255 * 0.7),
+                    math.floor(data.Color.G * 255 * 0.3 + COLORS.Button.G * 255 * 0.7),
+                    math.floor(data.Color.B * 255 * 0.3 + COLORS.Button.B * 255 * 0.7)
+                )
+            }):Play()
+            TweenService:Create(data.ActiveBar, TweenInfo.new(0.3), {
+                BackgroundTransparency = 0,
+                Size = UDim2.new(0, 5, 0.8, 0)
+            }):Play()
+            data.Checkmark.Visible = true
+        else
+            TweenService:Create(data.Button, TweenInfo.new(0.3), {
+                BackgroundColor3 = COLORS.Button
+            }):Play()
+            TweenService:Create(data.ActiveBar, TweenInfo.new(0.3), {
+                BackgroundTransparency = 0.7,
+                Size = UDim2.new(0, 4, 0.8, 0)
+            }):Play()
+            data.Checkmark.Visible = false
+        end
+    end
+end
+
+-- CLOSE PANEL FUNCTION (for PanelManager)
+local function closePanel()
+    panelOpen = false
+    TweenService:Create(popupPanel, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+        Size = UDim2.new(0, 0, 0, 0)
+    }):Play()
+    
+    task.delay(0.2, function()
+        popupPanel.Visible = false
+    end)
+    PanelManager:Close("LightingPanel")
+end
+
+-- OPEN PANEL FUNCTION (for PanelManager)
+local function openPanel()
+    PanelManager:Open("LightingPanel")
+    panelOpen = true
+    popupPanel.Size = UDim2.new(0, 0, 0, 0)
+    popupPanel.Visible = true
+    TweenService:Create(popupPanel, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+        Size = UDim2.new(0.38, 0, 0.55, 0)
+    }):Play()
+end
+
+-- TOGGLE PANEL
+togglePanel = function()
+    if panelOpen then
+        closePanel()
+    else
+        openPanel()
+    end
+end
+
+-- Register with PanelManager
+PanelManager:Register("LightingPanel", closePanel)
+
+-- BUTTON CLICK
+if floatingButton then
+    floatingButton.MouseButton1Click:Connect(function()
+        togglePanel()
+    end)
+end
+
+-- CLOSE BUTTON EVENTS
+closeButton.MouseButton1Click:Connect(closePanel)
+
+closeButton.MouseEnter:Connect(function()
+    TweenService:Create(closeButton, TweenInfo.new(0.2), {
+        BackgroundColor3 = Color3.fromRGB(200, 50, 55)
+    }):Play()
+end)
+
+closeButton.MouseLeave:Connect(function()
+    TweenService:Create(closeButton, TweenInfo.new(0.2), {
+        BackgroundColor3 = Color3.fromRGB(237, 66, 69)
+    }):Play()
+end)
+
+-- ADAPTIVE SCALING FOR POPUP
+local function updateScale()
+    local viewportSize = workspace.CurrentCamera.ViewportSize
+    
+    if viewportSize.X < 600 then
+        if panelOpen then
+            popupPanel.Size = UDim2.new(0.92, 0, 0.65, 0)
+        end
+    else
+        if panelOpen then
+            popupPanel.Size = UDim2.new(0.38, 0, 0.55, 0)
+        end
+    end
+end
+
+workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale)
+
+-- INITIALIZE - Apply default theme
+task.spawn(function()
+    task.wait(1)
+    
+    -- Apply default theme on load
+    applyLightingLocal(LightingConfig.DefaultTheme)
+    updateThemeVisuals(LightingConfig.DefaultTheme)
+    print(string.format("[LIGHTING] Initialized with theme: %s", LightingConfig.DefaultTheme))
+end)
+
+print("✅ [LIGHTING CLIENT] Loaded (Local Only - No Persistence)")

@@ -1,0 +1,415 @@
+--[[
+    TOOL GIVER - FISHING ROD & FISH TOOLS
+    Place in ServerScriptService
+    
+    Memberikan:
+    1. Rod yang diequip ke player saat join/respawn (auto-equip)
+    2. Fish tools berdasarkan FishInventory
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+
+local DEBUG_ENABLED = false -- Set to true to enable debug output
+local __print = print
+local __warn = warn
+
+local function debugPrint(...)
+	if DEBUG_ENABLED then
+		__print(...)
+	end
+end
+
+local function debugWarn(...)
+	if DEBUG_ENABLED then
+		__warn(...)
+	end
+end
+
+local print = debugPrint
+local warn = debugWarn
+
+-- ✅ FIX: Search multiple locations for FishingRods folder with timeout
+local FishingRodsFolder = nil
+local RodsFolder = nil
+
+-- Try ReplicatedStorage first (dengan timeout)
+FishingRodsFolder = ReplicatedStorage:FindFirstChild("FishingRods")
+if not FishingRodsFolder then
+	FishingRodsFolder = ReplicatedStorage:WaitForChild("FishingRods", 10)
+end
+
+-- Try other locations
+if not FishingRodsFolder then
+	FishingRodsFolder = ReplicatedStorage:FindFirstChild("Assets") and ReplicatedStorage.Assets:FindFirstChild("FishingRods")
+end
+
+if not FishingRodsFolder then
+	FishingRodsFolder = workspace:FindFirstChild("FishingRods")
+end
+
+if FishingRodsFolder then
+	RodsFolder = FishingRodsFolder:FindFirstChild("Rods")
+	print("✅ [TOOL GIVER] FishingRods folder found at:", FishingRodsFolder:GetFullName())
+else
+	warn("⚠️ [TOOL GIVER] FishingRods folder NOT FOUND! Rod equipping will not work.")
+end
+
+-- Try to get DataHandler and FishConfig
+local DataHandler = nil
+local FishConfig = nil
+local RodShopConfig = nil
+local FishToolManager = nil
+
+local function safeRequire(parent, name, timeout)
+	local child = parent:WaitForChild(name, timeout or 5)
+	if child then
+		local ok, mod = pcall(require, child)
+		if ok then return mod end
+		warn("❌ [TOOL GIVER] Failed to require " .. name .. ": " .. tostring(mod))
+	else
+		warn("❌ [TOOL GIVER] Timed out waiting for " .. name)
+	end
+	return nil
+end
+
+local SSS = game:GetService("ServerScriptService")
+local modulesFolder = ReplicatedStorage:WaitForChild("Modules", 10)
+
+DataHandler = safeRequire(SSS, "DataHandler")
+FishToolManager = safeRequire(SSS, "FishToolManager")
+FishConfig = modulesFolder and safeRequire(modulesFolder, "FishConfig")
+RodShopConfig = modulesFolder and safeRequire(modulesFolder, "RodShopConfig")
+-- ✅ FIX: Search multiple locations for FishModels folder
+local function findFishModelsFolder()
+	local locations = {
+		ReplicatedStorage:FindFirstChild("FishModels"),
+		ReplicatedStorage:FindFirstChild("Models") and ReplicatedStorage.Models:FindFirstChild("Fish"),
+		ReplicatedStorage:FindFirstChild("Assets") and ReplicatedStorage.Assets:FindFirstChild("FishModels"),
+		FishingRodsFolder and FishingRodsFolder:FindFirstChild("FishModels"),
+		workspace:FindFirstChild("FishModels"),
+	}
+	
+	for _, folder in ipairs(locations) do
+		if folder then
+			return folder
+		end
+	end
+	
+	return nil
+end
+
+local FishModelsFolder = findFishModelsFolder()
+if FishModelsFolder then
+	print("✅ [TOOL GIVER] FishModels folder found at:", FishModelsFolder:GetFullName())
+else
+	warn("⚠️ [TOOL GIVER] FishModels folder NOT FOUND in any location!")
+end
+
+-- Removed local createFishTool, now using FishToolManager
+
+-- ============================================
+-- GIVE FISH TOOLS FROM INVENTORY
+-- ============================================
+local function giveFishTools(player, backpack)
+	if not DataHandler or not FishConfig then return end
+	
+	local data = DataHandler:GetData(player)
+	if not data or not data.FishInventory then return end
+	
+	-- Clear existing fish tools first
+	for _, tool in ipairs(backpack:GetChildren()) do
+		if tool:IsA("Tool") and not tool.Name:find("FishingRod") and not tool.Name:find("Rod") then
+			-- Check if this is a fish (exists in FishConfig)
+			for fishId, fishData in pairs(FishConfig.Fish) do
+				if fishData.Name == tool.Name then
+					tool:Destroy()
+					break
+				end
+			end
+		end
+	end
+	
+	-- Give fish tools for each fish in inventory
+	local fishCount = 0
+	for fishId, count in pairs(data.FishInventory) do
+		if count and count > 0 then
+			local fishData = FishConfig.Fish[fishId]
+			if fishData then
+				local heaviest = DataHandler:GetHeaviestFishWeight(player, fishId)
+				local fishTool = FishToolManager.GiveFishTool(player, fishId, heaviest)
+				if fishTool then
+					fishCount = fishCount + 1
+				end
+			end
+		end
+	end
+	
+
+end
+
+-- ============================================
+-- GIVE EQUIPPED ROD
+-- ============================================
+
+-- ✅ AUTO-WELD: Weld Edge to Handle and all parts for proper tool functionality
+local function autoWeldRodParts(tool)
+	if not tool then return end
+	
+	local handle = tool:FindFirstChild("Handle")
+	if not handle then
+		warn("⚠️ [AUTO-WELD] No Handle found in tool:", tool.Name)
+		return
+	end
+	
+	-- ✅ FIRST: Set ALL parts properties (including those already welded)
+	for _, part in ipairs(tool:GetDescendants()) do
+		if part:IsA("BasePart") then
+			part.Anchored = false
+			part.CanCollide = false
+			part.CanQuery = false
+			part.CanTouch = false
+			part.Massless = true
+		end
+	end
+	
+	local weldCount = 0
+	
+	-- ✅ SECOND: Weld all parts to Handle (if not already welded)
+	for _, part in ipairs(tool:GetDescendants()) do
+		if part:IsA("BasePart") and part ~= handle then
+			-- Check if already welded to handle
+			local alreadyWelded = false
+			
+			-- Check in part's children
+			for _, constraint in ipairs(part:GetChildren()) do
+				if constraint:IsA("WeldConstraint") or constraint:IsA("Weld") then
+					if constraint.Part0 == handle or constraint.Part1 == handle then
+						alreadyWelded = true
+						break
+					end
+				end
+			end
+			
+			-- Check in handle's children
+			if not alreadyWelded then
+				for _, constraint in ipairs(handle:GetChildren()) do
+					if constraint:IsA("WeldConstraint") or constraint:IsA("Weld") then
+						if constraint.Part0 == part or constraint.Part1 == part then
+							alreadyWelded = true
+							break
+						end
+					end
+				end
+			end
+			
+			if not alreadyWelded then
+				-- Create WeldConstraint
+				local weld = Instance.new("WeldConstraint")
+				weld.Name = "AutoWeld_" .. part.Name
+				weld.Part0 = handle
+				weld.Part1 = part
+				weld.Parent = part
+				
+				weldCount = weldCount + 1
+				
+				print(string.format("🔗 [AUTO-WELD] Welded %s (%s) to Handle", part.Name, part.ClassName))
+			end
+		end
+	end
+	
+	if weldCount > 0 then
+		print("🔗 [AUTO-WELD] Total:", weldCount, "new welds created in:", tool.Name)
+	else
+		print("ℹ️ [AUTO-WELD] All parts already welded in:", tool.Name)
+	end
+end
+
+local function giveEquippedRod(player)
+	task.wait(0.5) -- Wait for character to load
+
+	local character = player.Character
+	if not character then 
+		warn("⚠️ [TOOL GIVER] No character for:", player.Name)
+		return 
+	end
+
+	local humanoid = character:WaitForChild("Humanoid", 5)
+	local backpack = player:WaitForChild("Backpack", 5)
+	if not backpack or not humanoid then 
+		warn("⚠️ [TOOL GIVER] No backpack/humanoid for:", player.Name)
+		return 
+	end
+	
+	print("🎣 [TOOL GIVER] Starting rod equip for:", player.Name)
+	
+	-- Get equipped rod from DataHandler
+	local equippedRodId = nil
+	
+	if DataHandler then
+		local data = DataHandler:GetData(player)
+		if data then
+			equippedRodId = data.EquippedRod
+			print("🎣 [TOOL GIVER] EquippedRod from data:", equippedRodId or "nil")
+		else
+			warn("⚠️ [TOOL GIVER] No data loaded for:", player.Name)
+		end
+	else
+		warn("⚠️ [TOOL GIVER] DataHandler not available!")
+	end
+	
+	-- Default to starter rod if no equipped rod found
+	if not equippedRodId or equippedRodId == "" then
+		equippedRodId = "WoodRod" -- Default starter rod (SAMA dengan nama di folder)
+		print("🎣 [TOOL GIVER] Using default rod:", equippedRodId)
+	end
+	
+	-- Remove only rod tools (ignore fish tools)
+	local removedCount = 0
+	for _, tool in ipairs(backpack:GetChildren()) do
+		if tool:IsA("Tool") and not tool:GetAttribute("IsFishTool") then
+			tool:Destroy()
+			removedCount = removedCount + 1
+		end
+	end
+	
+	for _, tool in ipairs(character:GetChildren()) do
+		if tool:IsA("Tool") and not tool:GetAttribute("IsFishTool") then
+			tool:Destroy()
+			removedCount = removedCount + 1
+		end
+	end
+	
+	if removedCount > 0 then
+		print("🗑️ [TOOL GIVER] Removed", removedCount, "old tool(s)")
+	end
+	
+	-- Give the equipped rod (only if RodsFolder exists)
+	if RodsFolder then
+		print("🔍 [TOOL GIVER] Looking for rod in RodsFolder:", equippedRodId)
+		
+		-- List all available rods in folder
+		local availableRods = {}
+		local firstRod = nil
+		for _, rodItem in ipairs(RodsFolder:GetChildren()) do
+			if rodItem:IsA("Tool") then
+				table.insert(availableRods, rodItem.Name)
+				if not firstRod then
+					firstRod = rodItem
+				end
+			end
+		end
+		print("📂 [TOOL GIVER] Available rods (" .. #availableRods .. ")")
+		
+		-- ✅ SMART SEARCH: Try multiple name formats for legacy data
+		local rod = nil
+		
+		-- Generate possible names from equippedRodId
+		local possibleNames = {equippedRodId}
+		
+		-- If format is "FishingRod_X", try variations
+		if equippedRodId:find("FishingRod_") then
+			local baseName = equippedRodId:gsub("FishingRod_", "")
+			table.insert(possibleNames, baseName) -- "Love"
+			table.insert(possibleNames, baseName .. " Rod") -- "Love Rod"
+			table.insert(possibleNames, baseName .. "Rod") -- "LoveRod"
+		end
+		
+		-- Try each possible name
+		for _, name in ipairs(possibleNames) do
+			rod = RodsFolder:FindFirstChild(name)
+			if rod and rod:IsA("Tool") then
+				print("✅ [TOOL GIVER] Found rod via smart search:", rod.Name, "(from", equippedRodId .. ")")
+				break
+			end
+		end
+		
+		-- ✅ FALLBACK: If rod not found, try WoodRod or first available
+		if not rod or not rod:IsA("Tool") then
+			warn("⚠️ [TOOL GIVER] Rod not found:", equippedRodId, "- trying WoodRod...")
+			
+			-- Default fallback: WoodRod
+			rod = RodsFolder:FindFirstChild("WoodRod")
+			
+			-- If still not found, use first available
+			if not rod and firstRod then
+				rod = firstRod
+				print("🔄 [TOOL GIVER] Using first available rod:", rod.Name)
+			end
+		end
+		
+		if rod and rod:IsA("Tool") then
+			print("✅ [TOOL GIVER] Found rod:", rod.Name)
+			
+			local rodClone = rod:Clone()
+			
+			-- Check Handle exists (Robust Recursive Search)
+			local handle = rodClone:FindFirstChild("Handle")
+			if not handle then
+				warn("⚠️ [TOOL GIVER] Rod has no Handle part! Looking recursively...")
+				handle = rodClone:FindFirstChild("Handle", true) or rodClone:FindFirstChildWhichIsA("BasePart", true)
+				
+				if handle then
+					handle.Name = "Handle"
+					handle.Parent = rodClone -- Must be a direct child for Tool to work
+					print("✅ [TOOL GIVER] Recovered Handle from nested child:", handle.Name)
+				end
+			end
+			
+			if handle then
+				print(string.format("✅ [TOOL GIVER] Handle: %s | Anchored: %s | CanCollide: %s | Transparency: %.2f",
+					handle.ClassName,
+					tostring(handle.Anchored),
+					tostring(handle.CanCollide),
+					handle.Transparency
+				))
+			else
+				warn("⚠️ [TOOL GIVER] Could not find or create Handle! Rod will not be held correctly.")
+			end
+			
+			-- ✅ AUTO-WELD: Weld all parts including Edge to Handle
+			autoWeldRodParts(rodClone)
+			
+			rodClone.Parent = backpack
+			
+			-- ❌ REMOVED: Auto equip to hand (User requested unequipped at start)
+			-- if humanoid then
+			-- 	humanoid:EquipTool(rodClone)
+			-- end
+			
+			print("✅ [TOOL GIVER] Rod cloned and equipped:", rodClone.Name)
+			
+		else
+			warn("⚠️ [TOOL GIVER] NO RODS AVAILABLE IN FOLDER!")
+			warn("⚠️ [TOOL GIVER] Make sure rods exist in ReplicatedStorage/FishingRods/Rods/")
+		end
+	else
+		warn("⚠️ [TOOL GIVER] RodsFolder not found! Cannot give rod to:", player.Name)
+	end
+	
+	-- ✅ ALWAYS give fish tools (regardless of rod status)
+	giveFishTools(player, backpack)
+end
+
+Players.PlayerAdded:Connect(function(player)
+	player.CharacterAdded:Connect(function(character)
+		giveEquippedRod(player)
+	end)
+
+	-- Give rod if character already loaded
+	if player.Character then
+		giveEquippedRod(player)
+	end
+end)
+
+-- For players already in game when server script loads
+for _, player in ipairs(Players:GetPlayers()) do
+	if player.Character then
+		task.spawn(function()
+			giveEquippedRod(player)
+		end)
+	end
+end
+
+print("✅ [TOOL GIVER] System loaded with auto-weld and fallback")
+

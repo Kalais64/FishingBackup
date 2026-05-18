@@ -1,0 +1,318 @@
+--[[
+    [FISHING VILLAGE] BASE TELEPORT HUD V4 - HUD Template Edition
+    
+    ⚠️  KHUSUS FISHING VILLAGE — Tombol Base, Dock, Shop hanya muncul di Fishing Village.
+        Di place Sea (tidak ada folder "Base" di workspace), script ini tidak aktif.
+    
+    Tombol Base, Dock, Shop muncul di bagian ATAS (Top) HUD.
+    Klik = teleport langsung.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local SeaLobbyConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("SeaLobbyConfig"))
+
+-- PLACE GUARD
+if SeaLobbyConfig.IsSeaPlace(game.PlaceId) then
+	print("ℹ️ [BASE TELEPORT HUD] Place Sea terdeteksi — tombol Base/Dock/Shop tidak dibuat.")
+	return
+end
+
+local _baseFolderCheck = workspace:FindFirstChild("Base")
+if not _baseFolderCheck then
+    print("ℹ️ [BASE TELEPORT HUD] Bukan Fishing Village — tombol Base/Dock/Shop disembunyikan.")
+    return
+end
+
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+-- CONFIG
+
+local BASE_FOLDER_NAME = "Base"
+local SPAWN_FOLDER_NAME = "BaseFishSpawn"
+
+-- HUD TEMPLATE SETUP
+
+local hudGui = playerGui:WaitForChild("HUD", 10)
+local topFrame = hudGui and hudGui:FindFirstChild("Top")
+local buttonTemplate = topFrame and topFrame:FindFirstChild("ButtonTemplate")
+
+local function createTopButton(name, label, icon, layoutOrder)
+    if not buttonTemplate then return nil end
+
+    local buttonContainer = buttonTemplate:Clone()
+    buttonContainer.Name = name
+    buttonContainer.Visible = true
+    buttonContainer.LayoutOrder = layoutOrder
+    buttonContainer.BackgroundTransparency = 1
+    buttonContainer.Parent = topFrame
+
+    local imageButton = buttonContainer:FindFirstChild("ImageButton")
+    local textLabel = buttonContainer:FindFirstChild("TextLabel")
+
+    if imageButton then
+        imageButton.Image = icon
+        imageButton.BackgroundTransparency = 1
+    end
+
+    if textLabel then
+        textLabel.Text = label
+    end
+
+    return imageButton or buttonContainer
+end
+
+-- HELPER: FIND PLAYER PLOT
+
+local function findMyPlotModel()
+    local baseFolder = workspace:FindFirstChild(BASE_FOLDER_NAME)
+    if not baseFolder then
+        for _, desc in ipairs(workspace:GetDescendants()) do
+            if desc:IsA("Folder") and desc.Name == BASE_FOLDER_NAME then
+                baseFolder = desc
+                break
+            end
+        end
+    end
+    if not baseFolder then return nil end
+
+    for _, child in ipairs(baseFolder:GetChildren()) do
+        if child:IsA("Model") then
+            local ownerId = child:GetAttribute("OwnerUserId")
+            if ownerId and ownerId == player.UserId then
+                return child
+            end
+        end
+    end
+    return nil
+end
+
+local function getPlotId(plotModel)
+    if not plotModel then return nil end
+    local plotId = plotModel:GetAttribute("PlotId")
+    if plotId then return plotId end
+    return plotModel.Name
+end
+
+-- HELPER: TELEPORT
+
+local function teleportTo(targetCFrame)
+    local char = player.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return false end
+
+    -- Unsit player dari boat/seat sebelum teleport agar boat tidak ikut pindah
+    local humanoid = char:FindFirstChildOfClass("Humanoid")
+    if humanoid and humanoid.SeatPart then
+        humanoid.Sit = false
+        task.wait(0.1) -- Beri waktu agar SeatWeld terlepas
+    end
+
+    hrp.CFrame = targetCFrame + Vector3.new(0, 3, 0)
+    return true
+end
+
+local function sendNotification(title, text)
+    game:GetService("StarterGui"):SetCore("SendNotification", {
+        Title = title,
+        Text = text,
+        Duration = 2,
+    })
+end
+
+-- DEBOUNCE
+
+local isTeleporting = false
+
+local function withDebounce(fn)
+    if isTeleporting then return end
+    isTeleporting = true
+    fn()
+    task.delay(0.5, function()
+        isTeleporting = false
+    end)
+end
+
+-- CREATE BUTTONS
+
+-- Menunggu HUD siap
+task.spawn(function()
+    task.wait(1) -- Beri waktu HUD load
+
+    if not buttonTemplate then
+        warn("[BASE TELEPORT HUD V4] HUD Top ButtonTemplate not found!")
+        return
+    end
+
+    -- Sembunyikan template asli
+    buttonTemplate.Visible = false
+
+    -- TOMBOL BASE
+    local baseButton = createTopButton("BaseTpButton", "Base", "rbxassetid://140713151575938", 10)
+    if baseButton then
+        baseButton.MouseButton1Click:Connect(function()
+            withDebounce(function()
+                local myPlot = findMyPlotModel()
+                if not myPlot then
+                    sendNotification("Base", "❌ Plot tidak ditemukan!")
+                    return
+                end
+
+                local plotId = getPlotId(myPlot)
+                if not plotId then
+                    sendNotification("Base", "❌ PlotId tidak ditemukan!")
+                    return
+                end
+
+                local targetCFrame = nil
+                local spawnFolder = workspace:FindFirstChild(SPAWN_FOLDER_NAME)
+                if spawnFolder then
+                    local plotSpawnFolder = spawnFolder:FindFirstChild(plotId)
+                    if plotSpawnFolder then
+                        local baseTpPart = plotSpawnFolder:FindFirstChild("Proximity Prompt Position Base")
+                        if baseTpPart then
+                            if baseTpPart:IsA("BasePart") then
+                                targetCFrame = baseTpPart.CFrame
+                            elseif baseTpPart:IsA("CFrameValue") then
+                                targetCFrame = baseTpPart.Value
+                            else
+                                local ok, val = pcall(function() return baseTpPart.CFrame end)
+                                if ok and typeof(val) == "CFrame" then targetCFrame = val end
+                            end
+                        end
+                    end
+                end
+
+                if not targetCFrame then
+                    warn("[BASE TP] Proximity Prompt Position Base not found, fallback to pivot")
+                    targetCFrame = myPlot:GetPivot()
+                end
+
+                local success = teleportTo(targetCFrame)
+                if success then
+                    sendNotification("Base", "✅ Teleport ke Base berhasil!")
+                end
+            end)
+        end)
+    end
+
+    -- TOMBOL DOCK
+    local dockButton = createTopButton("DockTpButton", "Dock", "rbxassetid://82747696670309", 11)
+    if dockButton then
+        dockButton.MouseButton1Click:Connect(function()
+            withDebounce(function()
+                local myPlot = findMyPlotModel()
+                if not myPlot then
+                    sendNotification("Dock", "❌ Plot tidak ditemukan!")
+                    return
+                end
+
+                local plotId = getPlotId(myPlot)
+                if not plotId then
+                    sendNotification("Dock", "❌ PlotId tidak ditemukan!")
+                    return
+                end
+
+                local spawnFolder = workspace:FindFirstChild(SPAWN_FOLDER_NAME)
+                if not spawnFolder then
+                    sendNotification("Dock", "❌ Dock tidak ditemukan!")
+                    return
+                end
+
+                local plotSpawnFolder = spawnFolder:FindFirstChild(plotId)
+                if not plotSpawnFolder then
+                    sendNotification("Dock", "❌ Dock tidak ditemukan!")
+                    return
+                end
+
+                local dockTp = plotSpawnFolder:FindFirstChild("DockTp")
+                if not dockTp then
+                    sendNotification("Dock", "❌ DockTp tidak ditemukan!")
+                    return
+                end
+
+                local targetCFrame
+                if dockTp:IsA("CFrameValue") then
+                    targetCFrame = dockTp.Value
+                elseif dockTp:IsA("BasePart") then
+                    targetCFrame = dockTp.CFrame
+                else
+                    local ok1, val1 = pcall(function() return dockTp.Value end)
+                    if ok1 and typeof(val1) == "CFrame" then
+                        targetCFrame = val1
+                    else
+                        local ok2, val2 = pcall(function() return dockTp.CFrame end)
+                        if ok2 and typeof(val2) == "CFrame" then
+                            targetCFrame = val2
+                        end
+                    end
+                end
+
+                if not targetCFrame then
+                    sendNotification("Dock", "❌ Gagal mendapatkan posisi Dock!")
+                    return
+                end
+
+                local success = teleportTo(targetCFrame)
+                if success then
+                    sendNotification("Dock", "✅ Teleport ke Dock berhasil!")
+                end
+            end)
+        end)
+    end
+
+    -- TOMBOL SHOP
+    local shopButton = createTopButton("ShopTpButton", "Shop", "rbxassetid://71978591582016", 12)
+    if shopButton then
+        shopButton.MouseButton1Click:Connect(function()
+            withDebounce(function()
+                local SHOP_FALLBACK_CFRAME = CFrame.new(264.108, 201.258, 1489.079)
+
+                local gameSystemObject = workspace:FindFirstChild("GameSystemObject")
+                if not gameSystemObject then
+                    warn("[SHOP TP] GameSystemObject not found, using fallback coordinates")
+                    local success = teleportTo(SHOP_FALLBACK_CFRAME)
+                    if success then
+                        sendNotification("Shop", "✅ Teleport ke Shop berhasil!")
+                    end
+                    return
+                end
+
+                local shopTpPart = gameSystemObject:FindFirstChild("ShopTeleportPosition")
+                local targetCFrame
+                if shopTpPart then
+                    if shopTpPart:IsA("BasePart") then
+                        targetCFrame = shopTpPart.CFrame
+                    elseif shopTpPart:IsA("CFrameValue") then
+                        targetCFrame = shopTpPart.Value
+                    else
+                        local ok1, val1 = pcall(function() return shopTpPart.Value end)
+                        if ok1 and typeof(val1) == "CFrame" then
+                            targetCFrame = val1
+                        else
+                            local ok2, val2 = pcall(function() return shopTpPart.CFrame end)
+                            if ok2 and typeof(val2) == "CFrame" then
+                                targetCFrame = val2
+                            end
+                        end
+                    end
+                end
+
+                if not targetCFrame then
+                    warn("[SHOP TP] ShopTeleportPosition not found or invalid, using fallback coordinates")
+                    targetCFrame = SHOP_FALLBACK_CFRAME
+                end
+
+                local success = teleportTo(targetCFrame)
+                if success then
+                    sendNotification("Shop", "✅ Teleport ke Shop berhasil!")
+                end
+            end)
+        end)
+    end
+
+    print("✅ [BASE TELEPORT HUD V4] Loaded (HUD Top - Base + Dock + Shop)")
+end)

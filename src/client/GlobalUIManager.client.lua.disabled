@@ -1,0 +1,307 @@
+--[[
+	GLOBAL UI MANAGER
+	Manages UI visibility across all panels
+	
+	When one UI opens, all other UIs auto-hide
+	Music widget is special - hides by clicking frame, shows when music menu closes
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+local DEBUG_ENABLED = false -- Enable debug output
+local __print = print
+local __warn = warn
+
+local function debugPrint(...)
+	if DEBUG_ENABLED then
+		__print(...)
+	end
+end
+
+local function debugWarn(...)
+	if DEBUG_ENABLED then
+		__warn(...)
+	end
+end
+
+local print = debugPrint
+local warn = debugWarn
+
+print("✅ [UI MANAGER] Initializing...")
+
+-- UI REGISTRY
+local ManagedUIs = {
+	-- Format: { GUIName = "MainPanelName" }
+	EquipmentGUI = "MainPanel",
+	FishCollectionGUI = "MainPanel",
+	RodShopGUI = "MainPanel",
+	FishermanShopGUI = "MainPanel",
+	InventoryGUI = "MainPanel",
+	RedeemGui = "MainPanel", -- Was RedeemGUI, actual name is RedeemGui
+	DonateGUI = "MainPanel",
+	Shop = "ShopPanel", -- Support original name 'Shop'
+	TradeGUI = "TradeOverlay",
+	InventoryGUI_V3 = "MainPanel", -- actual panel name is MainPanel
+	SettingsGUI = "MainPanel",
+	BoatShopGUI = "MainPanel",
+	BoatSpawnUI = "MainPanel",
+	TitleManagerGUI = "MainPanel", -- Title Manager standalone UI
+	SeaLobbyGUI = "MainPanel",
+}
+
+-- Music widget is special case
+local MusicGUIName = "MusicPlayer"
+local MusicMainPanel = "MainPanel"
+local MusicLibraryPanel = "MyLibraryPanel"
+local MusicWidgetPanel = "WidgetPanel"
+local MusicPlaylistPopup = "PlaylistPopupPanel"
+
+-- Current open UI
+local currentOpenUI = nil
+
+-- HUD VISIBILITY (hide/show HUD buttons when window opens/closes)
+local HUD_FRAMES = { "Top", "Right", "Left" }
+local EXTRA_HUD_GUIS = { "SeaGateGUI", "HotbarGUI" } -- separate ScreenGuis that act as HUD
+
+local function setHUDVisible(visible)
+	local hud = playerGui:FindFirstChild("HUD")
+	if hud then
+		for _, frameName in ipairs(HUD_FRAMES) do
+			local frame = hud:FindFirstChild(frameName)
+			if frame and frame:IsA("GuiObject") then
+				frame.Visible = visible
+			end
+		end
+	end
+
+	for _, guiName in ipairs(EXTRA_HUD_GUIS) do
+		local gui = playerGui:FindFirstChild(guiName)
+		if gui then
+			gui.Enabled = visible
+		end
+	end
+end
+
+-- HELPER FUNCTIONS
+local function hideAllUIs(exceptGUI)
+	for guiName, panelName in pairs(ManagedUIs) do
+		if guiName ~= exceptGUI then
+			local gui = playerGui:FindFirstChild(guiName)
+			if gui then
+				local panel = gui:FindFirstChild(panelName)
+				if panel and panel:IsA("GuiObject") then
+					panel.Visible = false
+				end
+			end
+		end
+	end
+	
+	-- Hide music main panel and library (but not widget)
+	if exceptGUI ~= MusicGUIName then
+		local musicGui = playerGui:FindFirstChild(MusicGUIName)
+		if musicGui then
+			local mainPanel = musicGui:FindFirstChild(MusicMainPanel)
+			local libraryPanel = musicGui:FindFirstChild(MusicLibraryPanel)
+			local popupPanel = musicGui:FindFirstChild(MusicPlaylistPopup)
+			
+			if mainPanel then mainPanel.Visible = false end
+			if libraryPanel then libraryPanel.Visible = false end
+			if popupPanel then popupPanel.Visible = false end
+		end
+	end
+end
+
+local function onUIOpened(guiName)
+	if currentOpenUI == guiName then return end
+	
+	hideAllUIs(guiName)
+	setHUDVisible(false)
+	currentOpenUI = guiName
+	print("🔄 [UI MANAGER]", guiName, "opened")
+end
+
+local function onUIClosed(guiName)
+	if currentOpenUI == guiName then
+		currentOpenUI = nil
+		setHUDVisible(true)
+		print("🔄 [UI MANAGER]", guiName, "closed")
+	end
+end
+
+-- MONITOR UI VISIBILITY
+local function setupUIMonitoring()
+	for guiName, panelName in pairs(ManagedUIs) do
+		local gui = playerGui:FindFirstChild(guiName)
+		if gui then
+			local panel = gui:FindFirstChild(panelName)
+			if panel and panel:IsA("GuiObject") then
+				panel:GetPropertyChangedSignal("Visible"):Connect(function()
+					if panel.Visible then
+						onUIOpened(guiName)
+					else
+						onUIClosed(guiName)
+					end
+				end)
+			end
+		end
+	end
+	
+	-- Monitor music UI separately
+	local musicGui = playerGui:FindFirstChild(MusicGUIName)
+	if musicGui then
+		local mainPanel = musicGui:FindFirstChild(MusicMainPanel)
+		local libraryPanel = musicGui:FindFirstChild(MusicLibraryPanel)
+		
+		if mainPanel then
+			mainPanel:GetPropertyChangedSignal("Visible"):Connect(function()
+				if mainPanel.Visible then
+					onUIOpened(MusicGUIName)
+				else
+					onUIClosed(MusicGUIName)
+				end
+			end)
+		end
+		
+		if libraryPanel then
+			libraryPanel:GetPropertyChangedSignal("Visible"):Connect(function()
+				if libraryPanel.Visible then
+					onUIOpened(MusicGUIName)
+				end
+			end)
+		end
+	end
+end
+
+-- CLOSE ALL UIs ON GAME START
+local function closeAllUIsOnStart()
+	print("🧹 [UI MANAGER] Closing all UIs on game start...")
+	for guiName, panelName in pairs(ManagedUIs) do
+		local gui = playerGui:FindFirstChild(guiName)
+		if gui then
+			local panel = gui:FindFirstChild(panelName)
+			if panel and panel:IsA("GuiObject") and panel.Visible then
+				panel.Visible = false
+				print("🧹 [UI MANAGER] Closed:", guiName)
+			end
+		end
+	end
+	
+	-- Also close music panels
+	local musicGui = playerGui:FindFirstChild(MusicGUIName)
+	if musicGui then
+		local mainPanel = musicGui:FindFirstChild(MusicMainPanel)
+		local libraryPanel = musicGui:FindFirstChild(MusicLibraryPanel)
+		local popupPanel = musicGui:FindFirstChild(MusicPlaylistPopup)
+		if mainPanel and mainPanel.Visible then mainPanel.Visible = false end
+		if libraryPanel and libraryPanel.Visible then libraryPanel.Visible = false end
+		if popupPanel and popupPanel.Visible then popupPanel.Visible = false end
+	end
+	
+	currentOpenUI = nil
+	setHUDVisible(true)
+	print("✅ [UI MANAGER] All UIs closed on start")
+end
+
+-- CLICK OUTSIDE TO CLOSE
+local function setupClickOutsideToClose()
+	UserInputService.InputBegan:Connect(function(input, _gameProcessed)
+		-- Only handle left mouse click or touch tap
+		if input.UserInputType ~= Enum.UserInputType.MouseButton1
+			and input.UserInputType ~= Enum.UserInputType.Touch then
+			return
+		end
+
+		if not currentOpenUI then return end
+
+		-- Resolve which panel to check bounds against
+		local panelName
+		if currentOpenUI == MusicGUIName then
+			panelName = MusicMainPanel
+		else
+			panelName = ManagedUIs[currentOpenUI]
+		end
+		if not panelName then return end
+
+		local gui = playerGui:FindFirstChild(currentOpenUI)
+		if not gui then return end
+
+		local panel = gui:FindFirstChild(panelName)
+		if not panel or not panel:IsA("GuiObject") or not panel.Visible then return end
+
+		-- Check if the click landed inside the panel bounds
+		local clickPos = input.Position
+		local panelPos = panel.AbsolutePosition
+		local panelSize = panel.AbsoluteSize
+
+		local isInsidePanel =
+			clickPos.X >= panelPos.X and
+			clickPos.X <= (panelPos.X + panelSize.X) and
+			clickPos.Y >= panelPos.Y and
+			clickPos.Y <= (panelPos.Y + panelSize.Y)
+
+		if not isInsidePanel then
+			panel.Visible = false
+			print("🖱️ [UI MANAGER] Closed", currentOpenUI, "via click-outside")
+		end
+	end)
+end
+
+-- RETRY SETUP (wait for GUIs to load)
+local function waitAndSetup()
+	task.wait(3) -- Wait for all UIs to initialize
+	closeAllUIsOnStart() -- Force close all UIs on game start
+	setupUIMonitoring()
+	setupClickOutsideToClose()
+	print("✅ [UI MANAGER] Monitoring active")
+end
+
+-- Also listen for new GUIs
+playerGui.ChildAdded:Connect(function(child)
+	if ManagedUIs[child.Name] or child.Name == MusicGUIName then
+		task.wait(0.5)
+		setupUIMonitoring()
+	end
+end)
+
+-- EXPOSE GLOBAL FUNCTIONS
+_G.UIManager = {
+	HideAllUIs = hideAllUIs,
+	CloseAllUIs = closeAllUIsOnStart,
+	SetHUDVisible = setHUDVisible,
+	GetCurrentOpenUI = function() return currentOpenUI end,
+	IsAnyUIOpen = function()
+		-- Verify ground truth - jika currentOpenUI ada, cek apakah panelnya masih visible
+		if currentOpenUI then
+			local panelName = ManagedUIs[currentOpenUI]
+			if panelName then
+				local gui = playerGui:FindFirstChild(currentOpenUI)
+				if gui then
+					local panel = gui:FindFirstChild(panelName)
+					if panel and panel:IsA("GuiObject") and panel.Visible then
+						return true
+					end
+				end
+			end
+			-- Panel tidak visible lagi, auto-reset
+			print("🔧 [UI MANAGER] Auto-reset stuck state:", currentOpenUI)
+			currentOpenUI = nil
+			setHUDVisible(true)
+		end
+		return false
+	end,
+	ForceReset = function()
+		print("🔧 [UI MANAGER] Force reset — currentOpenUI cleared")
+		currentOpenUI = nil
+		setHUDVisible(true)
+	end,
+}
+
+-- Start
+task.spawn(waitAndSetup)
+
+print("✅ [UI MANAGER] Loaded")

@@ -1,0 +1,571 @@
+--[[
+    REDEEM SERVER (CROSS-SERVER - FIXED)
+    Place in ServerScriptService/RedeemServer
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local DataStoreService = game:GetService("DataStoreService")
+local HttpService = game:GetService("HttpService")
+
+local DataHandler = require(script.Parent.DataHandler)
+local NotificationService = require(script.Parent.NotificationServer)
+local TitleServer = require(script.Parent.TitleServer) -- For broadcasting title after redeem
+local TitleConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("TitleConfig"))
+local ShopConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("ShopConfig"))
+local DataStoreConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("DataStoreConfig"))
+
+
+
+-- CROSS-SERVER DATASTORE
+local RedeemCodesStore = DataStoreService:GetDataStore(DataStoreConfig.RedeemCodes)
+
+-- Create RemoteEvents
+local remoteFolder = ReplicatedStorage:FindFirstChild("RedeemRemotes")
+if not remoteFolder then
+	remoteFolder = Instance.new("Folder")
+	remoteFolder.Name = "RedeemRemotes"
+	remoteFolder.Parent = ReplicatedStorage
+end
+
+local createCodeEvent = remoteFolder:FindFirstChild("CreateCode")
+if not createCodeEvent then
+	createCodeEvent = Instance.new("RemoteEvent")
+	createCodeEvent.Name = "CreateCode"
+	createCodeEvent.Parent = remoteFolder
+end
+
+local redeemCodeEvent = remoteFolder:FindFirstChild("RedeemCode")
+if not redeemCodeEvent then
+	redeemCodeEvent = Instance.new("RemoteEvent")
+	redeemCodeEvent.Name = "RedeemCode"
+	redeemCodeEvent.Parent = remoteFolder
+end
+
+local getRewardOptionsFunc = remoteFolder:FindFirstChild("GetRewardOptions")
+if not getRewardOptionsFunc then
+	getRewardOptionsFunc = Instance.new("RemoteFunction")
+	getRewardOptionsFunc.Name = "GetRewardOptions"
+	getRewardOptionsFunc.Parent = remoteFolder
+end
+
+local checkAdminFunc = remoteFolder:FindFirstChild("CheckAdmin")
+if not checkAdminFunc then
+	checkAdminFunc = Instance.new("RemoteFunction")
+	checkAdminFunc.Name = "CheckAdmin"
+	checkAdminFunc.Parent = remoteFolder
+end
+
+local getAllCodesFunc = remoteFolder:FindFirstChild("GetAllCodes")
+if not getAllCodesFunc then
+	getAllCodesFunc = Instance.new("RemoteFunction")
+	getAllCodesFunc.Name = "GetAllCodes"
+	getAllCodesFunc.Parent = remoteFolder
+end
+
+
+
+-- HELPER FUNCTIONS
+
+local function isAdmin(player)
+	-- Only check via TitleConfig - never trust player data for admin status
+	if TitleConfig.IsAdmin then
+		return TitleConfig.IsAdmin(player.UserId)
+	end
+	if TitleConfig.AdminIds then
+		for _, adminId in ipairs(TitleConfig.AdminIds) do
+			if player.UserId == adminId then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function getCodeData(codeId)
+	local success, result = pcall(function()
+		return RedeemCodesStore:GetAsync(codeId)
+	end)
+
+	if success and result then
+		return result
+	end
+
+	return nil
+end
+
+local function createCodeData(codeId, data)
+	local created = false
+	local success = pcall(function()
+		RedeemCodesStore:UpdateAsync(codeId, function(existing)
+			if existing ~= nil then
+				return existing
+			end
+			created = true
+			return data
+		end)
+	end)
+
+	return success and created
+end
+
+local function trackCode(codeString)
+	local trackingKey = "RedeemCodes_Tracking"
+	local success = pcall(function()
+		RedeemCodesStore:UpdateAsync(trackingKey, function(existingList)
+			local list = type(existingList) == "table" and existingList or {}
+			if not table.find(list, codeString) then
+				table.insert(list, codeString)
+			end
+			return list
+		end)
+	end)
+	return success
+end
+
+local function claimCodeUse(codeId, userId)
+	local userKey = tostring(userId)
+	local success, result = pcall(function()
+		return RedeemCodesStore:UpdateAsync(codeId, function(existing)
+			if type(existing) ~= "table" then
+				return existing
+			end
+
+			existing.CurrentUses = tonumber(existing.CurrentUses) or 0
+			existing.MaxUses = math.max(tonumber(existing.MaxUses) or 1, 1)
+			existing.RedeemedUsers = type(existing.RedeemedUsers) == "table" and existing.RedeemedUsers or {}
+
+			if existing.RedeemedUsers[userKey] then
+				return existing
+			end
+
+			if existing.CurrentUses >= existing.MaxUses then
+				return existing
+			end
+
+			existing.CurrentUses = existing.CurrentUses + 1
+			existing.RedeemedUsers[userKey] = os.time()
+			return existing
+		end)
+	end)
+
+	if not success then
+		return false, "error", nil
+	end
+
+	if type(result) ~= "table" then
+		return true, "invalid", nil
+	end
+
+	if type(result.RedeemedUsers) == "table" and result.RedeemedUsers[userKey] then
+		return true, "claimed", result
+	end
+
+	if (result.CurrentUses or 0) >= (result.MaxUses or 1) then
+		return true, "full", result
+	end
+
+	return true, "invalid", result
+end
+
+local function getTitleRank(titleId)
+	if not titleId then return 0 end
+
+	-- CHECK FishermanTitles
+	if TitleConfig.FishermanTitles then
+		for i, title in ipairs(TitleConfig.FishermanTitles) do
+			if title.Name == titleId then
+				return i
+			end
+		end
+	end
+
+	-- CHECK SpecialTitles
+	if TitleConfig.SpecialTitles and TitleConfig.SpecialTitles[titleId] then
+		return TitleConfig.SpecialTitles[titleId].Priority or 999
+	end
+
+	return 0
+end
+
+-- CHECK ADMIN
+
+checkAdminFunc.OnServerInvoke = function(player)
+	if not player or not player.Parent then return false end
+	return isAdmin(player)
+end
+
+-- CREATE CODE
+
+createCodeEvent.OnServerEvent:Connect(function(player, codeString, rewardType, rewardValue, maxUses)
+	if not player or not player.Parent then return end
+
+	-- Check if admin
+	if not isAdmin(player) then
+		NotificationService:Send(player, {
+			Message = "You don't have permission to create codes!",
+			Type = "error",
+			Duration = 3
+		})
+		return
+	end
+
+	-- Validate inputs
+	if not codeString or codeString == "" then
+		NotificationService:Send(player, {
+			Message = "Code cannot be empty!",
+			Type = "error",
+			Duration = 3
+		})
+		return
+	end
+
+	if not rewardType or not rewardValue then
+		NotificationService:Send(player, {
+			Message = "Please select a reward!",
+			Type = "error",
+			Duration = 3
+		})
+		return
+	end
+
+	maxUses = math.max(math.floor(tonumber(maxUses) or 1), 1)
+
+	-- Check if code already exists
+	local existingCode = getCodeData(codeString)
+	if existingCode then
+		NotificationService:Send(player, {
+			Message = "Code already exists!",
+			Type = "error",
+			Duration = 3
+		})
+		return
+	end
+
+	-- Create code data
+	local codeData = {
+		CodeId = codeString,
+		RewardType = rewardType,
+		RewardValue = rewardValue,
+		MaxUses = maxUses,
+		CurrentUses = 0,
+		RedeemedUsers = {},
+		CreatedBy = player.UserId,
+		CreatedAt = os.time()
+	}
+
+	-- Save to DataStore
+	local success = createCodeData(codeString, codeData)
+
+	if success then
+		-- TRACK CODE (save to tracking list)
+		trackCode(codeString)
+
+		NotificationService:Send(player, {
+			Message = string.format("Code '%s' created! (%d/%d uses)", codeString, 0, maxUses),
+			Type = "success",
+			Duration = 5,
+			Icon = "🎁"
+		})
+
+
+	else
+		NotificationService:Send(player, {
+			Message = "Failed to create code. Try again!",
+			Type = "error",
+			Duration = 3
+		})
+	end
+end)
+
+-- REDEEM CODE
+
+redeemCodeEvent.OnServerEvent:Connect(function(player, codeString)
+	if not player or not player.Parent then return end
+
+	if not codeString or codeString == "" then
+		NotificationService:Send(player, {
+			Message = "Please enter a code!",
+			Type = "error",
+			Duration = 3
+		})
+		return
+	end
+
+	-- Get code data
+	local codeData = getCodeData(codeString)
+
+	if not codeData then
+		NotificationService:Send(player, {
+			Message = "Invalid code!",
+			Type = "error",
+			Duration = 3,
+			Icon = "❌"
+		})
+		return
+	end
+
+	-- Check if already redeemed by this player
+	if DataHandler:ArrayContains(player, "RedeemedCodes", codeString) then
+		NotificationService:Send(player, {
+			Message = "You already redeemed this code!",
+			Type = "error",
+			Duration = 3,
+			Icon = "⚠️"
+		})
+		return
+	end
+
+	-- PROCESS REWARD
+	local rewardMessage = ""
+	local rewardType = codeData.RewardType
+	local rewardValue = codeData.RewardValue
+
+	if rewardType ~= "Title" and rewardType ~= "Aura" and rewardType ~= "Tool" and rewardType ~= "Money" then
+		NotificationService:Send(player, {
+			Message = "Invalid reward type!",
+			Type = "error",
+			Duration = 3,
+			Icon = "❌"
+		})
+		return
+	end
+
+	local claimSuccess, claimStatus, claimedCodeData = claimCodeUse(codeString, player.UserId)
+	if not claimSuccess then
+		NotificationService:Send(player, {
+			Message = "Failed to redeem code. Try again!",
+			Type = "error",
+			Duration = 3,
+			Icon = "❌"
+		})
+		return
+	end
+
+	if claimStatus == "invalid" then
+		NotificationService:Send(player, {
+			Message = "Invalid code!",
+			Type = "error",
+			Duration = 3,
+			Icon = "❌"
+		})
+		return
+	elseif claimStatus == "full" then
+		NotificationService:Send(player, {
+			Message = "This code has been fully redeemed!",
+			Type = "error",
+			Duration = 3,
+			Icon = "❌"
+		})
+		return
+	end
+
+	codeData = claimedCodeData or codeData
+	rewardType = codeData.RewardType
+	rewardValue = codeData.RewardValue
+
+	if rewardType == "Title" then
+		-- Check if player already has higher title
+		local data = DataHandler:GetData(player)
+		if not data then
+			NotificationService:Send(player, {
+				Message = "Failed to load your data!",
+				Type = "error",
+				Duration = 3
+			})
+			return
+		end
+
+		local currentTitle = data.EquippedTitle
+		local currentRank = getTitleRank(currentTitle)
+		local rewardRank = getTitleRank(rewardValue)
+
+		if currentRank > rewardRank then
+			NotificationService:Send(player, {
+				Message = "You already have a higher title!",
+				Type = "info",
+				Duration = 3
+			})
+			DataHandler:AddToArray(player, "RedeemedCodes", codeString)
+			DataHandler:SavePlayer(player)
+			return
+		end
+
+		-- Give title to UnlockedTitles (TitleServer uses this field, NOT OwnedTitles)
+		if not DataHandler:ArrayContains(player, "UnlockedTitles", rewardValue) then
+			DataHandler:AddToArray(player, "UnlockedTitles", rewardValue)
+		end
+
+		DataHandler:Set(player, "EquippedTitle", rewardValue)
+		rewardMessage = string.format("Title: %s", rewardValue)
+
+		-- ADDED: Broadcast title to update display immediately
+		task.spawn(function()
+			task.wait(0.5)
+			TitleServer:BroadcastTitle(player, rewardValue)
+		end)
+
+	elseif rewardType == "Aura" then
+		-- Give aura
+		if not DataHandler:ArrayContains(player, "OwnedAuras", rewardValue) then
+			DataHandler:AddToArray(player, "OwnedAuras", rewardValue)
+		end
+		rewardMessage = string.format("Aura: %s", rewardValue)
+
+	elseif rewardType == "Tool" then
+		-- Give tool
+		if not DataHandler:ArrayContains(player, "OwnedTools", rewardValue) then
+			DataHandler:AddToArray(player, "OwnedTools", rewardValue)
+		end
+		rewardMessage = string.format("Tool: %s", rewardValue)
+
+	elseif rewardType == "Money" then
+		-- Give money
+		DataHandler:Increment(player, "Money", rewardValue)
+		rewardMessage = string.format("$%d", rewardValue)
+
+end
+
+	-- Mark as redeemed for this player
+	DataHandler:AddToArray(player, "RedeemedCodes", codeString)
+	DataHandler:SavePlayer(player)
+
+	-- Send success notification
+	NotificationService:Send(player, {
+		Message = string.format("Code redeemed! You received: %s", rewardMessage),
+		Type = "success",
+		Duration = 5,
+		Icon = "🎁"
+	})
+
+
+end)
+
+-- GET REWARD OPTIONS
+
+getRewardOptionsFunc.OnServerInvoke = function(player, rewardType)
+	if not isAdmin(player) then return {} end
+
+
+
+	if rewardType == "Title" then
+		local titles = {}
+
+		-- FishermanTitles
+		if TitleConfig.FishermanTitles then
+			for _, title in ipairs(TitleConfig.FishermanTitles) do
+				table.insert(titles, {
+					Id = title.Name,
+					Name = title.DisplayName,
+					Color = title.Color
+				})
+			end
+		end
+
+		-- SpecialTitles (kecuali Admin)
+		if TitleConfig.SpecialTitles then
+			for titleId, titleData in pairs(TitleConfig.SpecialTitles) do
+				if titleId ~= "Admin" then
+					table.insert(titles, {
+						Id = titleId,
+						Name = titleData.DisplayName,
+						Color = titleData.Color
+					})
+				end
+			end
+		end
+
+
+		return titles
+
+	elseif rewardType == "Aura" or rewardType == "Auras" then
+		local auras = {}
+		if ShopConfig and ShopConfig.Auras then
+
+			for _, aura in ipairs(ShopConfig.Auras) do
+				table.insert(auras, {
+					Id = aura.AuraId,
+					Name = string.format("%s - $%d", aura.Title, aura.Price),
+					Thumbnail = ""
+				})
+			end
+		else
+			warn("⚠️ ShopConfig.Auras is nil or empty!")
+		end
+
+
+		return auras
+
+	elseif rewardType == "Tool" or rewardType == "Tools" then
+		local tools = {}
+		if ShopConfig and ShopConfig.Tools then
+
+			for _, tool in ipairs(ShopConfig.Tools) do
+				table.insert(tools, {
+					Id = tool.ToolId,
+					Name = string.format("%s - $%d", tool.Title, tool.Price),
+					Thumbnail = ""
+				})
+			end
+		else
+			warn("⚠️ ShopConfig.Tools is nil or empty!")
+		end
+
+
+		return tools
+
+	elseif rewardType == "Money" then
+		local RedeemConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("RedeemConfig"))
+		local money = {}
+		for _, amount in ipairs(RedeemConfig.MoneyOptions) do
+			table.insert(money, {
+				Id = tostring(amount),
+				Name = "$" .. amount,
+				Value = amount
+			})
+		end
+
+		return money
+
+	end
+
+	warn(string.format("⚠️ [REDEEM] Unknown reward type: %s", rewardType))
+	return {}
+end
+
+-- GET ALL CODES (ADMIN ONLY)
+
+getAllCodesFunc.OnServerInvoke = function(player)
+	if not isAdmin(player) then return {} end
+
+	local trackingKey = "RedeemCodes_Tracking"
+	local success, codeList = pcall(function()
+		return RedeemCodesStore:GetAsync(trackingKey) or {}
+	end)
+
+	if not success then
+		warn("⚠️ [REDEEM] Failed to get tracking list")
+		return {}
+	end
+
+	local allCodes = {}
+
+	for _, codeString in ipairs(codeList) do
+		local codeData = getCodeData(codeString)
+		if codeData then
+			table.insert(allCodes, {
+				Code = codeString,
+				Type = codeData.RewardType,
+				Reward = codeData.RewardValue,
+				CurrentUses = codeData.CurrentUses,
+				MaxUses = codeData.MaxUses,
+				Remaining = codeData.MaxUses - codeData.CurrentUses
+			})
+		end
+	end
+
+
+	return allCodes
+end
+
+
