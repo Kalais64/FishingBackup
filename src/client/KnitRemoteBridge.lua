@@ -214,6 +214,7 @@ local globalEntries = {
 	SetAfkMode = entry("FishingRewardService", "event", "SetAfkMode"),
 	FishingPullInput = entry("FishingRewardService", "event", "FishingPullInput"),
 	FishingPullState = entry("FishingRewardService", "event", nil, "FishingPullState"),
+	AdminAccessCheck = entry("AdminService", "function", "CheckAdmin"),
 }
 
 local function getService(serviceName)

@@ -53,6 +53,21 @@ local TUTORIAL_DONE_STEP = TutorialConfig.DoneStep or 10
 local function isAdmin(uid) return ServerAdminConfig:IsAdmin(uid) end
 local function isPrimaryAdmin(uid) return ServerAdminConfig:IsPrimaryAdmin(uid) end
 
+local function applyAdminAttributes(player)
+	local isPrimary = ServerAdminConfig:IsPrimaryAdmin(player)
+	local isSecondary = ServerAdminConfig:IsSecondaryAdmin(player)
+	local isAdminVal = isPrimary or isSecondary or ServerAdminConfig:IsAdmin(player)
+
+	player:SetAttribute("IsAdmin", isAdminVal)
+	player:SetAttribute("IsPrimaryAdmin", isPrimary)
+	player:SetAttribute("AdminAccess", isPrimary and "Primary" or (isSecondary and "Secondary" or ""))
+
+	return {
+		IsAdmin = isAdminVal,
+		IsPrimaryAdmin = isPrimary,
+	}
+end
+
 local function withRetry(fn)
 	return Promise.retry(function() return Promise.try(fn) end, 3)
 end
@@ -298,15 +313,14 @@ end
 
 -- Check admin status from client
 function AdminService.Client:CheckAdmin(player)
-	return {
-		IsAdmin = isAdmin(player.UserId),
-		IsPrimaryAdmin = isPrimaryAdmin(player.UserId)
-	}
+	return applyAdminAttributes(player)
 end
 
 function AdminService:KnitInit() end
 function AdminService:KnitStart()
-	self._trove:Add(Players.PlayerAdded:Connect(function(p)
+	local function onPlayerAdded(p)
+		applyAdminAttributes(p)
+
 		withRetry(function()
 			return BanDataStore:GetAsync(tostring(p.UserId))
 		end):andThen(function(r)
@@ -319,7 +333,13 @@ function AdminService:KnitStart()
 		end):catch(function()
 			BannedUsersCache[p.UserId] = false
 		end)
-	end))
+	end
+
+	self._trove:Add(Players.PlayerAdded:Connect(onPlayerAdded))
+	for _, p in ipairs(Players:GetPlayers()) do
+		task.spawn(onPlayerAdded, p)
+	end
+
 	self._trove:Add(Players.PlayerRemoving:Connect(function(p) frozenPlayers[p.UserId]=nil end))
 	print("[ADMIN SERVICE] Started")
 end
