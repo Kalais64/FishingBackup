@@ -1189,24 +1189,19 @@ local function createFloaterItem(floaterData, isOwned, isEquipped)
 		local buttonTextLabel = actionButton:FindFirstChild("ButtonLabel") or actionButton:FindFirstChild("TextLabel") or actionButton
 		
 		if isEquipped then
-			actionButton.BackgroundColor3 = COLORS.Danger
-			-- stroke to danger color
+			-- Floater cannot be unequipped - show disabled "Equipped" button
+			actionButton.BackgroundColor3 = Color3.fromRGB(60, 60, 65)
+			actionButton.AutoButtonColor = false
 			local abStr = actionButton:FindFirstChildOfClass("UIStroke")
-			if abStr then abStr.Color = Color3.fromRGB(255, 150, 155) end
+			if abStr then abStr.Color = Color3.fromRGB(100, 100, 105) end
 			if buttonTextLabel:IsA("TextLabel") then
-				buttonTextLabel.Text = "Unequip"
+				buttonTextLabel.Text = "Equipped"
+				buttonTextLabel.TextColor3 = Color3.fromRGB(140, 140, 145)
 			elseif actionButton:IsA("TextButton") then
-				actionButton.Text = "Unequip"
+				actionButton.Text = "Equipped"
+				actionButton.TextColor3 = Color3.fromRGB(140, 140, 145)
 			end
-			
-			actionButton.MouseButton1Click:Connect(function()
-				-- Optimistic local update
-				if shopData then
-					shopData.EquippedFloater = nil
-					updateShopDisplay()
-				end
-				unequipFloaterEvent:FireServer()
-			end)
+			-- No click handler - button is intentionally disabled
 		elseif isOwned then
 			actionButton.BackgroundColor3 = COLORS.Accent
 			if buttonTextLabel:IsA("TextLabel") then

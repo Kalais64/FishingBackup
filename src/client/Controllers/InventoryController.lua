@@ -543,27 +543,34 @@ local function createFloaterItem(floaterId, parentFrame)
 	btn.Size = UDim2.new(0.9, 0, 0, 25)
 	btn.Position = UDim2.new(0.5, 0, 1, -30)
 	btn.AnchorPoint = Vector2.new(0.5, 0)
-	btn.BackgroundColor3 = isEquipped and COLORS.Danger or COLORS.Accent
 	btn.BorderSizePixel = 0
 	btn.Font = Enum.Font.GothamBold
-	btn.Text = isEquipped and "Unequip" or "Equip"
-	btn.TextColor3 = COLORS.Text
 	btn.TextSize = 12
 	btn.AutoButtonColor = false
 	btn.Parent = frame
 
 	createCorner(6).Parent = btn
 
-	btn.MouseButton1Click:Connect(function()
-		if isEquipped and unequipFloaterEvent then
-			unequipFloaterEvent:FireServer()
-		elseif equipFloaterEvent then
-			equipFloaterEvent:FireServer(floaterId)
-		end
-		task.wait(0.3)
-		fetchFishingData()
-		updateFishingTab()
-	end)
+	if isEquipped then
+		-- Floater cannot be unequipped - show disabled "Equipped" button
+		btn.BackgroundColor3 = Color3.fromRGB(60, 60, 65)
+		btn.Text = "Equipped"
+		btn.TextColor3 = Color3.fromRGB(140, 140, 145)
+		-- No click handler - button is intentionally disabled
+	else
+		btn.BackgroundColor3 = COLORS.Accent
+		btn.Text = "Equip"
+		btn.TextColor3 = COLORS.Text
+		
+		btn.MouseButton1Click:Connect(function()
+			if equipFloaterEvent then
+				equipFloaterEvent:FireServer(floaterId)
+			end
+			task.wait(0.3)
+			fetchFishingData()
+			updateFishingTab()
+		end)
+	end
 
 	return frame
 end

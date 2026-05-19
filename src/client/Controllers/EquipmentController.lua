@@ -350,22 +350,24 @@ local function createFloaterCard(floaterId, isEquipped)
 	card.LuckBadge.LuckLabel.Text = "🍀 LUCK: +" .. floaterLuck .. "%"
 	card.LuckBadge.LuckLabel.TextColor3 = luckColor
 	
-	card.ActionButton.BackgroundColor3 = isEquipped and COLORS.Danger or COLORS.Accent
-	card.ActionButton.ButtonLabel.Text = isEquipped and "Unequip" or "Equip"
-	
-	card.ActionButton.MouseButton1Click:Connect(function()
-		if isEquipped then
-			-- Optimistic local update
-			equipmentData.EquippedFloater = nil
-			updateDisplay()
-			unequipFloaterEvent:FireServer()
-		else
+	if isEquipped then
+		-- Floater cannot be unequipped - show disabled "Equipped" button
+		card.ActionButton.BackgroundColor3 = Color3.fromRGB(60, 60, 65)
+		card.ActionButton.AutoButtonColor = false
+		card.ActionButton.ButtonLabel.Text = "Equipped"
+		card.ActionButton.ButtonLabel.TextColor3 = Color3.fromRGB(140, 140, 145)
+		-- No click handler - button is intentionally disabled
+	else
+		card.ActionButton.BackgroundColor3 = COLORS.Accent
+		card.ActionButton.ButtonLabel.Text = "Equip"
+		
+		card.ActionButton.MouseButton1Click:Connect(function()
 			-- Optimistic local update
 			equipmentData.EquippedFloater = floaterId
 			updateDisplay()
 			equipFloaterEvent:FireServer(floaterId)
-		end
-	end)
+		end)
+	end
 	
 	card.Parent = contentFrame
 	return card

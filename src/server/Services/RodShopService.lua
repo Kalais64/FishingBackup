@@ -413,20 +413,9 @@ function RodShopService:EquipFloater(player, floaterId)
 end
 
 function RodShopService:UnequipFloater(player)
-	local data = DataHandler:GetData(player)
-	if not data then return false end
-
-	DataHandler:Set(player, "EquippedFloater", nil)
-
-	local payload = {
-		Type = "Floater",
-		FloaterId = nil,
-		EquippedRod = data.EquippedRod,
-		EquippedFloater = nil,
-	}
-	self.Client.EquipmentChanged:Fire(player, payload)
-	sendNotification(player, "Floater unequipped!", "info")
-	return true
+	-- Floaters cannot be unequipped. Players must swap to a different floater instead.
+	sendNotification(player, "Floater cannot be unequipped! Swap to another floater instead.", "warning")
+	return false
 end
 
 function RodShopService.Client:GetShopData(player)
