@@ -41,7 +41,74 @@ local Colors = {
 
 local FishDiscoveryController = Knit.CreateController({ Name = "FishDiscoveryController", _trove = Janitor.new() })
 
-local function showSimpleNotification(fishData, quantity, weightInfo, isNewDiscovery)
+local function setupViewportModel(viewport, fishID)
+	local FMF = RS:FindFirstChild("FishModels") or (RS:FindFirstChild("Models") and RS.Models:FindFirstChild("Fish"))
+	if not FMF then return false end
+	
+	local function findFish(folder, fid)
+		if not folder then return nil end
+		local d = folder:FindFirstChild(fid); if d then return d end
+		for _, sub in ipairs(folder:GetChildren()) do 
+			if sub:IsA("Folder") or sub:IsA("Model") then 
+				local f = sub:FindFirstChild(fid)
+				if f then return f end 
+			end 
+		end
+		return nil
+	end
+	
+	local fm = findFish(FMF, fishID)
+	if not fm then return false end
+	
+	local wm = Instance.new("WorldModel")
+	wm.Parent = viewport
+	
+	local cm = fm:Clone()
+	cm.Parent = wm
+	
+	if cm:IsA("Model") then 
+		cm:PivotTo(CFrame.new(0, 0, 0)) 
+	elseif cm:IsA("BasePart") then 
+		cm.CFrame = CFrame.new(0, 0, 0) 
+	end
+	
+	local ms = cm:GetExtentsSize()
+	local md = math.max(ms.X, ms.Y, ms.Z)
+	local dist = (md / 2) / math.tan(math.rad(32.5)) * 1.15
+	
+	local cam = Instance.new("Camera")
+	cam.FieldOfView = 65
+	cam.CFrame = CFrame.new(Vector3.new(dist * 0.8, md * 0.15, dist * 0.9), Vector3.new(0, 0, 0))
+	cam.Parent = viewport
+	viewport.CurrentCamera = cam
+	
+	-- Clear any existing lighting elements in the viewport to avoid duplicates
+	for _, child in ipairs(cam:GetChildren()) do
+		if child:IsA("Light") then
+			child:Destroy()
+		end
+	end
+	
+	-- Add a proper PointLight parented to the camera to illuminate the model beautifully
+	local ambient = Instance.new("PointLight")
+	ambient.Color = Color3.fromRGB(255, 255, 255)
+	ambient.Brightness = 3.0
+	ambient.Range = md * 6
+	ambient.Parent = cam
+
+	task.spawn(function() 
+		while viewport.Parent do 
+			if cm and cm.Parent then 
+				cm:PivotTo(cm:GetPivot() * CFrame.Angles(0, math.rad(0.8), 0)) 
+			end
+			task.wait(0.016) 
+		end 
+	end)
+	
+	return true
+end
+
+local function showSimpleNotification(fishID, fishData, quantity, weightInfo, isNewDiscovery)
 	if type(fishData) ~= "table" then return end
 	quantity = tonumber(quantity) or 1
 
@@ -111,7 +178,7 @@ local function showSimpleNotification(fishData, quantity, weightInfo, isNewDisco
 	header.Position = UDim2.new(0, 24, 0, 20)
 	header.BackgroundTransparency = 1
 	header.Font = Enum.Font.GothamBlack
-	header.Text = isNewDiscovery and "NEW DISCOVERY!" or "IKAN DIDAPAT!"
+	header.Text = isNewDiscovery and "NEW DISCOVERY!" or "FISH CAUGHT!"
 	header.TextColor3 = rarityColor
 	header.TextScaled = true
 	header.Parent = card
@@ -135,15 +202,32 @@ local function showSimpleNotification(fishData, quantity, weightInfo, isNewDisco
 	imageStroke.Transparency = 0.25
 	imageStroke.Parent = imageFrame
 
-	local fishImage = Instance.new("ImageLabel")
-	fishImage.Name = "FishImage"
-	fishImage.AnchorPoint = Vector2.new(0.5, 0.5)
-	fishImage.Position = UDim2.new(0.5, 0, 0.5, 0)
-	fishImage.Size = UDim2.new(0.82, 0, 0.82, 0)
-	fishImage.BackgroundTransparency = 1
-	fishImage.ScaleType = Enum.ScaleType.Fit
-	fishImage.Image = (fishData.ImageID and fishData.ImageID ~= "" and fishData.ImageID) or FishConfig.DefaultImageID
-	fishImage.Parent = imageFrame
+	-- Setup high fidelity 3D ViewportFrame if model is available, otherwise fall back to 2D image
+	local viewport = Instance.new("ViewportFrame")
+	viewport.Name = "FishViewport"
+	viewport.AnchorPoint = Vector2.new(0.5, 0.5)
+	viewport.Position = UDim2.new(0.5, 0, 0.5, 0)
+	viewport.Size = UDim2.new(0.9, 0, 0.9, 0)
+	viewport.BackgroundTransparency = 1
+	viewport.Parent = imageFrame
+
+	local hasModel = false
+	if fishID then
+		hasModel = setupViewportModel(viewport, fishID)
+	end
+
+	if not hasModel then
+		viewport:Destroy()
+		local fishImage = Instance.new("ImageLabel")
+		fishImage.Name = "FishImage"
+		fishImage.AnchorPoint = Vector2.new(0.5, 0.5)
+		fishImage.Position = UDim2.new(0.5, 0, 0.5, 0)
+		fishImage.Size = UDim2.new(0.82, 0, 0.82, 0)
+		fishImage.BackgroundTransparency = 1
+		fishImage.ScaleType = Enum.ScaleType.Fit
+		fishImage.Image = (fishData.ImageID and fishData.ImageID ~= "" and fishData.ImageID) or FishConfig.DefaultImageID
+		fishImage.Parent = imageFrame
+	end
 
 	local nameLabel = Instance.new("TextLabel")
 	nameLabel.Name = "NameLabel"
@@ -216,7 +300,7 @@ local function showNewDiscoveryBanner(fishID, fishData, quantity, weightInfo)
 	local rarityColor = Colors[fishData.Rarity] or Colors.Common
 	local bannerTemplate = playerGui:WaitForChild("NewFishDiscovery", 10)
 	if not bannerTemplate then
-		showSimpleNotification(fishData, quantity, weightInfo, true)
+		showSimpleNotification(fishID, fishData, quantity, weightInfo, true)
 		return
 	end
 	bannerTemplate.Enabled = true
@@ -239,28 +323,8 @@ local function showNewDiscoveryBanner(fishID, fishData, quantity, weightInfo)
 	if weightInfo and weightInfo.WeightFormatted and weightInfo.WeightFormatted ~= "" then wt = "⚖️ Weight: "..weightInfo.WeightFormatted end
 	mc:WaitForChild("PowerBadge").Text = wt
 
-	-- 3D model
-	local FMF = RS:FindFirstChild("FishModels") or (RS:FindFirstChild("Models") and RS.Models:FindFirstChild("Fish"))
-	if FMF then
-		local function findFish(folder, fid)
-			if not folder then return nil end
-			local d = folder:FindFirstChild(fid); if d then return d end
-			for _, sub in ipairs(folder:GetChildren()) do if sub:IsA("Folder") or sub:IsA("Model") then local f = sub:FindFirstChild(fid); if f then return f end end end
-			return nil
-		end
-		local fm = findFish(FMF, fishID)
-		if fm then
-			local wm = Instance.new("WorldModel"); wm.Parent = viewport
-			local cm = fm:Clone(); cm.Parent = wm
-			if cm:IsA("Model") then cm:PivotTo(CFrame.new(0,0,0)) elseif cm:IsA("BasePart") then cm.CFrame = CFrame.new(0,0,0) end
-			local ms = cm:GetExtentsSize(); local md = math.max(ms.X, ms.Y, ms.Z)
-			local dist = (md/2)/math.tan(math.rad(32.5))*1.15
-			local cam = Instance.new("Camera"); cam.FieldOfView = 65
-			cam.CFrame = CFrame.new(Vector3.new(dist*0.8, md*0.15, dist*0.9), Vector3.new(0,0,0))
-			cam.Parent = viewport; viewport.CurrentCamera = cam
-			task.spawn(function() while viewport.Parent do if cm and cm.Parent then cm:PivotTo(cm:GetPivot()*CFrame.Angles(0,math.rad(0.8),0)) end; task.wait(0.016) end end)
-		end
-	end
+	-- Setup 3D model in discovery viewport using our high fidelity function
+	setupViewportModel(viewport, fishID)
 
 	TweenService:Create(backdrop, TweenInfo.new(0.5), {BackgroundTransparency=0.4}):Play()
 	card.Size = UDim2.new(0,0,0,0); card.Visible = true
@@ -285,7 +349,7 @@ function FishDiscoveryController:KnitStart()
 		if data.IsNewDiscovery then
 			showNewDiscoveryBanner(data.FishID, data.FishData, data.Quantity, {Weight=data.Weight, WeightFormatted=data.WeightFormatted, WeightTier=data.WeightTier, StandardWeight=data.StandardWeight})
 		else
-			showSimpleNotification(data.FishData, data.Quantity, {Weight=data.Weight, WeightFormatted=data.WeightFormatted, WeightTier=data.WeightTier, StandardWeight=data.StandardWeight}, false)
+			showSimpleNotification(data.FishID, data.FishData, data.Quantity, {Weight=data.Weight, WeightFormatted=data.WeightFormatted, WeightTier=data.WeightTier, StandardWeight=data.StandardWeight}, false)
 		end
 	end))
 	print("[FISH DISCOVERY CONTROLLER] Started")
