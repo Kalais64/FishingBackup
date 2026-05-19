@@ -153,6 +153,7 @@ local BAIT_LINE_LENGTH = 5
 local Cooldown = 1
 
 local afkMode = false -- Control ON/OFF AFK mode
+local toggleAfkMode = nil -- Forward declaration for button UI
 
 -- UI tracking to prevent throwing when UI is open
 local isAnyUIOpen = false
@@ -2440,7 +2441,7 @@ createRetrieveButtonUI = function()
 	retrieveButton.Size = UDim2.new(1, 0, 1, 0)
 	retrieveButton.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
 	retrieveButton.BorderSizePixel = 0
-	retrieveButton.Text = "TARIK"
+	retrieveButton.Text = "CANCEL"
 	retrieveButton.TextColor3 = Color3.fromRGB(255, 255, 255)
 	retrieveButton.Font = Enum.Font.GothamMedium
 	retrieveButton.TextSize = 14
@@ -2478,13 +2479,17 @@ createRetrieveButtonUI = function()
 	-- Button click handler
 	retrieveButton.MouseButton1Click:Connect(function()
 		if currentFloater and not isPulling and not isRetrieving then
-			isFloating = false
-			isFishing = false
-			if bobConnection then
-				bobConnection:Disconnect()
-				bobConnection = nil
+			if afkMode then
+				toggleAfkMode()
+			else
+				isFloating = false
+				isFishing = false
+				if bobConnection then
+					bobConnection:Disconnect()
+					bobConnection = nil
+				end
+				retrieveFloater()
 			end
-			retrieveFloater()
 		end
 	end)
 end
@@ -2856,6 +2861,7 @@ local function cancelFishing()
 			end)
 		end
 		
+		pcall(cleanupPullingState)
 		cleanupFishing()
 		isRetrieving = false
 		isFishing = false
@@ -2959,7 +2965,7 @@ end
 _G.ForceBossPulling = forceBossPulling
 
 -- Toggle AFK function for button
-local function toggleAfkMode()
+toggleAfkMode = function()
 	afkMode = not afkMode
 	_G.afkMode = afkMode
 	
@@ -3074,6 +3080,7 @@ local function toggleAfkMode()
 		savedPlayerRotation = nil
 		
 		stopAfkLoop()
+		cancelFishing()
 	end
 	
 	return afkMode
