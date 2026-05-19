@@ -57,6 +57,25 @@ local lastEventTime = 0; local isRageMode = false; local rageEndTime = 0
 
 local function getReadyCount() local n=0; for p in pairs(readyPlayers) do if p and p.Parent then n+=1 end end; return n end
 local function getParticipantCount() local n=0; for p in pairs(activeParticipants) do if p and p.Parent then n+=1 end end; return n end
+
+local function broadcastReadyStatus(self)
+	if not currentBossConfig then return end
+	local minP = currentBossConfig.MinPlayers or 3
+	local readyCount = getReadyCount()
+	if BossFishConfig.DebugMode and readyCount > 0 then
+		readyCount = math.max(readyCount, minP)
+	end
+	local data = {
+		ReadyCount = readyCount,
+		MinPlayers = minP,
+		MaxPlayers = BossFishConfig.MaxPlayers or 10,
+		BossName = currentBossName,
+	}
+	for _, p in ipairs(Players:GetPlayers()) do
+		self.Client.EventReadyUpdate:Fire(p, data)
+	end
+end
+
 local function refreshFishTool(player, fishId)
 	if not player or type(fishId) ~= "string" or not FishConfig.Fish[fishId] then return end
 	pcall(function()
@@ -96,10 +115,12 @@ function BossFishEventService.Client:FishMonsterReady(player)
 	local rodPower = 10
 	pcall(function() local rid = DataHandler:Get(player, "EquippedRod"); if rid and FishingRodConfig.Rods[rid] then rodPower = FishingRodConfig.Rods[rid].Power or 10 end end)
 	readyPlayers[player] = rodPower
+	broadcastReadyStatus(self.Server)
 end
 
 function BossFishEventService.Client:QuitParticipate(player)
 	readyPlayers[player] = nil; activeParticipants[player] = nil
+	broadcastReadyStatus(self.Server)
 end
 
 function BossFishEventService.Client:PlayerTap(player)
@@ -108,6 +129,10 @@ function BossFishEventService.Client:PlayerTap(player)
 	local now = tick(); if (now - (pData.LastTapTime or 0)) < 0.1 then return end
 	pData.LastTapTime = now
 	local dmg = pData.RodPower * (isRageMode and 0.5 or 1)
+	if BossFishConfig.DebugMode then
+		local bossHealth = currentBossConfig.Health or 5000
+		dmg = bossHealth * 0.018
+	end
 	pData.Contribution = (pData.Contribution or 0) + dmg
 	currentProgress += dmg
 end
@@ -116,7 +141,7 @@ function BossFishEventService.Client:DebugTrigger(player, bossName)
 	if not BossFishConfig.DebugMode then return end
 	if not ServerAdminConfig:IsAdmin(player) then return end
 	if bossName ~= nil and type(bossName) ~= "string" then return end
-	self.Server:TriggerEvent(bossName or "Leviathan")
+	self.Server:TriggerEvent(bossName or "Limadon")
 end
 
 function BossFishEventService:TriggerEvent(bossName)
@@ -128,9 +153,23 @@ function BossFishEventService:TriggerEvent(bossName)
 	if #pts==0 then return end
 	currentEventPoint = pts[math.random(#pts)]; currentBossConfig = cfg; currentBossName = bossName
 	currentState = BossFishConfig.States.ANNOUNCING; eventStartTime = tick()
-	local pos = currentEventPoint.Position - Vector3.new(0,8,0); local c = cfg.Color
+	local pos = currentEventPoint.Position - Vector3.new(0,8,0)
+	local c = cfg.Color
+	local ac = cfg.AccentColor or Color3.fromRGB(255, 255, 255)
 	for _, p in ipairs(Players:GetPlayers()) do
-		self.Client.EventAnnounce:Fire(p, {BossName=bossName, BossDisplayName=cfg.DisplayName, EventPosition={pos.X,pos.Y,pos.Z}, EventRadius=BossFishConfig.EventRadius, MinPlayers=cfg.MinPlayers})
+		self.Client.EventAnnounce:Fire(p, {
+			BossName = bossName,
+			BossDisplayName = cfg.DisplayName,
+			BossDescription = cfg.Description or "",
+			BossIcon = cfg.Icon or "👾",
+			BossDifficulty = cfg.Difficulty or 1,
+			BossColor = {c.R, c.G, c.B},
+			BossAccentColor = {ac.R, ac.G, ac.B},
+			EventPosition = {pos.X, pos.Y, pos.Z},
+			EventRadius = BossFishConfig.EventRadius,
+			GatherTime = BossFishConfig.GatherTime or 120,
+			MinPlayers = cfg.MinPlayers or 3,
+		})
 	end
 	NotificationServer:SendToAll({Message=cfg.DisplayName.." terdeteksi!", Type="warning", Duration=12, Icon=cfg.Icon, CustomColor=cfg.Color})
 	task.delay(3, function() if currentState==BossFishConfig.States.ANNOUNCING then currentState=BossFishConfig.States.GATHERING end end)
@@ -149,19 +188,144 @@ function BossFishEventService:KnitStart()
 				if #bosses > 0 then self:TriggerEvent(bosses[math.random(#bosses)]) end
 			end
 		elseif currentState == BossFishConfig.States.GATHERING then
-			-- Check ready count etc
+			local readyCount = getReadyCount()
+			local minP = currentBossConfig.MinPlayers or 3
+			if BossFishConfig.DebugMode and readyCount > 0 then
+				readyCount = math.max(readyCount, minP)
+			end
+			if readyCount >= minP then
+				if not readyCountdownActive then
+					readyCountdownActive = true
+					readyCountdownEnd = tick() + (BossFishConfig.ReadyCountdown or 5)
+				elseif tick() >= readyCountdownEnd then
+					readyCountdownActive = false
+					currentState = BossFishConfig.States.WAITING_BITE
+					local pos = currentEventPoint.Position
+					for player, rodPower in pairs(readyPlayers) do
+						if player and player.Parent then
+							activeParticipants[player] = {
+								RodPower = rodPower,
+								Contribution = 0,
+								LastTapTime = 0,
+							}
+							self.Client.EventCastSync:Fire(player, {
+								TargetPosition = {pos.X, pos.Y, pos.Z},
+								BossName = currentBossName,
+							})
+						end
+					end
+					-- Bite wait (brief delay before pull)
+					task.delay(2, function()
+						if currentState == BossFishConfig.States.WAITING_BITE then
+							currentState = BossFishConfig.States.PULLING
+							currentProgress = 0
+							pullStartTime = tick()
+							local bossHP = currentBossConfig.Health or 5000
+							local pullTime = currentBossConfig.PullTime or 30
+							local c = currentBossConfig.Color
+							for _, p in ipairs(Players:GetPlayers()) do
+								self.Client.EventBiteAlert:Fire(p, { BossName = currentBossName })
+							end
+							task.wait(0.5)
+							for _, p in ipairs(Players:GetPlayers()) do
+								self.Client.EventStart:Fire(p, {
+									BossName = currentBossName,
+									BossHealth = bossHP,
+									PullTime = pullTime,
+									ParticipantCount = getParticipantCount(),
+									BossColor = {c.R, c.G, c.B},
+									BossIcon = currentBossConfig.Icon or "👾",
+									EventPosition = {pos.X, pos.Y, pos.Z},
+								})
+							end
+						end
+					end)
+				end
+			end
 		elseif currentState == BossFishConfig.States.PULLING then
 			local bossHP = currentBossConfig.Health or 5000
-			currentProgress = math.max(0, currentProgress - (BossFishConfig.DecayRate or 5) * 0.1)
-			local pct = math.clamp(currentProgress/bossHP, 0, 1)
-			for _, p in ipairs(Players:GetPlayers()) do
-				self.Client.EventProgressUpdate:Fire(p, {Progress=pct, CurrentHP=currentProgress, MaxHP=bossHP, ParticipantCount=getParticipantCount()})
+			local pullTime = currentBossConfig.PullTime or 30
+			local elapsed = tick() - pullStartTime
+
+			-- Time expired fail condition
+			if elapsed >= pullTime then
+				currentState = BossFishConfig.States.FAILED
+				for _, p in ipairs(Players:GetPlayers()) do
+					self.Client.EventEnd:Fire(p, {State="failed", Reason="time_expired", BossName=currentBossName})
+				end
+				lastEventTime = tick()
+				resetEvent(self)
+				return
 			end
+
+			-- Apply decay rate
+			local decayRate = BossFishConfig.DecayRate or 15
+			if BossFishConfig.DebugMode then
+				decayRate = 0 -- No decay leak during debug mode
+			end
+			currentProgress = math.max(0, currentProgress - (decayRate * 0.1))
+
+			local pct = math.clamp(currentProgress/bossHP, 0, 1)
+
+			-- Trigger 3D Monster Appearance
+			if not monsterHasAppeared and pct >= (BossFishConfig.MonsterAppearProgress or 0.01) then
+				monsterHasAppeared = true
+				local pos = currentEventPoint.Position
+				for _, p in ipairs(Players:GetPlayers()) do
+					self.Client.EventMonsterAppear:Fire(p, {
+						BossName = currentBossName,
+						ModelFolder = currentBossConfig.ModelFolder,
+						ModelScale = currentBossConfig.ModelScale or 1,
+						ModelOffset = {
+							currentBossConfig.ModelOffset.X,
+							currentBossConfig.ModelOffset.Y,
+							currentBossConfig.ModelOffset.Z
+						},
+						Animations = currentBossConfig.Animations or {},
+						AttackInterval = currentBossConfig.AttackInterval or {Min=5, Max=8},
+						VfxName = currentBossConfig.VfxName or "",
+						EventPosition = {pos.X, pos.Y, pos.Z},
+					})
+				end
+			end
+
+			for _, p in ipairs(Players:GetPlayers()) do
+				self.Client.EventProgressUpdate:Fire(p, {
+					Progress = pct,
+					CurrentHP = currentProgress,
+					MaxHP = bossHP,
+					TimeRemaining = math.max(0, pullTime - elapsed),
+					ParticipantCount = getParticipantCount()
+				})
+			end
+
+			-- Win condition
 			if currentProgress >= bossHP then
 				currentState = BossFishConfig.States.SUCCESS
 				distributeRewards(self)
-				for _, p in ipairs(Players:GetPlayers()) do self.Client.EventEnd:Fire(p, {State="success", BossName=currentBossName}) end
-				lastEventTime = tick(); resetEvent(self)
+				local stats = {}
+				for player, pData in pairs(activeParticipants) do
+					if player and player.Parent then
+						table.insert(stats, {
+							Name = player.Name,
+							UserId = player.UserId,
+							Contribution = math.floor(pData.Contribution or 0)
+						})
+					end
+				end
+				table.sort(stats, function(a,b) return a.Contribution > b.Contribution end)
+				for _, p in ipairs(Players:GetPlayers()) do
+					self.Client.EventEnd:Fire(p, {
+						State = "success",
+						BossName = currentBossName,
+						BossDisplayName = currentBossConfig.DisplayName,
+						BossColor = {currentBossConfig.Color.R, currentBossConfig.Color.G, currentBossConfig.Color.B},
+						Stats = stats,
+						TotalContrib = math.floor(currentProgress)
+					})
+				end
+				lastEventTime = tick()
+				resetEvent(self)
 			end
 		end
 	end))

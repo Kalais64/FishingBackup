@@ -71,6 +71,12 @@ function BoatDriveController:KnitStart()
 	driveBtn.AutoButtonColor = false; driveBtn.Parent = container
 	Instance.new("UICorner", driveBtn).CornerRadius = UDim.new(0,12)
 
+	local driveBtnStroke = Instance.new("UIStroke")
+	driveBtnStroke.Color = Color3.fromRGB(255, 255, 255)
+	driveBtnStroke.Thickness = 2.5
+	driveBtnStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	driveBtnStroke.Parent = driveBtn
+
 	local debounce = false
 	self._trove:Add(driveBtn.MouseButton1Click:Connect(function()
 		if debounce then return end

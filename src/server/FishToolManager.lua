@@ -12,50 +12,81 @@ end
 local FishConfig = modulesFolder and require(modulesFolder:WaitForChild("FishConfig", 10))
 local FishWeightConfig = modulesFolder and require(modulesFolder:WaitForChild("FishWeightConfig", 10))
 local DataHandler = require(script.Parent:WaitForChild("DataHandler"))
+local ConfigsFolder = script.Parent:FindFirstChild("Configs")
+local BossFishConfig = ConfigsFolder and require(ConfigsFolder:FindFirstChild("BossFishConfig"))
 
 local FishToolManager = {}
 
--- Helper: Search multiple locations for FishModels folder
-local function findFishModelsFolder()
+-- Helper: Search multiple locations for all model folders (including Monster Fish)
+local function findFishModelsFolders()
+	local folders = {}
 	local locations = {
+		ReplicatedStorage:FindFirstChild("Fish_Monster"),
 		ReplicatedStorage:FindFirstChild("FishModels"),
 		ReplicatedStorage:FindFirstChild("Models") and ReplicatedStorage.Models:FindFirstChild("Fish"),
 		ReplicatedStorage:FindFirstChild("Assets") and ReplicatedStorage.Assets:FindFirstChild("FishModels"),
 		ReplicatedStorage:FindFirstChild("FishingRods") and ReplicatedStorage.FishingRods:FindFirstChild("FishModels"),
+		workspace:FindFirstChild("Fish_Monster"),
 		workspace:FindFirstChild("FishModels"),
 	}
 	
 	for _, folder in ipairs(locations) do
-		if folder then
-			return folder
+		if folder and not table.find(folders, folder) then
+			table.insert(folders, folder)
 		end
 	end
 	
-	return nil
+	return folders
 end
 
-local FishModelsFolder = findFishModelsFolder()
+local FishModelsFolders = findFishModelsFolders()
 
 -- Helper: Search model in folder AND rarity sub-folders
 local function findFishModelRecursive(folder, fid)
 	if not folder then return nil end
+	
+	-- 1. Try finding exact by fid
 	local direct = folder:FindFirstChild(fid)
 	if direct then return direct end
 	
-	-- Check for name with spaces if it's the ID
+	-- 2. Try finding exact by fish name from FishConfig
 	local fishData = FishConfig and FishConfig.Fish and FishConfig.Fish[fid]
 	local fishName = fishData and fishData.Name or fid
 	if fishName ~= fid then
 		direct = folder:FindFirstChild(fishName)
 		if direct then return direct end
 	end
-	
+
+	-- 3. Try finding by BossFishConfig ModelFolder if fid is a boss reward
+	if BossFishConfig and BossFishConfig.Bosses then
+		for _, bossData in pairs(BossFishConfig.Bosses) do
+			if bossData.Rewards and bossData.Rewards.FishId == fid then
+				if bossData.ModelFolder then
+					direct = folder:FindFirstChild(bossData.ModelFolder)
+					if direct then return direct end
+				end
+			end
+		end
+	end
+
+	-- 4. Try case-insensitive exact or substring match in the folder's children
+	local lowerFid = fid:lower()
+	local lowerName = fishName:lower()
+	for _, child in ipairs(folder:GetChildren()) do
+		local lowerChildName = child.Name:lower()
+		if lowerChildName == lowerFid or lowerChildName == lowerName or lowerChildName == lowerName:gsub(" ", "_") or lowerChildName == lowerName:gsub(" ", "") then
+			return child
+		end
+	end
+
+	-- 5. Search in subfolders (e.g. rarity folders)
 	for _, sub in ipairs(folder:GetChildren()) do
 		if sub:IsA("Folder") or sub:IsA("Model") then
-			local found = sub:FindFirstChild(fid) or sub:FindFirstChild(fishName) or sub:FindFirstChild(fishName:gsub(" ", "_"))
+			local found = findFishModelRecursive(sub, fid)
 			if found then return found end
 		end
 	end
+	
 	return nil
 end
 
@@ -190,73 +221,100 @@ function FishToolManager.CreateFishTool(player, fishId, fishData, weight, instan
 	
 	local handle = nil
 	local fishBoundsSize = Vector3.new(1, 0.5, 1) -- fallback jika tidak ada model
-	local modelsFolder = FishModelsFolder or findFishModelsFolder()
 	
-	if modelsFolder then
-		local fishModel = findFishModelRecursive(modelsFolder, fishId)
+	-- Search in all resolved models folders (including Fish_Monster)
+	local folders = FishModelsFolders or findFishModelsFolders()
+	local fishModel = nil
+	for _, folder in ipairs(folders) do
+		fishModel = findFishModelRecursive(folder, fishId)
 		if fishModel then
-			local clonedAsset = fishModel:Clone()
-			
-			-- Remove any scripts or animations from the original asset
-			for _, descendant in ipairs(clonedAsset:GetDescendants()) do
-				if descendant:IsA("LuaSourceContainer") or descendant:IsA("Animation") then
-					descendant:Destroy()
-				end
+			break
+		end
+	end
+	
+	if fishModel then
+		local clonedAsset = fishModel:Clone()
+		
+		-- Remove any scripts or animations from the original asset
+		for _, descendant in ipairs(clonedAsset:GetDescendants()) do
+			if descendant:IsA("LuaSourceContainer") or descendant:IsA("Animation") then
+				descendant:Destroy()
 			end
+		end
+		
+		-- Create invisible handle
+		handle = Instance.new("Part")
+		handle.Name = "Handle"
+		handle.Size = Vector3.new(0.5, 0.4, 1.2)
+		handle.Transparency = 1
+		handle.CanCollide = false
+		handle.Anchored = false
+		handle.Massless = true
+		handle.CanQuery = false
+		handle.CanTouch = false
+		handle.CFrame = CFrame.new(0, 0, 0)
+		
+		if clonedAsset:IsA("Model") then
+			-- Ukur bounding box SEBELUM pivot, simpan ukurannya
+			local modelCF, modelSize = clonedAsset:GetBoundingBox()
 			
-			-- Create invisible handle
-			handle = Instance.new("Part")
-			handle.Name = "Handle"
-			handle.Size = Vector3.new(0.5, 0.4, 1.2)
-			handle.Transparency = 1
-			handle.CanCollide = false
-			handle.Anchored = false
-			handle.Massless = true
-			handle.CanQuery = false
-			handle.CanTouch = false
-			handle.CFrame = CFrame.new(0, 0, 0)
-			
-			if clonedAsset:IsA("Model") then
-				-- Ukur bounding box SEBELUM pivot, simpan ukurannya
-				local modelCF, modelSize = clonedAsset:GetBoundingBox()
-				fishBoundsSize = modelSize
+			-- Auto-scale if model is too large (like massive monster fish) so it fits nicely above head
+			local maxDimension = math.max(modelSize.X, modelSize.Y, modelSize.Z)
+			local targetMaxDim = 4.5
+			local scaleFactor = 1.0
+			if maxDimension > targetMaxDim then
+				scaleFactor = targetMaxDim / maxDimension
+				modelSize = modelSize * scaleFactor
+			end
+			fishBoundsSize = modelSize
 
-				-- Pivot model ke origin (0,0,0) - center bounding box tepat di handle
-				clonedAsset:PivotTo(CFrame.new(0, 0, 0))
-				
-				-- Collect parts and weld
-				for _, part in ipairs(clonedAsset:GetDescendants()) do
-					if part:IsA("BasePart") then
-						part.CanCollide = false
-						part.Anchored = false
-						part.Massless = true
-						
-						local weld = Instance.new("WeldConstraint")
-						weld.Part0 = handle
-						weld.Part1 = part
-						weld.Parent = part
-						
-						part.Parent = fishTool -- Parent to tool, not handle, for flat hierarchy
+			-- Pivot model ke origin (0,0,0) - center bounding box tepat di handle
+			clonedAsset:PivotTo(CFrame.new(0, 0, 0))
+			
+			-- Collect parts, scale them and weld
+			for _, part in ipairs(clonedAsset:GetDescendants()) do
+				if part:IsA("BasePart") then
+					part.CanCollide = false
+					part.Anchored = false
+					part.Massless = true
+					
+					-- Scale part size and relative offset position from origin
+					if scaleFactor ~= 1.0 then
+						part.Size = part.Size * scaleFactor
+						part.CFrame = CFrame.new(part.Position * scaleFactor) * (part.CFrame - part.Position)
 					end
+					
+					local weld = Instance.new("WeldConstraint")
+					weld.Part0 = handle
+					weld.Part1 = part
+					weld.Parent = part
+					
+					part.Parent = fishTool -- Parent to tool, not handle, for flat hierarchy
 				end
-				clonedAsset:Destroy()
-			else
-				-- Single part asset - ukur ukurannya
-				fishBoundsSize = clonedAsset.Size
-
-				clonedAsset.Name = "FishMesh"
-				clonedAsset.CanCollide = false
-				clonedAsset.Anchored = false
-				clonedAsset.Massless = true
-				
-				local weld = Instance.new("WeldConstraint")
-				weld.Part0 = handle
-				weld.Part1 = clonedAsset
-				weld.Parent = clonedAsset
-				
-				clonedAsset.CFrame = handle.CFrame
-				clonedAsset.Parent = fishTool
 			end
+			clonedAsset:Destroy()
+		else
+			-- Single part asset - ukur ukurannya
+			local maxDimension = math.max(clonedAsset.Size.X, clonedAsset.Size.Y, clonedAsset.Size.Z)
+			local targetMaxDim = 4.5
+			if maxDimension > targetMaxDim then
+				local scaleFactor = targetMaxDim / maxDimension
+				clonedAsset.Size = clonedAsset.Size * scaleFactor
+			end
+			fishBoundsSize = clonedAsset.Size
+
+			clonedAsset.Name = "FishMesh"
+			clonedAsset.CanCollide = false
+			clonedAsset.Anchored = false
+			clonedAsset.Massless = true
+			
+			local weld = Instance.new("WeldConstraint")
+			weld.Part0 = handle
+			weld.Part1 = clonedAsset
+			weld.Parent = clonedAsset
+			
+			clonedAsset.CFrame = handle.CFrame
+			clonedAsset.Parent = fishTool
 		end
 	end
 	
@@ -276,6 +334,7 @@ function FishToolManager.CreateFishTool(player, fishId, fishData, weight, instan
 			Legendary = Color3.fromRGB(255, 170, 30),
 			Mythic = Color3.fromRGB(255, 50, 100),
 			Secret = Color3.fromRGB(255, 230, 50),
+			Monster = Color3.fromRGB(200, 20, 20),
 		}
 		handle.Color = rarityColors[fishData.Rarity] or Color3.fromRGB(200, 200, 200)
 	end

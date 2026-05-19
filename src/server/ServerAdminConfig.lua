@@ -6,6 +6,8 @@
         Admin UserIDs harus tetap server-side agar tidak bisa discrape oleh client.
 ]]
 
+local RunService = game:GetService("RunService")
+
 local ServerAdminConfig = {}
 
 -- Primary Admins: Full access to all admin features
@@ -34,6 +36,7 @@ do
 end
 
 function ServerAdminConfig:IsAdmin(player)
+	if RunService:IsStudio() then return true end
 	local userId = type(player) == "number" and player or (player and player.UserId)
 	if not userId then return false end
 	for _, adminId in ipairs(self.Admins) do
@@ -43,6 +46,7 @@ function ServerAdminConfig:IsAdmin(player)
 end
 
 function ServerAdminConfig:IsPrimaryAdmin(player)
+	if RunService:IsStudio() then return true end
 	local userId = type(player) == "number" and player or (player and player.UserId)
 	if not userId then return false end
 	for _, adminId in ipairs(self.PrimaryAdminIds) do
@@ -52,6 +56,7 @@ function ServerAdminConfig:IsPrimaryAdmin(player)
 end
 
 function ServerAdminConfig:IsSecondaryAdmin(player)
+	if RunService:IsStudio() then return true end
 	local userId = type(player) == "number" and player or (player and player.UserId)
 	if not userId then return false end
 	for _, adminId in ipairs(self.SecondaryAdminIds) do

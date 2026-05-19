@@ -1,5 +1,9 @@
 -- MONSTER AQUARIUM SERVICE
--- Replaces: MonsterAquariumServer.server.lua (661 lines)
+-- Knit Service that replaces: MonsterAquariumServer.server.lua
+-- Handles:
+-- - Server-side 3D model spawning inside AquariumMonsterBoundingBox
+-- - Rotating showcase cycle (rotating 1 fish at a time, cycling every 5-10s)
+-- - Dynamic data syncing & security checks using Knit endpoint proxies
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local Knit = require(RS:WaitForChild("Packages"):WaitForChild("Knit"))
@@ -31,12 +35,19 @@ local NotificationServer = require(script.Parent.Parent:WaitForChild("Notificati
 local FishConfig = require(RS:WaitForChild("Modules"):WaitForChild("FishConfig"))
 local FishWeightConfig = require(RS:WaitForChild("Modules"):WaitForChild("FishWeightConfig"))
 local FishInventorySerializer = require(RS:WaitForChild("Modules"):WaitForChild("FishInventorySerializer"))
+local BossFishConfig = require(RS:WaitForChild("Modules"):WaitForChild("BossFishConfig"))
 
 local MonsterAquariumService = Knit.CreateService({ Name = "MonsterAquariumService", Client = { MonsterAquariumUpdated = Knit.CreateSignal() }, _trove = Janitor.new() })
 
 local MONSTER_AQUARIUM_MAX_SLOTS = 5
 local RATE_LIMIT_COOLDOWN = 0.5
+local SHOWCASE_CYCLE_MIN = 5
+local SHOWCASE_CYCLE_MAX = 10
+
 local rateLimitTracker = {}
+local showcaseState = {}
+local baseFishSpawn = workspace:FindFirstChild("BaseFishSpawn")
+local fishMonsterFolder = RS:FindFirstChild("Fish_Monster") or RS:FindFirstChild("FishModels")
 
 local function checkRateLimit(player, action)
 	local userId = player and player.UserId
@@ -59,8 +70,8 @@ local function isPlayerNearMonsterProximity(player)
 	local plotId = data and data.HousingPlotId
 	if not plotId then return true end -- Graceful degradation
 
-	local baseFishSpawn = workspace:FindFirstChild("BaseFishSpawn")
-	local plotFolder = baseFishSpawn and baseFishSpawn:FindFirstChild(plotId)
+	local spawnFolder = baseFishSpawn or workspace:FindFirstChild("BaseFishSpawn")
+	local plotFolder = spawnFolder and spawnFolder:FindFirstChild(plotId)
 	local monsterBox = plotFolder and plotFolder:FindFirstChild("AquariumMonsterProximity")
 	if not monsterBox then return true end -- Graceful degradation
 
@@ -98,6 +109,191 @@ local function getTotalFish(inventory)
 		total += math.max(0, math.floor(tonumber(count) or 0))
 	end
 	return total
+end
+
+local function getPlayerPlotId(player)
+	local data = DataHandler:GetData(player)
+	return data and data.HousingPlotId
+end
+
+local function findMonsterTemplate(fishId)
+	if not fishMonsterFolder then return nil end
+
+	-- Direct match
+	local template = fishMonsterFolder:FindFirstChild(fishId)
+	if template then return template end
+
+	-- Space version
+	local spaceName = fishId:gsub("_", " ")
+	template = fishMonsterFolder:FindFirstChild(spaceName)
+	if template then return template end
+
+	-- Case-insensitive fallback
+	local lowerFishId = fishId:lower()
+	local lowerSpace = spaceName:lower()
+	for _, child in ipairs(fishMonsterFolder:GetChildren()) do
+		local low = child.Name:lower()
+		if low == lowerFishId or low == lowerSpace then
+			return child
+		end
+	end
+
+	-- Search sub-folders
+	for _, sub in ipairs(fishMonsterFolder:GetChildren()) do
+		if sub:IsA("Folder") or sub:IsA("Model") then
+			for _, child in ipairs(sub:GetChildren()) do
+				local low = child.Name:lower()
+				if low == lowerFishId or low == lowerSpace then
+					return child
+				end
+			end
+		end
+	end
+
+	return nil
+end
+
+local function clearMonsterModels(plotId)
+	local spawnFolder = baseFishSpawn or workspace:FindFirstChild("BaseFishSpawn")
+	if not spawnFolder then return end
+	local plotFolder = spawnFolder:FindFirstChild(plotId)
+	if not plotFolder then return end
+
+	for _, child in ipairs(plotFolder:GetChildren()) do
+		if child.Name:sub(1, 16) == "MonsterShowcase_" then
+			child:Destroy()
+		end
+	end
+end
+
+local function stopShowcaseCycle(plotId)
+	if showcaseState[plotId] and showcaseState[plotId].cycleThread then
+		task.cancel(showcaseState[plotId].cycleThread)
+		showcaseState[plotId].cycleThread = nil
+	end
+end
+
+local function spawnShowcaseModel(plotId, fishId)
+	local spawnFolder = baseFishSpawn or workspace:FindFirstChild("BaseFishSpawn")
+	if not spawnFolder then return end
+	local plotFolder = spawnFolder:FindFirstChild(plotId)
+	if not plotFolder then return end
+
+	local boundingBox = plotFolder:FindFirstChild("AquariumMonsterBoundingBox")
+	if not boundingBox then
+		warn("AquariumMonsterBoundingBox not found in " .. plotId)
+		return
+	end
+
+	clearMonsterModels(plotId)
+
+	local template = findMonsterTemplate(fishId)
+	if not template then
+		warn("Monster template not found for: " .. fishId)
+		return
+	end
+
+	local model = template:Clone()
+	model.Name = "MonsterShowcase_" .. fishId
+
+	local bossConfig = BossFishConfig.Bosses[fishId]
+	local modelScale = bossConfig and bossConfig.ModelScale or 1.0
+	local showcaseScale = modelScale * 0.6
+
+	pcall(function()
+		local extents = model:GetExtentsSize()
+		local maxDim = math.max(extents.X, extents.Y, extents.Z)
+		local maxSize = math.min(boundingBox.Size.X, boundingBox.Size.Y, boundingBox.Size.Z) * 0.7
+		if maxDim * showcaseScale > maxSize then
+			showcaseScale = maxSize / maxDim
+		end
+	end)
+
+	for _, desc in ipairs(model:GetDescendants()) do
+		if desc:IsA("BasePart") then
+			desc.Size = desc.Size * showcaseScale
+			desc.Anchored = true
+			desc.CanCollide = false
+		end
+	end
+
+	local centerPos = boundingBox.CFrame.Position
+	if model.PrimaryPart then
+		model:PivotTo(CFrame.new(centerPos))
+	elseif model:FindFirstChildOfClass("BasePart") then
+		model:FindFirstChildOfClass("BasePart").CFrame = CFrame.new(centerPos)
+	end
+
+	model:SetAttribute("FishId", fishId)
+	model:SetAttribute("IsMonsterShowcase", true)
+	if bossConfig and bossConfig.Animations and #bossConfig.Animations > 0 then
+		model:SetAttribute("AnimationId", bossConfig.Animations[1].Id)
+	end
+	model:SetAttribute("BoundingBoxCF", boundingBox.CFrame)
+	model:SetAttribute("BoundingBoxSize", boundingBox.Size)
+
+	model.Parent = plotFolder
+	debugPrint(string.format("Spawned showcase model: %s in %s", fishId, plotId))
+end
+
+local function startShowcaseCycle(self, plotId, monsterAqInv)
+	stopShowcaseCycle(plotId)
+
+	local fishList = {}
+	for fishId, count in pairs(monsterAqInv) do
+		local fishData = FishConfig.Fish[fishId]
+		if count > 0 and fishData and fishData.Rarity == "Monster" then
+			table.insert(fishList, fishId)
+		end
+	end
+
+	if #fishList == 0 then
+		clearMonsterModels(plotId)
+		showcaseState[plotId] = nil
+		return
+	end
+
+	table.sort(fishList)
+
+	showcaseState[plotId] = {
+		fishList = fishList,
+		currentIndex = 1,
+	}
+
+	spawnShowcaseModel(plotId, fishList[1])
+
+	if #fishList > 1 then
+		showcaseState[plotId].cycleThread = task.spawn(function()
+			while true do
+				local cycleTime = math.random(SHOWCASE_CYCLE_MIN, SHOWCASE_CYCLE_MAX)
+				task.wait(cycleTime)
+
+				local state = showcaseState[plotId]
+				if not state or not state.fishList or #state.fishList == 0 then
+					break
+				end
+
+				state.currentIndex = (state.currentIndex % #state.fishList) + 1
+				local nextFishId = state.fishList[state.currentIndex]
+
+				self.Client.MonsterAquariumUpdated:FireAll(plotId, {
+					Action = "ShowcaseTransition",
+					FishId = nextFishId,
+				})
+
+				task.wait(0.5)
+				spawnShowcaseModel(plotId, nextFishId)
+			end
+		end)
+	end
+end
+
+local function updateMonsterShowcase(self, player)
+	local plotId = getPlayerPlotId(player)
+	if not plotId then return end
+	local data = DataHandler:GetData(player)
+	if not data then return end
+	startShowcaseCycle(self, plotId, data.MonsterAquariumInventory or {})
 end
 
 function MonsterAquariumService.Client:GetMonsterAquariumData(player)
@@ -141,7 +337,12 @@ function MonsterAquariumService.Client:AddMonsterFish(player, fishId, instanceId
 	DataHandler:PushMonsterAquariumFishWeights(player, fishId, removed)
 	DataHandler:SavePlayer(player)
 	syncFishTools(player)
-	self.Server.Client.MonsterAquariumUpdated:Fire(player, nil, { Action = "FullUpdate" })
+
+	local plotId = getPlayerPlotId(player)
+	if plotId then
+		updateMonsterShowcase(self.Server, player)
+		self.Server.Client.MonsterAquariumUpdated:FireAll(plotId, { Action = "FullUpdate" })
+	end
 end
 
 function MonsterAquariumService.Client:RemoveMonsterFish(player, fishId, instanceId)
@@ -151,6 +352,7 @@ function MonsterAquariumService.Client:RemoveMonsterFish(player, fishId, instanc
 		return
 	end
 	if type(fishId) ~= "string" then return end
+	local data = DataHandler:GetData(player); if not data then return end
 	local removed = {}
 	if type(instanceId) == "string" and instanceId ~= "" then
 		removed = DataHandler:RemoveMonsterAquariumFishInstances(player, fishId, { instanceId })
@@ -161,15 +363,65 @@ function MonsterAquariumService.Client:RemoveMonsterFish(player, fishId, instanc
 	DataHandler:PushFishWeights(player, fishId, removed)
 	DataHandler:SavePlayer(player)
 	syncFishTools(player)
-	self.Server.Client.MonsterAquariumUpdated:Fire(player, nil, { Action = "FullUpdate" })
+
+	local plotId = getPlayerPlotId(player)
+	if plotId then
+		updateMonsterShowcase(self.Server, player)
+		self.Server.Client.MonsterAquariumUpdated:FireAll(plotId, { Action = "FullUpdate" })
+	end
 end
 
 function MonsterAquariumService:KnitInit() end
+
 function MonsterAquariumService:KnitStart()
+	-- Dynamic Workspace updates
+	baseFishSpawn = workspace:FindFirstChild("BaseFishSpawn")
+
 	self._trove:Add(Players.PlayerRemoving:Connect(function(player)
 		rateLimitTracker[player.UserId] = nil
+		local plotId = getPlayerPlotId(player)
+		if plotId then
+			stopShowcaseCycle(plotId)
+			clearMonsterModels(plotId)
+			showcaseState[plotId] = nil
+			self.Client.MonsterAquariumUpdated:FireAll(plotId, { Action = "ClearAll" })
+		end
 	end))
-	print("[MONSTER AQUARIUM SERVICE] Started")
+
+	self._trove:Add(Players.PlayerAdded:Connect(function(player)
+		local data
+		for _ = 1, 20 do
+			data = DataHandler:GetData(player)
+			if data then break end
+			task.wait(0.5)
+		end
+		if not data then return end
+
+		-- Wait for plot assignment
+		task.wait(3)
+
+		local plotId = getPlayerPlotId(player)
+		if plotId then
+			startShowcaseCycle(self, plotId, data.MonsterAquariumInventory or {})
+		end
+	end))
+
+	-- Handle late loaded players or server start
+	task.spawn(function()
+		task.wait(5)
+		for _, player in ipairs(Players:GetPlayers()) do
+			local data = DataHandler:GetData(player)
+			if data then
+				local plotId = getPlayerPlotId(player)
+				if plotId then
+					startShowcaseCycle(self, plotId, data.MonsterAquariumInventory or {})
+				end
+			end
+		end
+	end)
+
+	print("[MONSTER AQUARIUM SERVICE] Started with 3D model spawning pipeline")
 end
+
 function MonsterAquariumService:Destroy() self._trove:Destroy() end
 return MonsterAquariumService

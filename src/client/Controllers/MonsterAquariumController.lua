@@ -166,6 +166,12 @@ local MonsterAquariumService = Knit.GetService("MonsterAquariumService")
 if not MonsterAquariumService then
     logErr("MonsterAquariumService not found!")
     -- Continue anyway - proximity prompts don't need remotes
+else
+    MonsterAquariumService.MonsterAquariumUpdated:Connect(function(...)
+        if refreshUI then
+            refreshUI(...)
+        end
+    end)
 end
 
 log("Knit service connected (proximity prompts will setup regardless)")
@@ -360,8 +366,8 @@ local function createFishCard(fishData, parent, isAquariumSide)
             actionBtn.TextColor3 = INV_TEXT
 
             actionBtn.MouseButton1Click:Connect(function()
-                if removeMonsterFishEvent then
-					removeMonsterFishEvent:FireServer(fishData.FishId, fishData.InstanceId)
+                if MonsterAquariumService then
+                    MonsterAquariumService:RemoveMonsterFish(fishData.FishId, fishData.InstanceId)
                     task.delay(0.3, refreshUI)
                 end
             end)
@@ -377,8 +383,8 @@ local function createFishCard(fishData, parent, isAquariumSide)
             actionBtn.TextColor3 = INV_TEXT
 
             actionBtn.MouseButton1Click:Connect(function()
-                if addMonsterFishEvent then
-					addMonsterFishEvent:FireServer(fishData.FishId, fishData.InstanceId)
+                if MonsterAquariumService then
+                    MonsterAquariumService:AddMonsterFish(fishData.FishId, fishData.InstanceId)
                     task.delay(0.3, refreshUI)
                 end
             end)
@@ -407,7 +413,7 @@ refreshUI = function()
     if not isOpen then return end
 
     local success, data = pcall(function()
-        return getMonsterAquariumDataFunc:InvokeServer()
+        return MonsterAquariumService:GetMonsterAquariumData()
     end)
 
     if not success or not data then return end
@@ -746,10 +752,24 @@ local function setupMonsterPromptForBase(baseModel)
     -- Wait for PlotId attribute (may be late due to streaming)
     local plotId = baseModel:GetAttribute("PlotId")
     if not plotId then
+        -- Watch for replication immediately
+        local conn
+        conn = baseModel:GetAttributeChangedSignal("PlotId"):Connect(function()
+            local currentPlotId = baseModel:GetAttribute("PlotId")
+            if currentPlotId then
+                conn:Disconnect()
+                setupMonsterPromptForBase(baseModel)
+            end
+        end)
+
+        -- Fallback check loop
         for _ = 1, 10 do
             task.wait(0.5)
             plotId = baseModel:GetAttribute("PlotId")
-            if plotId then break end
+            if plotId then 
+                if conn then conn:Disconnect() end
+                break 
+            end
         end
     end
     if not plotId then return false end
@@ -859,6 +879,15 @@ local function watchMonsterPromptPlot(plotFolder)
     if watchedMonsterPromptPlots[plotFolder] then return end
 
     watchedMonsterPromptPlots[plotFolder] = true
+
+    -- Handle already existing child immediately (prevents misses)
+    local existingProximity = plotFolder:FindFirstChild("AquariumMonsterProximity")
+    if existingProximity then
+        task.spawn(function()
+            retryMonsterPromptSetupForPlot(plotFolder.Name)
+        end)
+    end
+
     plotFolder.ChildAdded:Connect(function(child)
         if child.Name == "AquariumMonsterProximity" then
             task.delay(0.25, function()
@@ -915,34 +944,39 @@ local function setupProximityPrompts()
 
     log(string.format("%d/%d monster prompts configured (first pass)", successCount, #bases))
 
-    -- Retry failed bases
-    if #failedBases > 0 then
- log(string.format("Retrying %d failed bases...", #failedBases))
+    -- Stream-in Watcher: Watch for newly streamed-in / added models in workspace.Base folder
+    baseFolder.ChildAdded:Connect(function(child)
+        if child:IsA("Model") then
+            task.spawn(function()
+                setupMonsterPromptForBase(child)
+            end)
+        end
+    end)
 
-        task.spawn(function()
-            for retryAttempt = 1, 5 do
-                task.wait(3)
+    -- Continuous self-healing loop: guarantees prompt configuration under high lag/streaming issues
+    task.spawn(function()
+        while true do
+            task.wait(6)
+            if not baseFolder.Parent then break end
 
-                local stillFailed = {}
-                for _, baseModel in ipairs(failedBases) do
-                    if setupMonsterPromptForBase(baseModel) then
-                        successCount = successCount + 1
-                        log(string.format("Retry #%d: Monster prompt setup succeeded for %s",
-                            retryAttempt, baseModel:GetAttribute("PlotId") or baseModel.Name))
-                    else
-                        table.insert(stillFailed, baseModel)
+            for _, child in ipairs(baseFolder:GetChildren()) do
+                if child:IsA("Model") then
+                    local plotId = child:GetAttribute("PlotId")
+                    if plotId then
+                        local spawnFolder = getBaseFishSpawn()
+                        local plotFolder = spawnFolder and spawnFolder:FindFirstChild(plotId)
+                        local monsterBox = plotFolder and plotFolder:FindFirstChild("AquariumMonsterProximity")
+                        if monsterBox and monsterBox:IsA("BasePart") then
+                            local existingPrompt = monsterBox:FindFirstChildOfClass("ProximityPrompt")
+                            if not existingPrompt then
+                                setupMonsterPromptForBase(child)
+                            end
+                        end
                     end
                 end
-
-                failedBases = stillFailed
-
-                if #failedBases == 0 then
-                    log("All monster prompts successfully configured after retries!")
-                    break
-                end
             end
-        end)
-    end
+        end
+    end)
 end
 
 -- REMOTE EVENT LISTENERS (legacy remotes not created in Knit-based architecture)
