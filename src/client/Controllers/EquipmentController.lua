@@ -153,21 +153,6 @@ local tabFrame = mainPanel:WaitForChild("TabFrame")
 local rodsTabBtn = tabFrame:WaitForChild("RodsTab")
 local floatersTabBtn = tabFrame:WaitForChild("FloatersTab")
 
--- Pastikan FloatersTab memiliki UIStroke seperti RodsTab
-if not floatersTabBtn:FindFirstChildOfClass("UIStroke") then
-	local rodsStroke = rodsTabBtn:FindFirstChildOfClass("UIStroke")
-	if rodsStroke then
-		local stroke = rodsStroke:Clone()
-		stroke.Parent = floatersTabBtn
-	else
-		local stroke = Instance.new("UIStroke")
-		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-		stroke.Color = Color3.fromRGB(67, 181, 129)
-		stroke.Thickness = 2
-		stroke.Parent = floatersTabBtn
-	end
-end
-
 local contentFrame = mainPanel:WaitForChild("ContentFrame")
 local contentGrid = contentFrame:FindFirstChild("ContentGrid") or contentFrame:FindFirstChildOfClass("UIGridLayout")
 local statsBar = mainPanel:WaitForChild("StatsBar")
@@ -176,80 +161,6 @@ local equippedLabel = statsBar:WaitForChild("EquippedInfo")
 local templatesFolder = screenGui:WaitForChild("Templates")
 local rodCardTemplate = templatesFolder:WaitForChild("RodCardTemplate")
 local floaterCardTemplate = templatesFolder:WaitForChild("FloaterCardTemplate")
-
--- DYNAMIC: Update grid cell size based on panel size
-local columns = isMobile and 3 or 4
-local cellWidthScale = 1 / columns
-
-local function updateGridCellSize()
-	if not contentGrid then return end
-	local panelAbsSize = mainPanel.AbsoluteSize
-	local contentAbsSize = contentFrame.AbsoluteSize
-	
-	local cellWidth = (contentAbsSize.X / columns) - 8
-	local cellHeight = cellWidth * 1.55
-	cellHeight = math.clamp(cellHeight, 130, 230)
-	
-	contentGrid.CellSize = UDim2.new(cellWidthScale, -6, 0, cellHeight)
-end
-
-mainPanel:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateGridCellSize)
-task.spawn(function()
-	task.wait(0.1)
-	updateGridCellSize()
-end)
-
--- CLOSE BUTTON CONFIG
--- Ubah nilai di sini untuk menyesuaikan posisi dan ukuran tombol close
-local CLOSE_BTN_SIZE     = UDim2.new(0, 30, 0, 30) -- lebar x tinggi (pixel)
-local CLOSE_BTN_POSITION = UDim2.new(1, -8, 0, 8) -- kanan atas panel
-local CLOSE_BTN_ANCHOR   = Vector2.new(1, 0) -- (1,0) = anchor pojok kanan-atas button
-
--- CloseButton: paksa putih bersih menggunakan approach rekursif
--- CloseButton adalah ImageButton; warna icon = ImageColor3, bukan TextColor3
-task.defer(function()
-	-- Tunggu satu frame agar semua child siap
-	-- Pindahkan closeButton ke mainPanel agar bisa diposisikan di pojok kanan atas window
-	closeButton.Parent = mainPanel
-	closeButton.Size     = CLOSE_BTN_SIZE
-	closeButton.Position = CLOSE_BTN_POSITION
-	closeButton.AnchorPoint = CLOSE_BTN_ANCHOR
-	closeButton.ZIndex = 10
-	if closeButton:IsA("ImageButton") then
-		closeButton.ImageColor3 = Color3.fromRGB(255, 255, 255)
-		closeButton.ImageTransparency = 0
-	end
-	closeButton.AutoButtonColor = false
-	-- Disable SEMUA UIGradient dan UIStroke di seluruh descendant (bukan hanya direct children)
-	for _, desc in ipairs(closeButton:GetDescendants()) do
-		if desc:IsA("UIGradient") then
-			desc.Enabled = false
-		elseif desc:IsA("UIStroke") then
-			desc.Thickness = 0
-		elseif desc:IsA("TextLabel") or desc:IsA("TextButton") then
-			desc.TextColor3 = Color3.fromRGB(255, 255, 255)
-			desc.TextTransparency = 0
-		elseif desc:IsA("ImageLabel") or desc:IsA("ImageButton") then
-			desc.ImageColor3 = Color3.fromRGB(255, 255, 255)
-			desc.ImageTransparency = 0
-		end
-	end
-	-- Pastikan ZIndex lebih tinggi dari semua sibling di header agar tidak tertimpa
-	local maxZ = 0
-	for _, sib in ipairs(headerFrame:GetChildren()) do
-		if sib ~= closeButton and sib:IsA("GuiObject") and sib.ZIndex > maxZ then
-			maxZ = sib.ZIndex
-		end
-	end
-	closeButton.ZIndex = maxZ + 1
-end)
-
-closeButton.MouseEnter:Connect(function()
-	closeButton.BackgroundColor3 = Color3.fromRGB(200, 50, 55)
-end)
-closeButton.MouseLeave:Connect(function()
-	closeButton.BackgroundColor3 = COLORS.Danger
-end)
 
 
 
@@ -264,8 +175,6 @@ local function createRodCard(rodId, isEquipped)
 	local card = rodCardTemplate:Clone()
 	card.Visible = true
 	card.Name = "RodCard_" .. rodId
-	card.CardStroke.Color = isActuallyHeld and COLORS.Success or getRarityColor(rodConfig.Rarity)
-	card.CardStroke.Thickness = isActuallyHeld and 3 or 2
 	
 	local bottom = card:FindFirstChild("BottomContainer") or card
 	local imgContainer = card:FindFirstChild("ImageContainer") or card
@@ -290,54 +199,28 @@ local function createRodCard(rodId, isEquipped)
 	end
 	if rarityLabel then
 		rarityLabel.Text = rodConfig.Rarity:upper()
-		rarityLabel.TextColor3 = getRarityColor(rodConfig.Rarity)
 	end
 	
 	local rodPower = rodConfig.Power or 0
-	local pColor = COLORS.Common
-	if rodPower >= 200 then pColor = COLORS.Mythic
-	elseif rodPower >= 100 then pColor = COLORS.Legendary
-	elseif rodPower >= 50 then pColor = COLORS.Epic
-	elseif rodPower >= 20 then pColor = COLORS.Rare
-	end
 	
 	if powerBadge then
-		powerBadge.BackgroundColor3 = pColor:Lerp(Color3.fromRGB(0, 0, 0), 0.7)
-		local powerStroke = powerBadge:FindFirstChild("PowerStroke")
-		if powerStroke then
-			powerStroke.Color = pColor
-		end
 		local powerLabel = powerBadge:FindFirstChild("PowerLabel")
 		if powerLabel then
 			powerLabel.Text = "⚡ PULL POWER: " .. rodPower
-			powerLabel.TextColor3 = pColor
 		end
 	end
 	
 	-- Luck Badge
 	local rodLuck = rodConfig.LuckBonus or FishingRodConfig.RodLuckByRarity[rodConfig.Rarity] or 0
-	local luckColor = COLORS.Success
-	if rodLuck >= 40 then luckColor = COLORS.Mythic
-	elseif rodLuck >= 30 then luckColor = COLORS.Legendary
-	elseif rodLuck >= 15 then luckColor = COLORS.Epic
-	elseif rodLuck >= 8 then luckColor = COLORS.Rare
-	end
 	
 	if luckyBadge then
-		luckyBadge.BackgroundColor3 = luckColor:Lerp(Color3.fromRGB(0, 0, 0), 0.7)
-		local luckStroke = luckyBadge:FindFirstChild("LuckStroke") or luckyBadge:FindFirstChild("LuckyStroke")
-		if luckStroke then
-			luckStroke.Color = luckColor
-		end
 		local luckLabel = luckyBadge:FindFirstChild("LuckLabel") or luckyBadge:FindFirstChild("LuckyLabel")
 		if luckLabel then
 			luckLabel.Text = "🍀 LUCK: +" .. rodLuck .. "%"
-			luckLabel.TextColor3 = luckColor
 		end
 	end
 	
 	if actionButton then
-		actionButton.BackgroundColor3 = isActuallyHeld and COLORS.Danger or COLORS.Accent
 		local buttonLabel = actionButton:FindFirstChild("ButtonLabel")
 		if buttonLabel then
 			buttonLabel.Text = isActuallyHeld and "Unequip" or "Equip"
@@ -369,8 +252,6 @@ local function createFloaterCard(floaterId, isEquipped)
 	local card = floaterCardTemplate:Clone()
 	card.Visible = true
 	card.Name = "FloaterCard_" .. floaterId
-	card.CardStroke.Color = isEquipped and COLORS.Success or getRarityColor(floaterConfig.Rarity)
-	card.CardStroke.Thickness = isEquipped and 3 or 2
 	
 	local bottom = card:FindFirstChild("BottomContainer") or card
 	local imgContainer = card:FindFirstChild("ImageContainer") or card
@@ -394,49 +275,27 @@ local function createFloaterCard(floaterId, isEquipped)
 	end
 	if rarityLabel then
 		rarityLabel.Text = floaterConfig.Rarity:upper()
-		rarityLabel.TextColor3 = getRarityColor(floaterConfig.Rarity)
 	end
 	
 	-- Luck Badge
 	local floaterLuck = floaterConfig.LuckBonus or 0
-	local luckColor = COLORS.Success
-	if floaterLuck >= 75 then luckColor = COLORS.Mythic
-	elseif floaterLuck >= 40 then luckColor = COLORS.Legendary
-	elseif floaterLuck >= 25 then luckColor = COLORS.Epic
-	elseif floaterLuck >= 10 then luckColor = COLORS.Rare
-	end
 	
 	if luckyBadge then
-		luckyBadge.BackgroundColor3 = luckColor:Lerp(Color3.fromRGB(0, 0, 0), 0.7)
-		local luckStroke = luckyBadge:FindFirstChild("LuckStroke") or luckyBadge:FindFirstChild("LuckyStroke")
-		if luckStroke then
-			luckStroke.Color = luckColor
-		end
 		local luckLabel = luckyBadge:FindFirstChild("LuckLabel") or luckyBadge:FindFirstChild("LuckyLabel")
 		if luckLabel then
 			luckLabel.Text = "🍀 LUCK: +" .. floaterLuck .. "%"
-			luckLabel.TextColor3 = luckColor
 		end
 	end
 	
 	if actionButton then
+		local buttonLabel = actionButton:FindFirstChild("ButtonLabel")
 		if isEquipped then
-			-- Floater cannot be unequipped - show disabled "Equipped" button
-			actionButton.BackgroundColor3 = Color3.fromRGB(60, 60, 65)
-			actionButton.AutoButtonColor = false
-			local buttonLabel = actionButton:FindFirstChild("ButtonLabel")
 			if buttonLabel then
 				buttonLabel.Text = "Equipped"
-				buttonLabel.TextColor3 = Color3.fromRGB(140, 140, 145)
 			end
-			-- No click handler - button is intentionally disabled
 		else
-			actionButton.BackgroundColor3 = COLORS.Accent
-			actionButton.AutoButtonColor = true -- In case it was disabled previously
-			local buttonLabel = actionButton:FindFirstChild("ButtonLabel")
 			if buttonLabel then
 				buttonLabel.Text = "Equip"
-				buttonLabel.TextColor3 = COLORS.Text -- Restore normal color
 			end
 			
 			actionButton.MouseButton1Click:Connect(function()
@@ -514,19 +373,6 @@ end
 
 local function switchTab(tab)
 	currentTab = tab
-	
-	if tab == "Rods" then
-		rodsTabBtn.BackgroundColor3 = COLORS.Accent
-		rodsTabBtn.TextColor3 = COLORS.Text
-		floatersTabBtn.BackgroundColor3 = COLORS.Button
-		floatersTabBtn.TextColor3 = COLORS.SubText
-	else
-		floatersTabBtn.BackgroundColor3 = COLORS.Accent
-		floatersTabBtn.TextColor3 = COLORS.Text
-		rodsTabBtn.BackgroundColor3 = COLORS.Button
-		rodsTabBtn.TextColor3 = COLORS.SubText
-	end
-	
 	updateDisplay()
 end
 

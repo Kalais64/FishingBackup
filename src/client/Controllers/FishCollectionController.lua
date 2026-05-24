@@ -327,87 +327,10 @@ local discoveredLabel = statsBar:WaitForChild("Discovered")
 local templatesFolder = screenGui:WaitForChild("Templates")
 local fishCardTemplate = templatesFolder:WaitForChild("FishCardTemplate")
 
-local columns = isMobile and 3 or 4
-local cellWidthScale = 1 / columns
-
--- Padding agar border card tidak ter-clip dan tidak nabrak scrollbar
-local GRID_PADDING_L = 4
-local GRID_PADDING_R = 14 -- lebih besar untuk beri ruang scrollbar
-local GRID_PADDING_Y = 4 -- padding atas/bawah agar card tidak terlalu rapat
-local contentPadding = contentFrame:FindFirstChildOfClass("UIPadding")
-if not contentPadding then
-	contentPadding = Instance.new("UIPadding")
-	contentPadding.Parent = contentFrame
-end
-contentPadding.PaddingLeft = UDim.new(0, GRID_PADDING_L)
-contentPadding.PaddingRight = UDim.new(0, GRID_PADDING_R)
-contentPadding.PaddingTop = UDim.new(0, GRID_PADDING_Y)
-contentPadding.PaddingBottom = UDim.new(0, GRID_PADDING_Y)
-
--- Tambah cell spacing vertikal di UIGridLayout
 local contentGridLayout = contentGrid
 if contentGridLayout and contentGridLayout:IsA("UIGridLayout") then
-	contentGridLayout.CellPadding = UDim2.new(
-		contentGridLayout.CellPadding.X.Scale,
-		contentGridLayout.CellPadding.X.Offset,
-		0, 8 -- vertical gap antar baris card
-	)
-	-- Paksa urutan visual mengikuti LayoutOrder agar sort benar-benar menggerakkan card
 	contentGridLayout.SortOrder = Enum.SortOrder.LayoutOrder
 end
-
-local function updateGridCellSize()
-	local contentAbsSize = contentFrame.AbsoluteSize
-	-- Kurangi total padding horizontal dari lebar yang tersedia
-	local availableWidth = contentAbsSize.X - (GRID_PADDING_L + GRID_PADDING_R)
-	local cellWidth = (availableWidth / columns) - 8
-	local cellHeight = cellWidth * 1.55
-	cellHeight = math.clamp(cellHeight, 130, 220)
-	contentGrid.CellSize = UDim2.new(cellWidthScale, -6, 0, cellHeight)
-end
-
-mainPanel:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateGridCellSize)
-task.spawn(function()
-	task.wait(0.1)
-	updateGridCellSize()
-end)
-
--- CLOSE BUTTON CONFIG
--- Ubah nilai di sini untuk menyesuaikan posisi dan ukuran tombol close
-local CLOSE_BTN_SIZE     = UDim2.new(0, 30, .8, 0) -- ukuran tombol close
-local CLOSE_BTN_POSITION = UDim2.new(1, -40, 0.2, 0) -- pojok kanan header
-local CLOSE_BTN_ANCHOR   = Vector2.new(0, 0)
-
--- Besarkan CloseButton agar memenuhi tinggi header, posisi di pojok kanan
-closeButton.Size        = CLOSE_BTN_SIZE
-closeButton.Position    = CLOSE_BTN_POSITION
-closeButton.AnchorPoint = CLOSE_BTN_ANCHOR
-
--- Paksa icon X putih bersih (CloseButton adalah ImageButton; UIGradient bisa mentint merah)
-task.defer(function()
-	if closeButton:IsA("ImageButton") then
-		closeButton.ImageColor3 = Color3.fromRGB(255, 255, 255)
-		closeButton.ImageTransparency = 0
-	end
-	closeButton.AutoButtonColor = false
-	for _, desc in ipairs(closeButton:GetDescendants()) do
-		if desc:IsA("UIGradient") then
-			desc.Enabled = false
-		elseif desc:IsA("UIStroke") then
-			desc.Thickness = 0
-		elseif desc:IsA("ImageLabel") or desc:IsA("ImageButton") then
-			desc.ImageColor3 = Color3.fromRGB(255, 255, 255)
-			desc.ImageTransparency = 0
-		end
-	end
-end)
-
-closeButton.MouseEnter:Connect(function()
-	closeButton.BackgroundColor3 = Color3.fromRGB(200, 50, 55)
-end)
-closeButton.MouseLeave:Connect(function()
-	closeButton.BackgroundColor3 = COLORS.Danger
-end)
 
 -- SORT POPUP REBUILD
 -- Rebuild SortPopup sepenuhnya agar rapi, tidak bertabrakan, dan konsisten
@@ -634,18 +557,6 @@ local function createFishCard(fishData, isInventory, isDiscovered)
 	local fishRarity = getFishDisplayRarity(fishData)
 	card.Name = "FishCard_" .. tostring(fishData.FishId or fishName)
 	local rarityColor = getRarityColor(fishRarity)
-	-- Card bg: dark navy dengan sedikit tint warna rarity agar ada karakter
-	local cardBg = isDiscovered == false
-		and Color3.fromRGB(45, 45, 45)
-		or Color3.fromRGB(55, 55, 58)
-	card.BackgroundColor3 = cardBg
-	card.BackgroundTransparency = 0
-	card.CardStroke.Color = isDiscovered == false and Color3.fromRGB(70, 70, 80) or rarityColor
-	card.CardStroke.Thickness = isDiscovered == false and 1 or 2
-
-	-- Image area: hitam sempurna agar ikan menonjol
-	card.ImageContainer.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-	card.ImageContainer.BackgroundTransparency = 0
 
 	-- Try to use 3D ViewportFrame first, fallback to 2D image
 	local fishConfig = getFishConfigEntry(fishData.FishId)
@@ -662,78 +573,50 @@ local function createFishCard(fishData, isInventory, isDiscovered)
 	end
 	
 	local count = tonumber(fishData.Count) or 1
-	card.ImageContainer.CountBadge.Visible = isInventory and count > 1
-	card.ImageContainer.CountBadge.Text = "x" .. tostring(count)
+	if card.ImageContainer:FindFirstChild("CountBadge") then
+		card.ImageContainer.CountBadge.Visible = isInventory and count > 1
+		card.ImageContainer.CountBadge.Text = "x" .. tostring(count)
+	end
 	
 	card.NameLabel.Text = fishName
-	card.NameLabel.TextColor3 = isDiscovered == false and COLORS.SubText or Color3.fromRGB(235, 240, 255)
 
 	card.RarityLabel.Text = fishRarity:upper()
-	card.RarityLabel.TextColor3 = getRarityColor(fishRarity)
+	card.RarityLabel.TextColor3 = rarityColor -- "untuk rarity warna yang kamu ubah hanya warna text label rarity nya, jangna ubah apapun selain itu"
 	
-	card.PowerBadge.Visible = false
+	if card:FindFirstChild("PowerBadge") then
+		card.PowerBadge.Visible = false
 
-	-- Weight badge: grouped inventory shows the best recorded weight for this fish type.
-	if isInventory then
-		local wStr = fishData.MaxWeightFormatted or fishData.WeightFormatted
-		local w = fishData.MaxWeight or fishData.Weight
-		if (wStr and wStr ~= "") or (type(w) == "number" and w > 0) then
-			if not wStr or wStr == "" then
-				wStr = w >= 1000 and string.format("%.2f t", w / 1000) or string.format("%.2f kg", w)
-			end
-			card.PowerBadge.Visible = true
-			local tierColors = {
-				mega    = Color3.fromRGB(255, 60, 60),
-				trophy  = Color3.fromRGB(255, 180, 50),
-				large   = Color3.fromRGB(255, 230, 100),
-				normal  = Color3.fromRGB(100, 180, 255),
-				small   = Color3.fromRGB(170, 200, 220),
-				mini    = Color3.fromRGB(150, 170, 200),
-			}
-			local tier = fishData.WeightTier or "normal"
-			local tierColor = tierColors[tier] or Color3.fromRGB(100, 180, 255)
-			-- Style badge like equipment cards: dark tinted bg + colored stroke
-			card.PowerBadge.BackgroundColor3 = tierColor:Lerp(Color3.fromRGB(0, 0, 0), 0.7)
-			local weightStroke = card.PowerBadge:FindFirstChildOfClass("UIStroke")
-			if not weightStroke then
-				weightStroke = Instance.new("UIStroke")
-				weightStroke.Thickness = 1
-				weightStroke.Parent = card.PowerBadge
-			end
-			weightStroke.Color = tierColor
-			local powerLabel = card.PowerBadge:FindFirstChild("PowerLabel")
-			if powerLabel and powerLabel:IsA("TextLabel") then
-				powerLabel.Text = "⚖️ " .. wStr .. (count > 1 and " max" or "")
-				powerLabel.TextColor3 = tierColor
+		-- Weight badge: grouped inventory shows the best recorded weight for this fish type.
+		if isInventory then
+			local wStr = fishData.MaxWeightFormatted or fishData.WeightFormatted
+			local w = fishData.MaxWeight or fishData.Weight
+			if (wStr and wStr ~= "") or (type(w) == "number" and w > 0) then
+				if not wStr or wStr == "" then
+					wStr = w >= 1000 and string.format("%.2f t", w / 1000) or string.format("%.2f kg", w)
+				end
+				card.PowerBadge.Visible = true
+				local powerLabel = card.PowerBadge:FindFirstChild("PowerLabel")
+				if powerLabel and powerLabel:IsA("TextLabel") then
+					powerLabel.Text = "⚖️ " .. wStr .. (count > 1 and " max" or "")
+				end
 			end
 		end
 	end
 	
 	if isDiscovered ~= false then
 		card.PriceLabel.Text = isInventory and formatMoney(getFishDisplayValue(fishData)) or formatMoney(fishData.Price or getFishDisplayValue(fishData))
-		card.PriceLabel.TextColor3 = COLORS.Success
 	else
 		card.PriceLabel.Text = "???"
-		card.PriceLabel.TextColor3 = COLORS.SubText
 	end
 	
 	if isInventory then
-		local clickBtn = card.ClickBtn
-		clickBtn.Visible = true
-		
-		clickBtn.MouseButton1Click:Connect(function()
-			holdFish(fishData)
-		end)
-		local hoverBg = Color3.fromRGB(70, 70, 74)
-		local baseBg = cardBg
-		clickBtn.MouseEnter:Connect(function()
-			TweenService:Create(card, TweenInfo.new(0.12), {BackgroundColor3 = hoverBg}):Play()
-			TweenService:Create(card.CardStroke, TweenInfo.new(0.12), {Thickness = 3}):Play()
-		end)
-		clickBtn.MouseLeave:Connect(function()
-			TweenService:Create(card, TweenInfo.new(0.12), {BackgroundColor3 = baseBg}):Play()
-			TweenService:Create(card.CardStroke, TweenInfo.new(0.12), {Thickness = 2}):Play()
-		end)
+		local clickBtn = card:FindFirstChild("ClickBtn")
+		if clickBtn then
+			clickBtn.Visible = true
+			clickBtn.MouseButton1Click:Connect(function()
+				holdFish(fishData)
+			end)
+		end
 	end
 	
 	card.Parent = contentFrame
