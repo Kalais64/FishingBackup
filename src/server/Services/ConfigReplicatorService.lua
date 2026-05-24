@@ -34,7 +34,6 @@ local CONFIG_NAMES = {
     "RewardConfig",
     "TitleConfig",
     "TradeConfig",
-    "DonateConfig",
     "RedeemConfig",
 }
 

@@ -169,7 +169,7 @@ if not floatersTabBtn:FindFirstChildOfClass("UIStroke") then
 end
 
 local contentFrame = mainPanel:WaitForChild("ContentFrame")
-local contentGrid = contentFrame:WaitForChild("ContentGrid")
+local contentGrid = contentFrame:FindFirstChild("ContentGrid") or contentFrame:FindFirstChildOfClass("UIGridLayout")
 local statsBar = mainPanel:WaitForChild("StatsBar")
 local equippedLabel = statsBar:WaitForChild("EquippedInfo")
 
@@ -182,6 +182,7 @@ local columns = isMobile and 3 or 4
 local cellWidthScale = 1 / columns
 
 local function updateGridCellSize()
+	if not contentGrid then return end
 	local panelAbsSize = mainPanel.AbsoluteSize
 	local contentAbsSize = contentFrame.AbsoluteSize
 	
@@ -266,12 +267,31 @@ local function createRodCard(rodId, isEquipped)
 	card.CardStroke.Color = isActuallyHeld and COLORS.Success or getRarityColor(rodConfig.Rarity)
 	card.CardStroke.Thickness = isActuallyHeld and 3 or 2
 	
-	card.ImageContainer.Thumbnail.Image = rodConfig.Thumbnail or ""
-	card.ImageContainer.EquippedBadge.Visible = isActuallyHeld
+	local bottom = card:FindFirstChild("BottomContainer") or card
+	local imgContainer = card:FindFirstChild("ImageContainer") or card
 	
-	card.NameLabel.Text = rodConfig.DisplayName
-	card.RarityLabel.Text = rodConfig.Rarity:upper()
-	card.RarityLabel.TextColor3 = getRarityColor(rodConfig.Rarity)
+	local thumbnail = imgContainer:FindFirstChild("Thumbnail")
+	local equippedBadge = imgContainer:FindFirstChild("EquippedBadge")
+	local nameLabel = imgContainer:FindFirstChild("NameLabel") or card:FindFirstChild("NameLabel")
+	local rarityLabel = imgContainer:FindFirstChild("RarityLabel") or card:FindFirstChild("RarityLabel")
+	local powerBadge = bottom:FindFirstChild("PowerBadge")
+	local luckyBadge = bottom:FindFirstChild("LuckyBadge") or bottom:FindFirstChild("LuckBadge") or card:FindFirstChild("LuckBadge")
+	local actionButton = bottom:FindFirstChild("ActionButton") or card:FindFirstChild("ActionButton")
+	
+	if thumbnail then
+		thumbnail.Image = rodConfig.Thumbnail or ""
+	end
+	if equippedBadge then
+		equippedBadge.Visible = isActuallyHeld
+	end
+	
+	if nameLabel then
+		nameLabel.Text = rodConfig.DisplayName
+	end
+	if rarityLabel then
+		rarityLabel.Text = rodConfig.Rarity:upper()
+		rarityLabel.TextColor3 = getRarityColor(rodConfig.Rarity)
+	end
 	
 	local rodPower = rodConfig.Power or 0
 	local pColor = COLORS.Common
@@ -281,10 +301,18 @@ local function createRodCard(rodId, isEquipped)
 	elseif rodPower >= 20 then pColor = COLORS.Rare
 	end
 	
-	card.PowerBadge.BackgroundColor3 = pColor:Lerp(Color3.fromRGB(0, 0, 0), 0.7)
-	card.PowerBadge.PowerStroke.Color = pColor
-	card.PowerBadge.PowerLabel.Text = "⚡ PULL POWER: " .. rodPower
-	card.PowerBadge.PowerLabel.TextColor3 = pColor
+	if powerBadge then
+		powerBadge.BackgroundColor3 = pColor:Lerp(Color3.fromRGB(0, 0, 0), 0.7)
+		local powerStroke = powerBadge:FindFirstChild("PowerStroke")
+		if powerStroke then
+			powerStroke.Color = pColor
+		end
+		local powerLabel = powerBadge:FindFirstChild("PowerLabel")
+		if powerLabel then
+			powerLabel.Text = "⚡ PULL POWER: " .. rodPower
+			powerLabel.TextColor3 = pColor
+		end
+	end
 	
 	-- Luck Badge
 	local rodLuck = rodConfig.LuckBonus or FishingRodConfig.RodLuckByRarity[rodConfig.Rarity] or 0
@@ -294,27 +322,41 @@ local function createRodCard(rodId, isEquipped)
 	elseif rodLuck >= 15 then luckColor = COLORS.Epic
 	elseif rodLuck >= 8 then luckColor = COLORS.Rare
 	end
-	card.LuckBadge.BackgroundColor3 = luckColor:Lerp(Color3.fromRGB(0, 0, 0), 0.7)
-	card.LuckBadge.LuckStroke.Color = luckColor
-	card.LuckBadge.LuckLabel.Text = "🍀 LUCK: +" .. rodLuck .. "%"
-	card.LuckBadge.LuckLabel.TextColor3 = luckColor
 	
-	card.ActionButton.BackgroundColor3 = isActuallyHeld and COLORS.Danger or COLORS.Accent
-	card.ActionButton.ButtonLabel.Text = isActuallyHeld and "Unequip" or "Equip"
-	
-	card.ActionButton.MouseButton1Click:Connect(function()
-		if isActuallyHeld then
-			-- Optimistic local update
-			equipmentData.EquippedRod = ""
-			updateDisplay()
-			unequipRodEvent:FireServer()
-		else
-			-- Optimistic local update
-			equipmentData.EquippedRod = rodId
-			updateDisplay()
-			equipRodEvent:FireServer(rodId)
+	if luckyBadge then
+		luckyBadge.BackgroundColor3 = luckColor:Lerp(Color3.fromRGB(0, 0, 0), 0.7)
+		local luckStroke = luckyBadge:FindFirstChild("LuckStroke") or luckyBadge:FindFirstChild("LuckyStroke")
+		if luckStroke then
+			luckStroke.Color = luckColor
 		end
-	end)
+		local luckLabel = luckyBadge:FindFirstChild("LuckLabel") or luckyBadge:FindFirstChild("LuckyLabel")
+		if luckLabel then
+			luckLabel.Text = "🍀 LUCK: +" .. rodLuck .. "%"
+			luckLabel.TextColor3 = luckColor
+		end
+	end
+	
+	if actionButton then
+		actionButton.BackgroundColor3 = isActuallyHeld and COLORS.Danger or COLORS.Accent
+		local buttonLabel = actionButton:FindFirstChild("ButtonLabel")
+		if buttonLabel then
+			buttonLabel.Text = isActuallyHeld and "Unequip" or "Equip"
+		end
+		
+		actionButton.MouseButton1Click:Connect(function()
+			if isActuallyHeld then
+				-- Optimistic local update
+				equipmentData.EquippedRod = ""
+				updateDisplay()
+				unequipRodEvent:FireServer()
+			else
+				-- Optimistic local update
+				equipmentData.EquippedRod = rodId
+				updateDisplay()
+				equipRodEvent:FireServer(rodId)
+			end
+		end)
+	end
 	
 	card.Parent = contentFrame
 	return card
@@ -330,12 +372,30 @@ local function createFloaterCard(floaterId, isEquipped)
 	card.CardStroke.Color = isEquipped and COLORS.Success or getRarityColor(floaterConfig.Rarity)
 	card.CardStroke.Thickness = isEquipped and 3 or 2
 	
-	card.ImageContainer.Thumbnail.Image = floaterConfig.Thumbnail or ""
-	card.ImageContainer.EquippedBadge.Visible = isEquipped
+	local bottom = card:FindFirstChild("BottomContainer") or card
+	local imgContainer = card:FindFirstChild("ImageContainer") or card
 	
-	card.NameLabel.Text = floaterConfig.DisplayName
-	card.RarityLabel.Text = floaterConfig.Rarity:upper()
-	card.RarityLabel.TextColor3 = getRarityColor(floaterConfig.Rarity)
+	local thumbnail = imgContainer:FindFirstChild("Thumbnail")
+	local equippedBadge = imgContainer:FindFirstChild("EquippedBadge")
+	local nameLabel = imgContainer:FindFirstChild("NameLabel") or card:FindFirstChild("NameLabel")
+	local rarityLabel = imgContainer:FindFirstChild("RarityLabel") or card:FindFirstChild("RarityLabel")
+	local luckyBadge = bottom:FindFirstChild("LuckyBadge") or bottom:FindFirstChild("LuckBadge") or card:FindFirstChild("LuckBadge")
+	local actionButton = bottom:FindFirstChild("ActionButton") or card:FindFirstChild("ActionButton")
+	
+	if thumbnail then
+		thumbnail.Image = floaterConfig.Thumbnail or ""
+	end
+	if equippedBadge then
+		equippedBadge.Visible = isEquipped
+	end
+	
+	if nameLabel then
+		nameLabel.Text = floaterConfig.DisplayName
+	end
+	if rarityLabel then
+		rarityLabel.Text = floaterConfig.Rarity:upper()
+		rarityLabel.TextColor3 = getRarityColor(floaterConfig.Rarity)
+	end
 	
 	-- Luck Badge
 	local floaterLuck = floaterConfig.LuckBonus or 0
@@ -345,28 +405,47 @@ local function createFloaterCard(floaterId, isEquipped)
 	elseif floaterLuck >= 25 then luckColor = COLORS.Epic
 	elseif floaterLuck >= 10 then luckColor = COLORS.Rare
 	end
-	card.LuckBadge.BackgroundColor3 = luckColor:Lerp(Color3.fromRGB(0, 0, 0), 0.7)
-	card.LuckBadge.LuckStroke.Color = luckColor
-	card.LuckBadge.LuckLabel.Text = "🍀 LUCK: +" .. floaterLuck .. "%"
-	card.LuckBadge.LuckLabel.TextColor3 = luckColor
 	
-	if isEquipped then
-		-- Floater cannot be unequipped - show disabled "Equipped" button
-		card.ActionButton.BackgroundColor3 = Color3.fromRGB(60, 60, 65)
-		card.ActionButton.AutoButtonColor = false
-		card.ActionButton.ButtonLabel.Text = "Equipped"
-		card.ActionButton.ButtonLabel.TextColor3 = Color3.fromRGB(140, 140, 145)
-		-- No click handler - button is intentionally disabled
-	else
-		card.ActionButton.BackgroundColor3 = COLORS.Accent
-		card.ActionButton.ButtonLabel.Text = "Equip"
-		
-		card.ActionButton.MouseButton1Click:Connect(function()
-			-- Optimistic local update
-			equipmentData.EquippedFloater = floaterId
-			updateDisplay()
-			equipFloaterEvent:FireServer(floaterId)
-		end)
+	if luckyBadge then
+		luckyBadge.BackgroundColor3 = luckColor:Lerp(Color3.fromRGB(0, 0, 0), 0.7)
+		local luckStroke = luckyBadge:FindFirstChild("LuckStroke") or luckyBadge:FindFirstChild("LuckyStroke")
+		if luckStroke then
+			luckStroke.Color = luckColor
+		end
+		local luckLabel = luckyBadge:FindFirstChild("LuckLabel") or luckyBadge:FindFirstChild("LuckyLabel")
+		if luckLabel then
+			luckLabel.Text = "🍀 LUCK: +" .. floaterLuck .. "%"
+			luckLabel.TextColor3 = luckColor
+		end
+	end
+	
+	if actionButton then
+		if isEquipped then
+			-- Floater cannot be unequipped - show disabled "Equipped" button
+			actionButton.BackgroundColor3 = Color3.fromRGB(60, 60, 65)
+			actionButton.AutoButtonColor = false
+			local buttonLabel = actionButton:FindFirstChild("ButtonLabel")
+			if buttonLabel then
+				buttonLabel.Text = "Equipped"
+				buttonLabel.TextColor3 = Color3.fromRGB(140, 140, 145)
+			end
+			-- No click handler - button is intentionally disabled
+		else
+			actionButton.BackgroundColor3 = COLORS.Accent
+			actionButton.AutoButtonColor = true -- In case it was disabled previously
+			local buttonLabel = actionButton:FindFirstChild("ButtonLabel")
+			if buttonLabel then
+				buttonLabel.Text = "Equip"
+				buttonLabel.TextColor3 = COLORS.Text -- Restore normal color
+			end
+			
+			actionButton.MouseButton1Click:Connect(function()
+				-- Optimistic local update
+				equipmentData.EquippedFloater = floaterId
+				updateDisplay()
+				equipFloaterEvent:FireServer(floaterId)
+			end)
+		end
 	end
 	
 	card.Parent = contentFrame

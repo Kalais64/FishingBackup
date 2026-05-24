@@ -3674,7 +3674,7 @@ local function checkAnyUIOpen()
 	local uiList = {
 		"EquipmentGUI", "FishCollectionGUI", "FishermanShopGUI", 
 		"RodShopGUI", "InventoryGUI", "InventoryGUI_V3", 
-		"SettingsGUI", "RedeemGui", "DonateGUI", "DonateGui", 
+		"SettingsGUI", "RedeemGui", 
 		"ShopGUI", "Shop", "MusicPlayer", "TradeGUI",
 		"AquariumSystemGUI", "MonsterAquariumGUI"
 	}
@@ -3717,7 +3717,6 @@ task.spawn(function()
 		{gui = "InventoryGUI_V3", panel = "MainPanel"},
 		{gui = "SettingsGUI", panel = "MainPanel"},
 		{gui = "RedeemGui", panel = "MainPanel"},
-		{gui = "DonateGUI", panel = "MainPanel"},
 		{gui = "Shop", panel = "ShopPanel"},
 		{gui = "TradeGUI", panel = "TradeOverlay"},
 		{gui = "AquariumSystemGUI", panel = "AquariumPanel"},
@@ -3766,7 +3765,6 @@ local function closeAllUIsOnFishCaught()
 		{gui = "InventoryGUI", panel = "MainPanel"},
 		-- TopbarPlus UIs (need to disable ScreenGui.Enabled)
 		{gui = "RedeemGui", panel = "MainPanel", disableGui = true},
-		{gui = "DonateGUI", panel = "MainPanel", disableGui = true},
 		{gui = "ShopGUI", panel = "MainPanel", disableGui = true},
 		-- Music main panel (but NOT widget)
 		{gui = "MusicPlayer", panel = "MainPanel"},

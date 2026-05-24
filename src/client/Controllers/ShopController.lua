@@ -147,6 +147,7 @@ end
 -- CREATE GUI
 task.wait(3)
 local screenGui = playerGui:WaitForChild("Shop")
+local templatesFolder = screenGui:WaitForChild("Templates", 3)
 -- local screenGui = Instance.new("ScreenGui")
 --screenGui.Name = "ShopGUI"
 --screenGui.ResetOnSpawn = false
@@ -229,8 +230,9 @@ moneyLabel.Text = "$0"
 --moneyLabel.TextXAlignment = Enum.TextXAlignment.Left
 --moneyLabel.Parent = moneyFrame
 
--- Add Money Button
+-- Add Money Button (Hidden since Premium Shop/Money Packs are disabled)
 local addMoneyBtn = header:WaitForChild("AddButton")
+addMoneyBtn.Visible = false
 -- local addMoneyBtn = Instance.new("TextButton")
 --addMoneyBtn.Size = UDim2.new(0.044, 0, 0.583, 0)  -- 35/800, 35/60
 --addMoneyBtn.Position = UDim2.new(0.85, 0, 0.5, 0)
@@ -342,6 +344,14 @@ local toolsContent = detectTab("Tools", 2)
 local gamepassesContent = detectTab("Gamepasses", 3)
 local moneyContent = detectTab("Money", 4)
 
+-- Hide premium tabs (Gamepasses & Money Packs are deprecated)
+if tabs["Gamepasses"] and tabs["Gamepasses"].Button then
+	tabs["Gamepasses"].Button.Visible = false
+end
+if tabs["Money"] and tabs["Money"].Button then
+	tabs["Money"].Button.Visible = false
+end
+
 -- RODS TAB
 local rodTabBtn = tabFrame:WaitForChild("RodsButton")
 local rodTabStroke = getUIStroke(rodTabBtn)
@@ -442,15 +452,19 @@ local function detectFilterBtn(text, filter)
 end
 
 detectFilterBtn("All", "All")
-detectFilterBtn("Premium", "Premium")
-detectFilterBtn("Free", "Free")
+local premiumAuraBtn = detectFilterBtn("Premium", "Premium")
+local freeAuraBtn = detectFilterBtn("Free", "Free")
+premiumAuraBtn.Visible = false
+freeAuraBtn.Visible = false
 
 -- Auras Scroll
 local aurasScroll = aurasContent:WaitForChild("AuraList")
-local aurasSlot = aurasScroll:WaitForChild("ShopCard")
-aurasSlot.Parent = playerGui
-for _, child in aurasScroll:GetChildren() do
-	if child:IsA("Frame") then
+local aurasSlot = templatesFolder and templatesFolder:FindFirstChild("ShopCard") or aurasScroll:WaitForChild("ShopCard", 3)
+if aurasSlot then
+	aurasSlot.Parent = playerGui
+end
+for _, child in ipairs(aurasScroll:GetChildren()) do
+	if child:IsA("Frame") and child ~= aurasSlot then
 		child:Destroy()
 	end
 end
@@ -529,16 +543,19 @@ local function detectToolFilterBtn(text, filter)
 end
 
 detectToolFilterBtn("All", "All")
-detectToolFilterBtn("Premium", "Premium")
-detectToolFilterBtn("Free", "Free")
+local premiumToolBtn = detectToolFilterBtn("Premium", "Premium")
+local freeToolBtn = detectToolFilterBtn("Free", "Free")
+premiumToolBtn.Visible = false
+freeToolBtn.Visible = false
 
 -- Tools Scroll
 local toolsScroll = toolsContent:WaitForChild("ToolList")
-
-local toolSlot = toolsScroll:WaitForChild("ShopCard")
-toolSlot.Parent = playerGui
-for _, child in toolsScroll:GetChildren() do
-	if child:IsA("Frame") then
+local toolSlot = templatesFolder and templatesFolder:FindFirstChild("ShopCard") or toolsScroll:WaitForChild("ShopCard", 3)
+if toolSlot then
+	toolSlot.Parent = playerGui
+end
+for _, child in ipairs(toolsScroll:GetChildren()) do
+	if child:IsA("Frame") and child ~= toolSlot then
 		child:Destroy()
 	end
 end
@@ -572,10 +589,12 @@ local toolsEmptyLabel = toolsContent:WaitForChild("EmptyLabel")
 
 -- GAMEPASSES TAB
 local gamepassScroll = gamepassesContent:WaitForChild("GamepassList")
-local gamepassSlot = gamepassScroll:WaitForChild("ShopCard")
-gamepassSlot.Parent = playerGui
-for _, child in gamepassScroll:GetChildren() do
-	if child:IsA("Frame") then
+local gamepassSlot = templatesFolder and templatesFolder:FindFirstChild("ShopCard") or gamepassScroll:WaitForChild("ShopCard", 3)
+if gamepassSlot then
+	gamepassSlot.Parent = playerGui
+end
+for _, child in ipairs(gamepassScroll:GetChildren()) do
+	if child:IsA("Frame") and child ~= gamepassSlot then
 		child:Destroy()
 	end
 end
@@ -617,10 +636,12 @@ local gamepassEmptyLabel = gamepassesContent:WaitForChild("EmptyLabel")
 
 -- MONEY TAB
 local moneyScroll = moneyContent:WaitForChild("MoneysList")
-local moneySlot = moneyScroll:WaitForChild("ShopCard")
-moneySlot.Parent = playerGui
-for _, child in moneyScroll:GetChildren() do
-	if child:IsA("Frame") then
+local moneySlot = templatesFolder and templatesFolder:FindFirstChild("ShopCard") or moneyScroll:WaitForChild("ShopCard", 3)
+if moneySlot then
+	moneySlot.Parent = playerGui
+end
+for _, child in ipairs(moneyScroll:GetChildren()) do
+	if child:IsA("Frame") and child ~= moneySlot then
 		child:Destroy()
 	end
 end
@@ -651,8 +672,9 @@ end
 
 -- ITEM CREATION FUNCTIONS
 
-local templatesFolder = screenGui:WaitForChild("Templates", 5)
-local aurasSlot = templatesFolder:WaitForChild("ShopCard")
+if not aurasSlot and templatesFolder then
+	aurasSlot = templatesFolder:WaitForChild("ShopCard", 3)
+end
 
 local function createAuraItem(auraData)
 	local frame = aurasSlot:Clone()

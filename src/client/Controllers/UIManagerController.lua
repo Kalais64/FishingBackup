@@ -33,7 +33,7 @@ local UIManagerController = Knit.CreateController({ Name = "UIManagerController"
 local ManagedUIs = {
 	EquipmentGUI="MainPanel", FishCollectionGUI="MainPanel", RodShopGUI="MainPanel",
 	FishermanShopGUI="MainPanel", InventoryGUI="MainPanel", RedeemGui="MainPanel",
-	DonateGUI="MainPanel", Shop="ShopPanel", TradeGUI="TradeOverlay",
+	Shop="ShopPanel", TradeGUI="TradeOverlay",
 	InventoryGUI_V3="MainPanel", SettingsGUI="MainPanel", BoatShopGUI="MainPanel",
 	BoatSpawnUI="MainPanel", TitleManagerGUI="MainPanel", SeaLobbyGUI="MainPanel",
 	AquariumSystemGUI="AquariumPanel", MonsterAquariumGUI="MonsterAquariumPanel",

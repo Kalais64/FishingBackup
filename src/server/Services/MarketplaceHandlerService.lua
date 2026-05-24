@@ -29,7 +29,6 @@ local warn = debugWarn
 local DataHandler = require(script.Parent.Parent:WaitForChild("DataHandler"))
 local NotificationServer = require(script.Parent.Parent:WaitForChild("NotificationServer"))
 local ShopConfig = require(RS:WaitForChild("Modules"):WaitForChild("ShopConfig"))
-local DonateConfig = require(RS:WaitForChild("Modules"):WaitForChild("DonateConfig"))
 
 local MarketplaceHandlerService = Knit.CreateService({ Name = "MarketplaceHandlerService", Client = {}, _trove = Janitor.new() })
 
@@ -73,16 +72,7 @@ function MarketplaceHandlerService:KnitStart()
 			end
 		end
 
-		-- Check DonateConfig
-		if not granted and DonateConfig.Products then
-			for _, prod in ipairs(DonateConfig.Products) do
-				if prod.ProductId == productId then
-					-- Handle donate product (reward logic goes here)
-					granted = true
-					break
-				end
-			end
-		end
+
 
 		if granted then
 			-- Record receipt before saving so it persists even if the game crashes mid-save
