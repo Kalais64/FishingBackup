@@ -131,14 +131,24 @@ function FishInventorySerializer.BuildFishList(fishInventory, fishWeights, fishC
 				avgWeight = standardWeight
 			end
 
-			local price = fishData.Price or 0
+			local basePrice = fishData.Price or 0
+			local sumPrice = 0
+			local weightsPrices = {}
+			for i = 1, count do
+				local w = syncedWeights[i] or standardWeight
+				local scale = (standardWeight > 0) and (w / standardWeight) or 1
+				local scaledPrice = math.floor(basePrice * scale + 0.5)
+				sumPrice = sumPrice + scaledPrice
+				weightsPrices[i] = scaledPrice
+			end
+
 			local entry = {
 				FishId = fishId,
 				Count = count,
 				Name = fishData.Name,
 				Rarity = fishData.Rarity,
-				Price = price,
-				TotalValue = price * count,
+				Price = basePrice,
+				TotalValue = sumPrice,
 				ImageID = fishData.ImageID,
 				ModelId = fishData.ModelId,
 				FishPower = fishData.FishPower or 0,
@@ -178,7 +188,7 @@ function FishInventorySerializer.BuildFishList(fishInventory, fishWeights, fishC
 							WeightFormatted = formatWeight(fishWeightConfig, weight),
 							Name = fishData.Name,
 							Rarity = fishData.Rarity,
-							Price = price,
+							Price = weightsPrices[index] or basePrice,
 							ImageID = fishData.ImageID,
 							ModelId = fishData.ModelId,
 							FishPower = fishData.FishPower or 0,

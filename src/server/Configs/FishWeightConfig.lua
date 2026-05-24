@@ -222,31 +222,16 @@ end
 ]]
 function FishWeightConfig.RollRandomWeight(fishId, fishData)
     local standard = FishWeightConfig.GetStandardWeight(fishId, fishData)
-    local r = math.random()
-    local lo, hi
-
-    if r < 0.60 then
-        lo, hi = 0.70, 1.40
-    elseif r < 0.78 then
-        lo, hi = 0.25, 0.70
-    elseif r < 0.90 then
-        lo, hi = 1.40, 3.00
-    elseif r < 0.96 then
-        lo, hi = 0.08, 0.25
-    elseif r < 0.99 then
-        lo, hi = 3.00, 10.0
-    else
-        lo, hi = 10.0, 50.0
-    end
-
-    local factor = lo + math.random() * (hi - lo)
+    
+    -- Strict +-30% variance: multiplier in [0.70, 1.30]
+    local factor = 0.70 + math.random() * 0.60
     local weight = standard * factor
 
     if weight < FishWeightConfig.MIN_WEIGHT then weight = FishWeightConfig.MIN_WEIGHT end
     if weight > FishWeightConfig.MAX_WEIGHT then weight = FishWeightConfig.MAX_WEIGHT end
 
-    -- Bulatkan ke 1 desimal untuk display yang bersih
-    weight = math.floor(weight * 10 + 0.5) / 10
+    -- Round to 2 decimal places for weight precision
+    weight = math.floor(weight * 100 + 0.5) / 100
     if weight < FishWeightConfig.MIN_WEIGHT then weight = FishWeightConfig.MIN_WEIGHT end
     return weight
 end
@@ -285,17 +270,18 @@ function FishWeightConfig.FormatWeight(weight)
     end
 end
 
--- Klasifikasi kategori berat untuk UI (opsional):
+-- Klasifikasi kategori berat untuk UI:
 -- Returns "mega", "trophy", "large", "normal", "small", "mini"
 function FishWeightConfig.GetWeightTier(fishId, weight, fishData)
     local standard = FishWeightConfig.GetStandardWeight(fishId, fishData)
     if standard <= 0 then return "normal" end
     local ratio = weight / standard
-    if ratio >= 10 then return "mega"
-    elseif ratio >= 3 then return "trophy"
-    elseif ratio >= 1.4 then return "large"
-    elseif ratio >= 0.7 then return "normal"
-    elseif ratio >= 0.25 then return "small"
+    
+    if ratio >= 1.25 then return "mega"
+    elseif ratio >= 1.15 then return "trophy"
+    elseif ratio >= 1.05 then return "large"
+    elseif ratio >= 0.95 then return "normal"
+    elseif ratio >= 0.80 then return "small"
     else return "mini"
     end
 end

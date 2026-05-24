@@ -239,6 +239,11 @@ function RodShopService:BuyRod(player, rodId)
 		return false
 	end
 
+	if rodData.AcquisitionType and rodData.AcquisitionType ~= "Coins" then
+		sendNotification(player, string.format("This rod must be acquired via %s!", rodData.AcquisitionType:upper()), "error")
+		return false
+	end
+
 	if not data.OwnedRods then
 		DataHandler:Set(player, "OwnedRods", { "WoodRod" })
 	end

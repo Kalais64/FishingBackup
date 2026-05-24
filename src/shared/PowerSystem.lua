@@ -36,8 +36,8 @@ PowerSystem.BASE_DECAY_RATE       = 0.10   -- decay per detik
 PowerSystem.BASE_TIME_LIMIT       = 8      -- Detik waktu minigame
 
 -- Threshold ratio
-PowerSystem.IMPOSSIBLE_THRESHOLD  = 0.05  -- Sedikit dipermudah (sebelumnya 0.10)
-PowerSystem.AUTO_CATCH_THRESHOLD  = 2.00  -- ratio >= 2.0 auto-catch (skip minigame)
+PowerSystem.IMPOSSIBLE_THRESHOLD  = 0.50  -- Fish weight > 2.0x capacity -> IMPOSSIBLE
+PowerSystem.AUTO_CATCH_THRESHOLD  = 2.00  -- Fish weight <= 0.5x capacity -> TRIVIAL/AUTO-CATCH
 
 -- DIFFICULTY TIERS
 
@@ -64,11 +64,11 @@ PowerSystem.DifficultyColors = {
 
 -- Teks label tiap difficulty
 PowerSystem.DifficultyLabels = {
-    TRIVIAL    = "TRIVIAL",
-    EASY       = "EASY",
+    TRIVIAL    = "SANGAT MUDAH",
+    EASY       = "MUDAH",
     NORMAL     = "NORMAL",
-    HARD       = "HARD",
-    VERY_HARD  = "SANGAT SULIT",
+    HARD       = "AGAK BERAT",
+    VERY_HARD  = "SANGAT BERAT",
     EXTREME    = "EKSTRIM",
     IMPOSSIBLE = "TERLALU KUAT!",
 }
@@ -80,6 +80,7 @@ function PowerSystem.GetPowerRatio(rodPower, fishPower)
     -- Hindari division by zero
     if not fishPower or fishPower <= 0 then fishPower = 1 end
     if not rodPower  or rodPower  <= 0 then rodPower  = 1 end
+    -- Power ratio is Rod Capacity / Fish Weight
     return rodPower / fishPower
 end
 
@@ -87,13 +88,13 @@ end
 function PowerSystem.GetDifficultyTier(powerRatio)
     if powerRatio < PowerSystem.IMPOSSIBLE_THRESHOLD then
         return PowerSystem.DifficultyTier.IMPOSSIBLE
-    elseif powerRatio < 0.25 then
-        return PowerSystem.DifficultyTier.EXTREME
-    elseif powerRatio < 0.40 then
-        return PowerSystem.DifficultyTier.VERY_HARD
     elseif powerRatio < 0.60 then
+        return PowerSystem.DifficultyTier.EXTREME
+    elseif powerRatio < 0.80 then
+        return PowerSystem.DifficultyTier.VERY_HARD
+    elseif powerRatio < 1.00 then
         return PowerSystem.DifficultyTier.HARD
-    elseif powerRatio < 0.90 then
+    elseif powerRatio < 1.50 then
         return PowerSystem.DifficultyTier.NORMAL
     elseif powerRatio < PowerSystem.AUTO_CATCH_THRESHOLD then
         return PowerSystem.DifficultyTier.EASY
@@ -104,35 +105,33 @@ end
 
 -- Hitung settings minigame berdasarkan Power Ratio
 -- Returns: table { progressPerTap, decayRate, timeLimit, isImpossible, isAutoCatch }
--- atau nil jika IMPOSSIBLE
 function PowerSystem.GetDifficultySettings(rodPower, fishPower)
     local ratio = PowerSystem.GetPowerRatio(rodPower, fishPower)
     local tier  = PowerSystem.GetDifficultyTier(ratio)
 
-    -- IMPOSSIBLE: tetap bisa dicoba tapi sangat sulit (pro level)
+    -- IMPOSSIBLE: tetap bisa dicoba tapi sangat susah (pro level)
     if tier == PowerSystem.DifficultyTier.IMPOSSIBLE then
         return {
             isImpossible   = true,
             isAutoCatch    = false,
             tier           = tier,
             ratio          = ratio,
-            progressPerTap = 0.01,   -- 100 tap untuk menang
-            decayRate      = 0.4,    -- Turun cukup cepat
-            timeLimit      = 8,      -- Waktu standard
+            progressPerTap = 0.005,   -- 200 tap untuk menang (sangat susah)
+            decayRate      = 0.5,     -- Turun sangat cepat
+            timeLimit      = 6,       -- Waktu sempit
         }
     end
 
-    -- TRIVIAL: rod jauh lebih kuat, tapi player tetap harus tap minimal ~8x
-    -- Tidak ada decay (sangat mudah), tapi minigame tetap muncul
+    -- TRIVIAL: rod jauh lebih kuat, tapi player tetap harus tap minimal ~5x
     if tier == PowerSystem.DifficultyTier.TRIVIAL then
         return {
             isImpossible   = false,
             isAutoCatch    = false,
             tier           = tier,
             ratio          = ratio,
-            progressPerTap = 0.075,  -- ~8 tap dari progress awal 0.4 ke 1.0 (0.6 / 0.075 = 8)
-            decayRate      = 0.0,    -- Tidak ada decay, tapi tetap harus tap
-            timeLimit      = 15,     -- Waktu longgar
+            progressPerTap = 0.12,   -- ~5 tap dari progress awal 0.4 ke 1.0
+            decayRate      = 0.0,    -- Tidak ada decay
+            timeLimit      = 15,     -- Waktu sangat longgar
         }
     end
 
@@ -140,16 +139,16 @@ function PowerSystem.GetDifficultySettings(rodPower, fishPower)
     local clampedRatio = math.clamp(ratio, PowerSystem.IMPOSSIBLE_THRESHOLD, 1.99)
 
     -- Progress per tap scale
-    local progressPerTap = PowerSystem.BASE_PROGRESS_PER_TAP * math.clamp(clampedRatio, 0.2, 2.0)
-    progressPerTap = math.clamp(progressPerTap, 0.05, 0.5)
+    local progressPerTap = PowerSystem.BASE_PROGRESS_PER_TAP * (clampedRatio / 1.5)
+    progressPerTap = math.clamp(progressPerTap, 0.015, 0.4)
 
     -- Decay rate scale
-    local decayRate = PowerSystem.BASE_DECAY_RATE / math.clamp(clampedRatio, 0.2, 2.0)
-    decayRate = math.clamp(decayRate, 0.03, 1.0)
+    local decayRate = PowerSystem.BASE_DECAY_RATE / (clampedRatio / 1.5)
+    decayRate = math.clamp(decayRate, 0.03, 0.35)
 
     -- Time limit scale
-    local timeLimit = PowerSystem.BASE_TIME_LIMIT * math.clamp(clampedRatio * 0.8, 0.4, 1.5)
-    timeLimit = math.clamp(timeLimit, 4, 15)
+    local timeLimit = PowerSystem.BASE_TIME_LIMIT * (clampedRatio * 0.8)
+    timeLimit = math.clamp(timeLimit, 5, 12)
 
     return {
         isImpossible   = false,
@@ -177,16 +176,40 @@ function PowerSystem.GetTierLabel(tier)
     return PowerSystem.DifficultyLabels[tier] or tier or "?"
 end
 
+local cachedFishWeightConfig = nil
+
 -- Ambil Pull Power dari rod config (dengan fallback aman)
 function PowerSystem.GetRodPower(rodConfig)
     if not rodConfig then return 5 end
-    return rodConfig.Power or 5  -- fallback ke 5 (setara starter rod)
+    return rodConfig.WeightCapacity or rodConfig.Power or 5
 end
 
 -- Ambil FishPower dari fish data (dengan fallback aman)
-function PowerSystem.GetFishPower(fishData)
+function PowerSystem.GetFishPower(fishData, fishId)
     if not fishData then return 1 end
-    return fishData.FishPower or 1  -- fallback ke 1 (ikan mudah)
+
+    if not cachedFishWeightConfig then
+        local RunService = game:GetService("RunService")
+        local success, mod
+        if RunService:IsServer() then
+            success, mod = pcall(function()
+                return require(game:GetService("ServerScriptService"):WaitForChild("Configs"):WaitForChild("FishWeightConfig"))
+            end)
+        else
+            success, mod = pcall(function()
+                return require(game:GetService("ReplicatedStorage"):WaitForChild("Modules"):WaitForChild("FishWeightConfig"))
+            end)
+        end
+        if success and mod then
+            cachedFishWeightConfig = mod
+        end
+    end
+
+    if cachedFishWeightConfig and cachedFishWeightConfig.GetStandardWeight then
+        return cachedFishWeightConfig.GetStandardWeight(fishId, fishData)
+    end
+
+    return fishData.StandardWeight or fishData.Weight or fishData.FishPower or 1
 end
 
 print("[PULL POWER SYSTEM] Module loaded")

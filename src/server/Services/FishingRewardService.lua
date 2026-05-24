@@ -369,7 +369,7 @@ local function requestFishBite(player, floaterPosition)
 	end
 
 	local rodPower = getRodPowerForPlayer(player)
-	local fishPower = PowerSystem and PowerSystem.GetFishPower and PowerSystem.GetFishPower(fishData) or (fishData.FishPower or 1)
+	local fishPower = PowerSystem and PowerSystem.GetFishPower and PowerSystem.GetFishPower(fishData, fishId) or (fishData.FishPower or 1)
 	local settings = PowerSystem and PowerSystem.GetDifficultySettings and PowerSystem.GetDifficultySettings(rodPower, fishPower) or {
 		isImpossible = false,
 		isAutoCatch = false,

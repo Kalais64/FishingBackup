@@ -201,12 +201,18 @@ local function createRodCard(rodId, isEquipped)
 		rarityLabel.Text = rodConfig.Rarity:upper()
 	end
 	
-	local rodPower = rodConfig.Power or 0
+	local rodPower = rodConfig.WeightCapacity or rodConfig.Power or 0
+	local formattedCapacity = tostring(rodPower)
+	if rodPower >= 1000 then
+		formattedCapacity = string.format("%.1f t", rodPower / 1000)
+	else
+		formattedCapacity = string.format("%.0f kg", rodPower)
+	end
 	
 	if powerBadge then
 		local powerLabel = powerBadge:FindFirstChild("PowerLabel")
 		if powerLabel then
-			powerLabel.Text = "⚡ PULL POWER: " .. rodPower
+			powerLabel.Text = "⚖️ CAPACITY: " .. formattedCapacity
 		end
 	end
 	
@@ -333,9 +339,15 @@ updateDisplay = function()
 		-- equipped info
 		local equippedRodConfig = RodShopConfig.GetRodById(equipmentData.EquippedRod)
 		if equippedRodConfig then
-			local rodPower = equippedRodConfig.Power or 0
+			local rodPower = equippedRodConfig.WeightCapacity or equippedRodConfig.Power or 0
+			local formattedCapacity = tostring(rodPower)
+			if rodPower >= 1000 then
+				formattedCapacity = string.format("%.1f t", rodPower / 1000)
+			else
+				formattedCapacity = string.format("%.0f kg", rodPower)
+			end
 			local rodLuck = equippedRodConfig.LuckBonus or FishingRodConfig.RodLuckByRarity[equippedRodConfig.Rarity] or 0
-			equippedLabel.Text = string.format("🎣 Equipped Rod: %s (⚡ %d | 🍀 +%d%%)", equippedRodConfig.DisplayName, rodPower, rodLuck)
+			equippedLabel.Text = string.format("🎣 Equipped Rod: %s (⚖️ %s | 🍀 +%d%%)", equippedRodConfig.DisplayName, formattedCapacity, rodLuck)
 		else
 			equippedLabel.Text = "🎣 No Rod Equipped"
 		end

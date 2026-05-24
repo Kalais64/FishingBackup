@@ -981,7 +981,14 @@ local function createRodItem(rodData, isOwned, isEquipped)
 	rarTsc.Parent = rarLabel
 
 	-- Power Badge (house style)
-	local rodPower = rodData.Power or 0
+	local rodPower = rodData.WeightCapacity or rodData.Power or 0
+	local formattedCapacity = tostring(rodPower)
+	if rodPower >= 1000 then
+		formattedCapacity = string.format("%.1f t", rodPower / 1000)
+	else
+		formattedCapacity = string.format("%.0f kg", rodPower)
+	end
+
 	local powerBadge = Instance.new("Frame")
 	powerBadge.Name = "PowerBadge"
 	powerBadge.Size = UDim2.new(0.9, 0, 0.08, 0)
@@ -1000,7 +1007,7 @@ local function createRodItem(rodData, isOwned, isEquipped)
 	local pwrLabel = Instance.new("TextLabel")
 	pwrLabel.Size = UDim2.new(1, 0, 1, 0)
 	pwrLabel.BackgroundTransparency = 1
-	pwrLabel.Text = "⚡ PULL PWR " .. rodPower
+	pwrLabel.Text = "⚖️ CAPACITY " .. formattedCapacity
 	pwrLabel.TextColor3 = COLORS.Text
 	pwrLabel.TextScaled = true
 	pwrLabel.Font = Enum.Font.FredokaOne
@@ -1093,7 +1100,12 @@ local function createRodItem(rodData, isOwned, isEquipped)
 
 	-- Price display below action button or inline
 	local priceColor = rodData.IsPremium and COLORS.Premium or COLORS.Accent
-	local priceStr   = rodData.IsPremium and ("💎 R$ " .. rodData.Price) or ("💰 " .. formatMoney(rodData.Price))
+	local priceStr
+	if rodData.AcquisitionType and rodData.AcquisitionType ~= "Coins" then
+		priceStr = "🎁 " .. rodData.AcquisitionType:upper()
+	else
+		priceStr = rodData.IsPremium and ("💎 R$ " .. rodData.Price) or ("💰 " .. formatMoney(rodData.Price))
+	end
 	if not isOwned then
 		abLabel.Text = priceStr
 	end

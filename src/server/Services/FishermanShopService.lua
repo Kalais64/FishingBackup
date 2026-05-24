@@ -139,17 +139,33 @@ local function removeSellableFish(player, fishId, quantity, instanceIds)
 	return DataHandler:RemoveFishWeights(player, fishId, quantity, "lightest", TradeLockService:GetLockedInstanceIds(player, fishId))
 end
 
-local function appendSoldFishSummary(soldFish, fishId, count)
-	if count <= 0 then
-		return 0
-	end
-
+local function appendSoldFishSummary(soldFish, fishId, countOrRemoved)
+	local count = 0
+	local earned = 0
 	local fishData = FishConfig.Fish[fishId]
 	if not fishData then
 		return 0
 	end
 
-	local earned = (fishData.Price or 0) * count
+	local basePrice = fishData.Price or 0
+	local standardWeight = FishWeightConfig.GetStandardWeight(fishId, fishData)
+
+	if type(countOrRemoved) == "table" then
+		count = #countOrRemoved
+		for _, record in ipairs(countOrRemoved) do
+			local w = record.Weight or standardWeight
+			local scale = (standardWeight > 0) and (w / standardWeight) or 1
+			earned = earned + math.floor(basePrice * scale + 0.5)
+		end
+	else
+		count = countOrRemoved or 0
+		earned = basePrice * count
+	end
+
+	if count <= 0 then
+		return 0
+	end
+
 	table.insert(soldFish, {
 		FishId = fishId,
 		Name = fishData.Name,
@@ -255,7 +271,15 @@ function FishermanShopService:SellFish(player, fishId, quantity, instanceId)
 		return false
 	end
 
-	local earned = (fishData.Price or 0) * sellCount
+	local basePrice = fishData.Price or 0
+	local standardWeight = FishWeightConfig.GetStandardWeight(fishId, fishData)
+	local earned = 0
+	for _, record in ipairs(removed) do
+		local w = record.Weight or standardWeight
+		local scale = (standardWeight > 0) and (w / standardWeight) or 1
+		earned = earned + math.floor(basePrice * scale + 0.5)
+	end
+
 	DataHandler:Increment(player, "Money", earned)
 	DataHandler:SavePlayer(player)
 	syncFishTools(player)
@@ -283,7 +307,7 @@ function FishermanShopService:SellAllFish(player)
 		local removed = removeSellableFish(player, fishId, count)
 		local soldCount = #removed
 		if soldCount > 0 then
-			totalValue += appendSoldFishSummary({}, fishId, soldCount)
+			totalValue += appendSoldFishSummary({}, fishId, removed)
 			totalCount += soldCount
 		end
 	end
@@ -345,7 +369,7 @@ function FishermanShopService:SellSelectedFish(player, selectedFish)
 			end
 			local soldCount = #removed
 			if soldCount > 0 then
-				totalValue += appendSoldFishSummary(soldFish, fishId, soldCount)
+				totalValue += appendSoldFishSummary(soldFish, fishId, removed)
 				totalCount += soldCount
 			end
 		end
@@ -355,7 +379,7 @@ function FishermanShopService:SellSelectedFish(player, selectedFish)
 				local removed = removeSellableFish(player, fishId, quantity)
 				local soldCount = #removed
 				if soldCount > 0 then
-					totalValue += appendSoldFishSummary(soldFish, fishId, soldCount)
+					totalValue += appendSoldFishSummary(soldFish, fishId, removed)
 					totalCount += soldCount
 				end
 			end
