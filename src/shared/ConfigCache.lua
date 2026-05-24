@@ -1,21 +1,17 @@
 --[[
-    CONFIG CACHE
+    CONFIG CACHE (ANTI-CHEAT & LAZY-LOAD)
     Place in ReplicatedStorage/Modules/ConfigCache
-
-    Client-side cache untuk config data yang dikirim dari server.
-    Saat pertama kali di-require, module ini invoke RemoteFunction "GetGameConfigs"
-    untuk mendapatkan semua config data dari server.
-
-    Digunakan oleh semua proxy config modules di shared/.
+    
+    Client-side lazy cache untuk config data.
+    Hanya mengambil config individu ketika pertama kali di-require/dibutuhkan.
 ]]
 
 local RunService = game:GetService("RunService")
 
--- Server tidak perlu cache - langsung require dari ServerScriptService
+-- Server tidak memerlukan cache ini - selalu langsung require dari ServerScriptService
 if RunService:IsServer() then
     return {
         Get = function(configName)
-            -- Server should never use ConfigCache, use direct require instead
             warn("[CONFIG CACHE] Server should not use ConfigCache! Use direct require for: " .. tostring(configName))
             return nil
         end,
@@ -27,60 +23,46 @@ end
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local ConfigCache = {}
-local _allConfigs = nil
-local _loaded = false
+local _caches = {}
 
--- Fetch all configs from server (one-time call)
-local function ensureLoaded()
-    if _loaded then return end
-
-    local rf = ReplicatedStorage:WaitForChild("GetGameConfigs", 60)
-    if not rf then
-        warn("[CONFIG CACHE] GetGameConfigs RemoteFunction not found after 60 seconds!")
-        _allConfigs = {}
-        _loaded = true
-        return
+-- Get config data by name (On-Demand lazy loading)
+-- Returns the raw data table (no functions, just data)
+function ConfigCache.Get(configName)
+    if type(configName) ~= "string" then
+        return {}
     end
 
+    -- Return cached version if already fetched
+    if _caches[configName] then
+        return _caches[configName]
+    end
+
+    -- Find the RemoteFunction
+    local rf = ReplicatedStorage:WaitForChild("GetConfigOnDemand", 30)
+    if not rf then
+        warn("[CONFIG CACHE] GetConfigOnDemand RemoteFunction not found after 30 seconds!")
+        _caches[configName] = {}
+        return {}
+    end
+
+    -- Fetch granular data from server
     local ok, result = pcall(function()
-        return rf:InvokeServer()
+        return rf:InvokeServer(configName)
     end)
 
     if ok and type(result) == "table" then
-        _allConfigs = result
+        _caches[configName] = result
     else
-        warn("[CONFIG CACHE] Failed to fetch configs from server: " .. tostring(result))
-        _allConfigs = {}
+        warn(string.format("[CONFIG CACHE] Failed to fetch on-demand config '%s' from server: %s", configName, tostring(result)))
+        _caches[configName] = {}
     end
 
-    _loaded = true
+    return _caches[configName]
 end
 
--- Get config data by name
--- Returns the raw data table (no functions, just data)
-function ConfigCache.Get(configName)
-    ensureLoaded()
-    local data = _allConfigs[configName]
-    if not data then
-        warn("[CONFIG CACHE] Config not found: " .. tostring(configName))
-        return {}
-    end
-    return data
-end
-
--- Check if configs are loaded
+-- Compatibility wrapper: returns true if at least one config has been loaded
 function ConfigCache.IsLoaded()
-    return _loaded
-end
-
--- Get all config names
-function ConfigCache.GetConfigNames()
-    ensureLoaded()
-    local names = {}
-    for name, _ in pairs(_allConfigs) do
-        table.insert(names, name)
-    end
-    return names
+    return next(_caches) ~= nil
 end
 
 return ConfigCache

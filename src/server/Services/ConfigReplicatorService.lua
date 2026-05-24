@@ -1,10 +1,11 @@
 --[[
-    CONFIG REPLICATOR SERVICE
-    Knit Service yang membaca semua config dari ServerScriptService/Configs
-    dan menyediakannya ke client via RemoteFunction.
-
-    Client proxy modules di ReplicatedStorage/Modules memanggil RemoteFunction ini
-    untuk mendapatkan data config saat player join game.
+    CONFIG REPLICATOR SERVICE (ANTI-CHEAT)
+    Knit Service yang mengelola distribusi data config secara aman.
+    
+    Fitur Utama:
+    1. On-Demand Fetching: Client hanya mengunduh data saat dibutuhkan.
+    2. Dynamic Redaction: Menghapus data ikan secret/monster yang belum tertangkap.
+    3. Formula Stripping: Membuang multiplier & weight matematika agar aman dari cheat.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -17,9 +18,7 @@ local ConfigReplicatorService = Knit.CreateService({
     Client = {},
 })
 
-local configCache = {} -- Serialized config data (no functions)
-
--- List of all config modules to replicate
+-- List of allowed configs to replicate
 local CONFIG_NAMES = {
     "FishConfig",
     "FishWeightConfig",
@@ -64,48 +63,100 @@ local function deepSerialize(value)
         return value
     end
 
-    -- Skip unsupported types (Instance, function, thread, etc.)
+    -- Skip unsupported types
     return nil
 end
 
 function ConfigReplicatorService:KnitInit()
-    -- Load and serialize all configs
     local configsFolder = ServerScriptService:WaitForChild("Configs", 30)
     if not configsFolder then
         warn("[CONFIG REPLICATOR] ServerScriptService.Configs folder not found!")
         return
     end
 
-    for _, configName in ipairs(CONFIG_NAMES) do
-        local moduleInstance = configsFolder:FindFirstChild(configName)
-        if moduleInstance and moduleInstance:IsA("ModuleScript") then
-            local ok, configModule = pcall(require, moduleInstance)
-            if ok and type(configModule) == "table" then
-                configCache[configName] = deepSerialize(configModule)
-            else
-                warn("[CONFIG REPLICATOR] Failed to load config: " .. configName .. " - " .. tostring(configModule))
-            end
-        else
-            warn("[CONFIG REPLICATOR] Config module not found: " .. configName)
-        end
-    end
-
-    -- Create a raw RemoteFunction (available immediately, no Knit dependency on client)
+    -- Create a secure On-Demand RemoteFunction
     local rf = Instance.new("RemoteFunction")
-    rf.Name = "GetGameConfigs"
-    rf.OnServerInvoke = function(_player)
-        return configCache
+    rf.Name = "GetConfigOnDemand"
+    rf.OnServerInvoke = function(player, configName)
+        if not player then return nil end
+        if type(configName) ~= "string" then return nil end
+
+        -- 1. Security Check: Validate configName is allowed
+        local isAllowed = false
+        for _, name in ipairs(CONFIG_NAMES) do
+            if name == configName then
+                isAllowed = true
+                break
+            end
+        end
+
+        if not isAllowed then
+            warn(string.format("[CONFIG REPLICATOR] Unauthorized request: Player %s tried to fetch '%s'", player.Name, tostring(configName)))
+            return nil
+        end
+
+        -- 2. Retrieve config module from ServerScriptService
+        local moduleInstance = configsFolder:FindFirstChild(configName)
+        if not (moduleInstance and moduleInstance:IsA("ModuleScript")) then
+            warn("[CONFIG REPLICATOR] Config module instance not found: " .. configName)
+            return nil
+        end
+
+        local ok, configModule = pcall(require, moduleInstance)
+        if not (ok and type(configModule) == "table") then
+            warn("[CONFIG REPLICATOR] Failed to load/require config: " .. configName)
+            return nil
+        end
+
+        -- 3. Serialize data (stripping functions)
+        local serialized = deepSerialize(configModule)
+
+        -- 4. Dynamic Redaction & Obfuscation
+        if configName == "FishConfig" then
+            local DataHandler = require(ServerScriptService:WaitForChild("DataHandler"))
+            local playerData = DataHandler:GetData(player)
+            local discovered = playerData and playerData.DiscoveredFish or {}
+            local inventory = playerData and playerData.FishInventory or {}
+            local aqInventory = playerData and playerData.AquariumInventory or {}
+            local monsterAq = playerData and playerData.MonsterAquariumInventory or {}
+
+            if serialized.Fish then
+                for fishId, fishData in pairs(serialized.Fish) do
+                    local isDiscovered = discovered[fishId] == true
+                        or (inventory[fishId] and inventory[fishId] > 0)
+                        or (aqInventory[fishId] and aqInventory[fishId] > 0)
+                        or (monsterAq[fishId] and monsterAq[fishId] > 0)
+
+                    if not isDiscovered then
+                        -- REDACTION: Hide all stats and replace with mystery placeholders
+                        fishData.Name = "???"
+                        fishData.Price = 0
+                        fishData.FishPower = 0
+                        fishData.ImageID = serialized.DefaultImageID or "rbxassetid://14978880647"
+                        fishData.Location = "???"
+                    end
+                end
+            end
+            
+        elseif configName == "FishAreaConfig" then
+            -- STRIPPING: Remove secret chances and weights so cheat calculators cannot scrape them
+            if serialized.Areas then
+                for _, areaData in pairs(serialized.Areas) do
+                    areaData.RarityMultipliers = nil
+                    areaData.FishChanceBonus = nil
+                end
+            end
+        end
+
+        return serialized
     end
+    
     rf.Parent = ReplicatedStorage
+    print("[CONFIG REPLICATOR] Secure On-Demand Service initialized.")
 end
 
 function ConfigReplicatorService:KnitStart()
     -- Nothing needed on start
-end
-
--- Server-side helper: get a specific config's serialized data
-function ConfigReplicatorService:GetConfigData(configName)
-    return configCache[configName]
 end
 
 return ConfigReplicatorService
