@@ -426,21 +426,6 @@ local function createShopFishCard(fishData)
 	card.Visible = true
 	card.Name = "FishCard_" .. fishData.EntryKey:gsub("[^%w_]", "_")
 	
-	-- Enlarge card UI aesthetics dynamically
-	local cardCorner = card:FindFirstChildOfClass("UICorner")
-	if not cardCorner then
-		cardCorner = Instance.new("UICorner")
-		cardCorner.CornerRadius = UDim.new(0, 10)
-		cardCorner.Parent = card
-	else
-		cardCorner.CornerRadius = UDim.new(0, 10)
-	end
-	
-	if card:FindFirstChild("CardStroke") then
-		card.CardStroke.Color = getRarityColor(fishData.Rarity)
-		card.CardStroke.Thickness = 2 -- Thicker premium border
-	end
-	
 	-- Follow Inventory logic: Prioritize 2D image icon if available
 	local fishImage = card.ImageContainer:FindFirstChild("FishImage")
 	local hasImage = fishData.ImageID and fishData.ImageID ~= ""
@@ -468,92 +453,37 @@ local function createShopFishCard(fishData)
 		end
 	end
 	
-	-- Position & Size elements programmatically to eliminate overlap
-	card.ImageContainer.Size = UDim2.new(1, -16, 0, 110)
-	card.ImageContainer.Position = UDim2.new(0, 8, 0, 8)
-	card.ImageContainer.BorderSizePixel = 0
-	
-	card.ImageContainer.CountBadge.Visible = fishData.InstanceId == nil and available > 1
-	card.ImageContainer.CountBadge.Text = "x" .. available
-	
-	card.NameLabel.Text = fishData.Name
-	card.NameLabel.TextColor3 = getRarityColor(fishData.Rarity)
-	card.NameLabel.Size = UDim2.new(1, -16, 0, 20)
-	card.NameLabel.Position = UDim2.new(0, 8, 0, 126)
-	card.NameLabel.Font = Enum.Font.GothamBold
-	card.NameLabel.TextSize = 14
-	card.NameLabel.TextXAlignment = Enum.TextXAlignment.Center
-	
-	card.PriceLabel.Text = formatMoney(fishData.Price or 0) .. " each"
-	card.PriceLabel.Size = UDim2.new(1, -16, 0, 16)
-	card.PriceLabel.Position = UDim2.new(0, 8, 0, 168)
-	card.PriceLabel.Font = Enum.Font.Gotham
-	card.PriceLabel.TextSize = 11
-	card.PriceLabel.TextColor3 = COLORS.SubText or Color3.fromRGB(150, 170, 190)
-	card.PriceLabel.TextXAlignment = Enum.TextXAlignment.Center
-
-	-- Weight info for this exact fish entry.
-	local maxW = fishData.Weight
-	local maxWStr = fishData.WeightFormatted
-	if type(maxW) == "number" and maxW > 0 then
-		if not maxWStr or maxWStr == "" then
-			if maxW >= 1000 then
-				maxWStr = string.format("%.2f t", maxW / 1000)
-			elseif maxW >= 10 then
-				maxWStr = string.format("%.1f kg", maxW)
-			else
-				maxWStr = string.format("%.2f kg", maxW)
-			end
-		end
-		local existingW = card:FindFirstChild("WeightLabel")
-		if not existingW then
-			existingW = Instance.new("TextLabel")
-			existingW.Name = "WeightLabel"
-			existingW.BackgroundTransparency = 1
-			existingW.ZIndex = 3
-			existingW.Parent = card
-		end
-		existingW.Size = UDim2.new(1, -16, 0, 16)
-		existingW.Position = UDim2.new(0, 8, 0, 150)
-		existingW.Font = Enum.Font.GothamMedium
-		existingW.TextSize = 11
-		existingW.TextXAlignment = Enum.TextXAlignment.Center
-		existingW.TextColor3 = Color3.fromRGB(255, 200, 50)
-		existingW.Text = "⚖️ " .. maxWStr
-	else
-		local existingW = card:FindFirstChild("WeightLabel")
-		if existingW then existingW:Destroy() end
+	if card.ImageContainer:FindFirstChild("CountBadge") then
+		card.ImageContainer.CountBadge.Visible = fishData.InstanceId == nil and available > 1
+		card.ImageContainer.CountBadge.Text = "x" .. available
 	end
 	
-	card.BtnContainer.Size = UDim2.new(1, -16, 0, 32)
-	card.BtnContainer.Position = UDim2.new(0, 8, 0, 198)
+	card.NameLabel.Text = fishData.Name
+	card.PriceLabel.Text = formatMoney(fishData.Price or 0) .. " each"
+	
+	-- Remove weight label if present or created previously (User request: "untuk berat gausah ada di sini")
+	local existingW = card:FindFirstChild("WeightLabel")
+	if existingW then 
+		existingW:Destroy() 
+	end
 	
 	local quickAddBtn = card.BtnContainer.QuickAddBtn
 	local qtyBtn = card.BtnContainer.QtyBtn
 
 	-- Set clear button labels
 	local ql = quickAddBtn:FindFirstChild("ButtonLabel")
-	if ql then ql.Text = "🛒 +1" end
-	local qql = qtyBtn:FindFirstChild("ButtonLabel")
-	if qql then qql.Text = "📦 QTY" end
-
-	-- Differentiate QtyBtn with orange color so its purpose is visually distinct
-	qtyBtn.BackgroundColor3 = Color3.fromRGB(200, 120, 20)
-	local qtyStroke = qtyBtn:FindFirstChildWhichIsA("UIStroke")
-	if qtyStroke then qtyStroke.Color = Color3.fromRGB(255, 180, 60) end
-	local qtyGrad = qtyBtn:FindFirstChildWhichIsA("UIGradient")
-	if qtyGrad then
-		qtyGrad.Color = ColorSequence.new{
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(220, 140, 30)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(180, 90, 10))
-		}
+	if ql then 
+		ql.Text = fishData.InstanceId and "🛒 Add Fish" or "🛒 +1"
+	else
+		quickAddBtn.Text = fishData.InstanceId and "🛒 Add Fish" or "🛒 +1"
 	end
-
-	-- Equal-width buttons (50/50 split)
-	quickAddBtn.Size = UDim2.new(0.5, -4, 1, 0)
-	quickAddBtn.Position = UDim2.new(0, 0, 0, 0)
-	qtyBtn.Size = UDim2.new(0.5, -4, 1, 0)
-	qtyBtn.Position = UDim2.new(0.5, 4, 0, 0)
+	
+	local qql = qtyBtn:FindFirstChild("ButtonLabel")
+	if qql then 
+		qql.Text = "📦 QTY" 
+	else
+		qtyBtn.Text = "📦 QTY"
+	end
 
 	quickAddBtn.MouseButton1Click:Connect(function()
 		if not cart[fishData.EntryKey] then
@@ -573,10 +503,6 @@ local function createShopFishCard(fishData)
 
 	if fishData.InstanceId then
 		qtyBtn.Visible = false
-		quickAddBtn.Size = UDim2.new(1, 0, 1, 0)
-		quickAddBtn.Position = UDim2.new(0, 0, 0, 0)
-		local fullLabel = quickAddBtn:FindFirstChild("ButtonLabel")
-		if fullLabel then fullLabel.Text = "🛒 Add Fish" end
 	else
 		qtyBtn.Visible = true
 		qtyBtn.MouseButton1Click:Connect(function()
@@ -629,31 +555,6 @@ local function createCartItem(entry)
 	item.Visible = true
 	item.Name = "CartItem_" .. entry.EntryKey:gsub("[^%w_]", "_")
 	
-	-- Enlarge card UI aesthetics dynamically for cart items
-	item.Size = UDim2.new(1, -12, 0, 64) -- Spacious layout heights!
-	item.BackgroundColor3 = COLORS.CardBgDark or Color3.fromRGB(15, 25, 35)
-	item.BorderSizePixel = 0
-	
-	local itemCorner = item:FindFirstChildOfClass("UICorner")
-	if not itemCorner then
-		itemCorner = Instance.new("UICorner")
-		itemCorner.CornerRadius = UDim.new(0, 8)
-		itemCorner.Parent = item
-	else
-		itemCorner.CornerRadius = UDim.new(0, 8)
-	end
-	
-	local itemStroke = item:FindFirstChildOfClass("UIStroke")
-	if not itemStroke then
-		itemStroke = Instance.new("UIStroke")
-		itemStroke.Thickness = 1
-		itemStroke.Color = Color3.fromRGB(45, 60, 85)
-		itemStroke.Parent = item
-	else
-		itemStroke.Thickness = 1
-		itemStroke.Color = Color3.fromRGB(45, 60, 85)
-	end
-
 	-- Follow Inventory logic: Prioritize 2D image icon if available
 	local itemImage = item.ImageContainer:FindFirstChild("ItemImage")
 	local fishConfigEntry = FishConfig.Fish[fishId]
@@ -682,83 +583,16 @@ local function createCartItem(entry)
 		end
 	end
 	
-	-- Layout items inside item frame programmatically to prevent any overlap
-	item.ImageContainer.AnchorPoint = Vector2.new(0, 0.5)
-	item.ImageContainer.Size = UDim2.new(0, 44, 0, 44)
-	item.ImageContainer.Position = UDim2.new(0, 10, 0.5, 0)
-	item.ImageContainer.BorderSizePixel = 0
-	
 	item.ItemName.Text = entry.Name or fishData.Name
-	item.ItemName.AnchorPoint = Vector2.new(0, 0.5)
-	item.ItemName.Size = UDim2.new(0.45, 0, 0, 20)
-	item.ItemName.Position = UDim2.new(0, 64, 0.32, 0)
-	item.ItemName.Font = Enum.Font.GothamBold
-	item.ItemName.TextSize = 13
-	item.ItemName.TextColor3 = COLORS.Text or Color3.fromRGB(255, 255, 255)
-	item.ItemName.TextXAlignment = Enum.TextXAlignment.Left
 	
 	local value = (entry.Price or 0) * (tonumber(entry.Count) or 1)
 	item.ItemPrice.Text = formatMoney(fishData.Price or 0) .. " each"
-	item.ItemPrice.AnchorPoint = Vector2.new(0, 0.5)
-	item.ItemPrice.Size = UDim2.new(0.25, 0, 0, 16)
-	item.ItemPrice.Position = UDim2.new(0, 64, 0.68, 0)
-	item.ItemPrice.Font = Enum.Font.Gotham
-	item.ItemPrice.TextSize = 10
-	item.ItemPrice.TextColor3 = COLORS.SubText or Color3.fromRGB(150, 170, 190)
-	item.ItemPrice.TextXAlignment = Enum.TextXAlignment.Left
-	
 	item.SubtotalLabel.Text = formatMoney(value)
-	item.SubtotalLabel.AnchorPoint = Vector2.new(1, 0.5)
-	item.SubtotalLabel.Size = UDim2.new(0.2, 0, 0, 20)
-	item.SubtotalLabel.Position = UDim2.new(1, -48, 0.5, 0)
-	item.SubtotalLabel.Font = Enum.Font.GothamBold
-	item.SubtotalLabel.TextSize = 13
-	item.SubtotalLabel.TextColor3 = COLORS.Success or Color3.fromRGB(80, 200, 120)
-	item.SubtotalLabel.TextXAlignment = Enum.TextXAlignment.Right
 	
+	-- Remove weight label completely (User request: "kilogram gausah ada di sell cart")
 	local weightLabel = item:FindFirstChild("WeightLabel")
-	if not weightLabel then
-		weightLabel = Instance.new("TextLabel")
-		weightLabel.Name = "WeightLabel"
-		weightLabel.BackgroundTransparency = 1
-		weightLabel.Parent = item
-	end
-	weightLabel.AnchorPoint = Vector2.new(0, 0.5)
-	weightLabel.Size = UDim2.new(0.25, 0, 0, 16)
-	weightLabel.Position = UDim2.new(0, 165, 0.68, 0)
-	weightLabel.Font = Enum.Font.GothamMedium
-	weightLabel.TextSize = 10
-	weightLabel.TextColor3 = Color3.fromRGB(255, 210, 80)
-	weightLabel.TextXAlignment = Enum.TextXAlignment.Left
-	weightLabel.Text = entry.WeightFormatted and ("⚖️ " .. entry.WeightFormatted) or ""
-	
-	-- Stylize and position the Remove button to be beautifully aligned on the far right
-	item.RemoveBtn.AnchorPoint = Vector2.new(0.5, 0.5)
-	item.RemoveBtn.Size = UDim2.new(0, 24, 0, 24)
-	item.RemoveBtn.Position = UDim2.new(1, -22, 0.5, 0)
-	item.RemoveBtn.BackgroundColor3 = Color3.fromRGB(45, 20, 25)
-	item.RemoveBtn.BackgroundTransparency = 0.2
-	item.RemoveBtn.Text = "✕"
-	item.RemoveBtn.TextColor3 = Color3.fromRGB(255, 80, 80)
-	item.RemoveBtn.Font = Enum.Font.GothamBold
-	item.RemoveBtn.TextSize = 12
-	
-	local removeStroke = item.RemoveBtn:FindFirstChildOfClass("UIStroke")
-	if not removeStroke then
-		removeStroke = Instance.new("UIStroke")
-		removeStroke.Thickness = 1.5
-		removeStroke.Parent = item.RemoveBtn
-	end
-	removeStroke.Color = Color3.fromRGB(255, 80, 80)
-	removeStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	
-	local removeCorner = item.RemoveBtn:FindFirstChildOfClass("UICorner")
-	if not removeCorner then
-		removeCorner = Instance.new("UICorner")
-		removeCorner.CornerRadius = UDim.new(0, 6)
-		removeCorner.Parent = item.RemoveBtn
-	else
-		removeCorner.CornerRadius = UDim.new(0, 6)
+	if weightLabel then 
+		weightLabel:Destroy() 
 	end
 	
 	item.RemoveBtn.MouseButton1Click:Connect(function()
@@ -793,14 +627,6 @@ end
 updateShopDisplay = function()
 	clearContent()
 	
-	-- Apply premium resizing to shop cards grid layout
-	local gridLayout = contentFrame:FindFirstChildOfClass("UIGridLayout")
-	if gridLayout then
-		gridLayout.CellSize = UDim2.new(0, 195, 0, 245) -- Enlarged cards!
-		gridLayout.CellPadding = UDim2.new(0, 14, 0, 14) -- Elegant spacing
-		gridLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	end
-	
 	if #shopEntries <= 0 then return end
 	
 	for _, fishData in ipairs(shopEntries) do
@@ -817,21 +643,6 @@ end
 
 updateCartDisplay = function()
 	clearCartContent()
-	
-	-- Setup premium vertical list layout for cart items
-	local cartLayout = cartContent:FindFirstChildOfClass("UIListLayout")
-	if not cartLayout then
-		cartLayout = Instance.new("UIListLayout")
-		cartLayout.FillDirection = Enum.FillDirection.Vertical
-		cartLayout.SortOrder = Enum.SortOrder.LayoutOrder
-		cartLayout.Parent = cartContent
-	end
-	cartLayout.Padding = UDim.new(0, 8) -- Premium 8px spacing between items
-	
-	-- Ensure scrolling and sizing is perfect
-	cartContent.CanvasSize = UDim2.new(0, 0, 0, 0)
-	cartContent.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	cartContent.ScrollBarThickness = 6
 	
 	local total = 0
 	local orderedEntries = {}

@@ -341,7 +341,6 @@ local function createShopFishCard(fishData)
 	local card = shopFishCardTemplate:Clone()
 	card.Visible = true
 	card.Name = "FishCard_" .. fishData.FishId
-	card.CardStroke.Color = getRarityColor(fishData.Rarity)
 	
 	-- Follow Inventory logic: Prioritize 2D image icon if available
 	local fishImage = card.ImageContainer:FindFirstChild("FishImage")
@@ -370,44 +369,16 @@ local function createShopFishCard(fishData)
 		end
 	end
 	
-	card.ImageContainer.CountBadge.Text = "x" .. available
+	if card.ImageContainer:FindFirstChild("CountBadge") then
+		card.ImageContainer.CountBadge.Text = "x" .. available
+	end
 	card.NameLabel.Text = fishData.Name
-	card.NameLabel.TextColor3 = getRarityColor(fishData.Rarity)
 	card.PriceLabel.Text = formatMoney(fishData.Price or 0) .. " each"
 
-	-- Weight info (max weight of this fish species in inventory)
-	local maxW = fishData.MaxWeight or fishData.Weight
-	local maxWStr = fishData.MaxWeightFormatted or fishData.WeightFormatted
-	if type(maxW) == "number" and maxW > 0 then
-		if not maxWStr or maxWStr == "" then
-			if maxW >= 1000 then
-				maxWStr = string.format("%.2f t", maxW / 1000)
-			elseif maxW >= 10 then
-				maxWStr = string.format("%.1f kg", maxW)
-			else
-				maxWStr = string.format("%.2f kg", maxW)
-			end
-		end
-		local existingW = card:FindFirstChild("WeightLabel")
-		if not existingW then
-			existingW = Instance.new("TextLabel")
-			existingW.Name = "WeightLabel"
-			existingW.BackgroundTransparency = 1
-			existingW.Size = UDim2.new(1, -10, 0, 16)
-			existingW.Position = UDim2.new(0, 5, 1, -56)
-			existingW.AnchorPoint = Vector2.new(0, 0)
-			existingW.Font = Enum.Font.GothamMedium
-			existingW.TextSize = 12
-			existingW.TextXAlignment = Enum.TextXAlignment.Left
-			existingW.TextColor3 = Color3.fromRGB(255, 210, 80)
-			existingW.ZIndex = 3
-			existingW.Parent = card
-		end
-		if available > 1 then
-			existingW.Text = "⚖️ " .. maxWStr .. " (max)"
-		else
-			existingW.Text = "⚖️ " .. maxWStr
-		end
+	-- Remove weight label completely (User request: "untuk berat gausah ada di sini")
+	local existingW = card:FindFirstChild("WeightLabel")
+	if existingW then
+		existingW:Destroy()
 	end
 	
 	local quickAddBtn = card.BtnContainer.QuickAddBtn
@@ -415,27 +386,18 @@ local function createShopFishCard(fishData)
 
 	-- Set clear button labels
 	local ql = quickAddBtn:FindFirstChild("ButtonLabel")
-	if ql then ql.Text = "🛒 +1" end
-	local qql = qtyBtn:FindFirstChild("ButtonLabel")
-	if qql then qql.Text = "📦 QTY" end
-
-	-- Differentiate QtyBtn with orange color so its purpose is visually distinct
-	qtyBtn.BackgroundColor3 = Color3.fromRGB(200, 120, 20)
-	local qtyStroke = qtyBtn:FindFirstChildWhichIsA("UIStroke")
-	if qtyStroke then qtyStroke.Color = Color3.fromRGB(255, 180, 60) end
-	local qtyGrad = qtyBtn:FindFirstChildWhichIsA("UIGradient")
-	if qtyGrad then
-		qtyGrad.Color = ColorSequence.new{
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(220, 140, 30)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(180, 90, 10))
-		}
+	if ql then 
+		ql.Text = "🛒 +1" 
+	else
+		quickAddBtn.Text = "🛒 +1"
 	end
-
-	-- Equal-width buttons (50/50 split)
-	quickAddBtn.Size = UDim2.new(0.5, -3, 1, 0)
-	quickAddBtn.Position = UDim2.new(0, 0, 0, 0)
-	qtyBtn.Size = UDim2.new(0.5, -3, 1, 0)
-	qtyBtn.Position = UDim2.new(0.5, 3, 0, 0)
+	
+	local qql = qtyBtn:FindFirstChild("ButtonLabel")
+	if qql then 
+		qql.Text = "📦 QTY" 
+	else
+		qtyBtn.Text = "📦 QTY"
+	end
 
 	quickAddBtn.MouseButton1Click:Connect(function()
 		local currentAvailable = getAvailableFishCount(fishData.FishId)
@@ -529,6 +491,12 @@ local function createCartItem(fishId, quantity)
 	local value = (fishData.Price or 0) * quantity
 	item.ItemPrice.Text = formatMoney(fishData.Price or 0) .. " each"
 	item.SubtotalLabel.Text = formatMoney(value)
+	
+	-- Remove weight label completely if it exists (User request: "kilogram gausah ada di sell cart")
+	local weightLabel = item:FindFirstChild("WeightLabel")
+	if weightLabel then
+		weightLabel:Destroy()
+	end
 	
 	item.RemoveBtn.MouseButton1Click:Connect(function()
 		cart[fishId] = nil
