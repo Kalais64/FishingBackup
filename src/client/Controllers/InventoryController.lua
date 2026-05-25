@@ -689,7 +689,7 @@ if shopUpdatedEvent then
 		if currentCategory == "Rods" or currentCategory == "Floaters" then
 			updateFishingTab()
 		end
-	end))
+	end), "Disconnect")
 end
 
 if equipmentChangedEvent then
@@ -699,7 +699,7 @@ if equipmentChangedEvent then
 		if currentCategory == "Rods" or currentCategory == "Floaters" then
 			updateFishingTab()
 		end
-	end))
+	end), "Disconnect")
 end
 
 -- CHARACTER LISTENERS

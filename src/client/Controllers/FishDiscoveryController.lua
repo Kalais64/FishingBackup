@@ -357,7 +357,7 @@ function FishDiscoveryController:KnitStart()
 		else
 			showSimpleNotification(data.FishID, data.FishData, data.Quantity, {Weight=data.Weight, WeightFormatted=data.WeightFormatted, WeightTier=data.WeightTier, StandardWeight=data.StandardWeight}, false)
 		end
-	end))
+	end), "Disconnect")
 	print("[FISH DISCOVERY CONTROLLER] Started")
 end
 

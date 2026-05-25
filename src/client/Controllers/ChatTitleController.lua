@@ -96,7 +96,7 @@ function ChatTitleController:KnitStart()
 		if broadcastTitle then
 			self._trove:Add(broadcastTitle.OnClientEvent:Connect(function(userId, titleName)
 				playerTitles[userId] = titleName
-			end))
+			end), "Disconnect")
 		end
 	end
 
