@@ -221,116 +221,14 @@ local function createRodItem(rodData, isOwned, isEquipped, index)
 	rodCard.LayoutOrder = index or 0
 	rodCard.Parent = contentFrame
 
-	local cardStroke = rodCard:FindFirstChild("CardStroke") or rodCard:FindFirstChildOfClass("UIStroke")
-	if cardStroke then
-		cardStroke.Color = rarityColor
-	end
-
 	local imgContainer = rodCard:FindFirstChild("ImageContainer")
 	local bottom = rodCard:FindFirstChild("BottomContainer")
 
-	-- Hide 2D thumbnail to display premium 3D ViewportFrame
+	-- Use 2D thumbnail
 	local thumbnail = imgContainer and imgContainer:FindFirstChild("Thumbnail")
 	if thumbnail then
-		thumbnail.Visible = false
-	end
-
-	-- Viewport Frame for 3D rod preview
-	if imgContainer then
-		local vpFrame = Instance.new("ViewportFrame")
-		vpFrame.Name = "RodViewport"
-		vpFrame.Size = UDim2.new(1, 0, 1, 0)
-		vpFrame.BackgroundTransparency = 1
-		vpFrame.BorderSizePixel = 0
-		vpFrame.ZIndex = 2
-		vpFrame.LightColor = Color3.fromRGB(255, 235, 200)
-		vpFrame.LightDirection = Vector3.new(-1, -2, -1.5)
-		vpFrame.Ambient = Color3.fromRGB(110, 120, 200)
-		vpFrame.Parent = imgContainer
-
-		local vpCamera = Instance.new("Camera")
-		vpCamera.FieldOfView = 45
-		vpCamera.Parent = vpFrame
-		vpFrame.CurrentCamera = vpCamera
-
-		local modelLoaded = false
-		local rodTool = findRodTool(rodData.RodId)
-
-		if rodTool then
-			local cloned = rodTool:Clone()
-			for _, d in ipairs(cloned:GetDescendants()) do
-				if d:IsA("BasePart") then
-					d.Anchored = true
-					d.CanCollide = false
-					d.CastShadow = false
-				end
-			end
-			if cloned:IsA("BasePart") then
-				cloned.Anchored = true
-				cloned.CanCollide = false
-				cloned.CastShadow = false
-			end
-			local worldModel = Instance.new("WorldModel")
-			worldModel.Parent = vpFrame
-			cloned.Parent = worldModel
-			modelLoaded = true
-
-			task.defer(function()
-				local parts = {}
-				for _, d in ipairs(cloned:GetDescendants()) do
-					if d:IsA("BasePart") then table.insert(parts, d) end
-				end
-				if cloned:IsA("BasePart") then table.insert(parts, cloned) end
-
-				if #parts > 0 then
-					local mn = Vector3.new(math.huge, math.huge, math.huge)
-					local mx = Vector3.new(-math.huge, -math.huge, -math.huge)
-					for _, p in ipairs(parts) do
-						local pos, sz = p.CFrame.Position, p.Size
-						mn = Vector3.new(math.min(mn.X, pos.X-sz.X/2), math.min(mn.Y, pos.Y-sz.Y/2), math.min(mn.Z, pos.Z-sz.Z/2))
-						mx = Vector3.new(math.max(mx.X, pos.X+sz.X/2), math.max(mx.Y, pos.Y+sz.Y/2), math.max(mx.Z, pos.Z+sz.Z/2))
-					end
-					local center = (mn + mx) / 2
-
-					local tiltCF = CFrame.Angles(math.rad(15), math.rad(0), math.rad(-40))
-					local pivotCF = CFrame.new(center)
-					for _, p in ipairs(parts) do
-						local relCF = pivotCF:ToObjectSpace(p.CFrame)
-						p.CFrame = CFrame.new(0, 0, 0) * tiltCF * relCF
-					end
-
-					mn = Vector3.new(math.huge, math.huge, math.huge)
-					mx = Vector3.new(-math.huge, -math.huge, -math.huge)
-					for _, p in ipairs(parts) do
-						local pos, sz = p.CFrame.Position, p.Size
-						mn = Vector3.new(math.min(mn.X, pos.X-sz.X/2), math.min(mn.Y, pos.Y-sz.Y/2), math.min(mn.Z, pos.Z-sz.Z/2))
-						mx = Vector3.new(math.max(mx.X, pos.X+sz.X/2), math.max(mx.Y, pos.Y+sz.Y/2), math.max(mx.Z, pos.Z+sz.Z/2))
-					end
-					local newCenter = (mn + mx) / 2
-					local sz3 = mx - mn
-					local maxDim = math.max(sz3.X, sz3.Y, sz3.Z)
-					if maxDim < 0.1 then maxDim = 3 end
-
-					local dist = maxDim * 1.15
-					vpCamera.CFrame = CFrame.new(
-						newCenter + Vector3.new(0, maxDim * 0.15, dist),
-						newCenter
-					)
-				end
-			end)
-		end
-
-		if not modelLoaded then
-			local fallback = Instance.new("TextLabel")
-			fallback.Size = UDim2.new(1, 0, 1, 0)
-			fallback.BackgroundTransparency = 1
-			fallback.Text = "🎣"
-			fallback.TextScaled = true
-			fallback.Font = Enum.Font.FredokaOne
-			fallback.TextColor3 = rarityColor
-			fallback.ZIndex = 3
-			fallback.Parent = vpFrame
-		end
+		thumbnail.Visible = true
+		thumbnail.Image = rodData.Thumbnail or ""
 	end
 
 	local equippedBadge = imgContainer and imgContainer:FindFirstChild("EquippedBadge")
@@ -451,12 +349,6 @@ local function createFloaterItem(floaterData, isOwned, isEquipped, index)
 	floaterCard.Parent = contentFrame
 	
 	local rarityColor = getRarityColor(floaterData.Rarity)
-	
-	local uiStroke = floaterCard:FindFirstChild("CardStroke") or floaterCard:FindFirstChildOfClass("UIStroke")
-	if uiStroke then
-		uiStroke.Color = rarityColor
-	end
-	
 	local imgContainer = floaterCard:FindFirstChild("ImageContainer")
 	local bottom = floaterCard:FindFirstChild("BottomContainer")
 
@@ -763,57 +655,64 @@ end
 
 -- PROXIMITY PROMPT SETUP
 
-local function setupProximityPrompt()
-	local workspace = game:GetService("Workspace")
-	local map = workspace:WaitForChild("Map", 10)
-	local npcFolder = map and map:WaitForChild("NPCs", 10)
-	
-	if not npcFolder then
-		warn("[ROD SHOP] NPCs folder not found in Workspace.Map!")
+local function attachPromptToShop(equipmentShop)
+	local promptParent
+	if equipmentShop:IsA("BasePart") then
+		promptParent = equipmentShop
+	elseif equipmentShop:IsA("Model") then
+		promptParent = equipmentShop.PrimaryPart
+			or equipmentShop:FindFirstChildWhichIsA("BasePart", true)
+	end
+
+	if not promptParent then
+		warn("[ROD SHOP CLIENT] EquipmentShop has no BasePart - cannot attach ProximityPrompt!")
 		return
 	end
-	
-	local function attachPromptToShop(npc)
-		local interactionPart = npc:FindFirstChild("InteractionPart") or npc:FindFirstChild("HumanoidRootPart") or npc:FindFirstChildWhichIsA("BasePart", true)
-		if not interactionPart then
-			warn("[ROD SHOP] No part to attach ProximityPrompt on NPC: " .. npc.Name)
+
+	local prompt = equipmentShop:FindFirstChildWhichIsA("ProximityPrompt", true)
+	if not prompt then
+		prompt = Instance.new("ProximityPrompt")
+		prompt.ObjectText = "Equipment Shop"
+		prompt.ActionText = "Browse Rods & Floaters"
+		prompt.HoldDuration = 0.2
+		prompt.MaxActivationDistance = 15
+		prompt.RequiresLineOfSight = false
+		prompt.Parent = promptParent
+	end
+
+	equipmentShopPrompt = prompt
+	equipmentShopInstance = equipmentShop
+
+	prompt.Triggered:Connect(function()
+		if isShopOpen then
+			closeShop()
+		else
+			openShop()
+		end
+	end)
+
+	print("[ROD SHOP CLIENT] ProximityPrompt attached to", promptParent:GetFullName())
+end
+
+local function setupProximityPrompt()
+	print("[ROD SHOP CLIENT] Starting robust prompt search...")
+
+	task.spawn(function()
+		local equipmentShop = workspace:FindFirstChild("EquipmentShop", true)
+		if equipmentShop then
+			attachPromptToShop(equipmentShop)
 			return
 		end
-		
-		local prompt = npc:FindFirstChildWhichIsA("ProximityPrompt", true)
-		if not prompt then
-			prompt = Instance.new("ProximityPrompt")
-			prompt.ActionText = "Browse Shop"
-			prompt.ObjectText = "Equipment Seller"
-			prompt.HoldDuration = 0
-			prompt.MaxActivationDistance = 10
-			prompt.Parent = interactionPart
-		end
-		
-		equipmentShopPrompt = prompt
-		equipmentShopInstance = npc
-		
-		prompt.Triggered:Connect(function(triggeringPlayer)
-			if triggeringPlayer == player then
-				openShop()
-			end
-		end)
-		
-		print("[ROD SHOP] Attached ProximityPrompt to " .. npc.Name)
-	end
-	
-	local shopNpc = npcFolder:FindFirstChild("EquipmentShop")
-	if shopNpc then
-		attachPromptToShop(shopNpc)
-	else
+
+		print("[ROD SHOP CLIENT] EquipmentShop not found yet, waiting for stream-in...")
 		local conn
-		conn = npcFolder.ChildAdded:Connect(function(child)
-			if child.Name == "EquipmentShop" then
+		conn = workspace.DescendantAdded:Connect(function(descendant)
+			if descendant.Name == "EquipmentShop" then
 				conn:Disconnect()
-				attachPromptToShop(child)
+				attachPromptToShop(descendant)
 			end
 		end)
-	end
+	end)
 end
 
 -- INITIAL STATE
