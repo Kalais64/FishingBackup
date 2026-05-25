@@ -125,39 +125,23 @@ local MONEY_ICON_ID   = "" -- Use $ text fallback
 local FLOATER_ICON_ID = "rbxassetid://6022668945" -- Generic bobber icon (Roblox stock)
 
 -- FISH MODEL VIEWPORT
-local fishModelsFolder = nil -- lazy-loaded
-
-local function getFishModelsFolder()
-	if fishModelsFolder then return fishModelsFolder end
-	-- Try FindFirstChild first (instant)
-	fishModelsFolder = ReplicatedStorage:FindFirstChild("FishModels")
-	if not fishModelsFolder then
-		-- Wait up to 10s for replication
-		debugPrint("[DEBUG (RewardClient) " .. tick() .. "] getFishModelsFolder: FishModels not found, waiting...")
-		fishModelsFolder = ReplicatedStorage:WaitForChild("FishModels", 10)
-		if fishModelsFolder then
-			debugPrint("[DEBUG (RewardClient) " .. tick() .. "] getFishModelsFolder: FishModels found after wait")
-		else
-			debugWarn("[ERROR (RewardClient) " .. tick() .. "] getFishModelsFolder: FishModels NOT found after 10s wait!")
-		end
-	else
-		debugPrint("[DEBUG (RewardClient) " .. tick() .. "] getFishModelsFolder: FishModels found immediately")
-	end
-	return fishModelsFolder
-end
-
 local function findFishModel(fishId)
-	local folder = getFishModelsFolder()
-	if not folder then return nil end
-	for _, rarityFolder in folder:GetChildren() do
-		local model = rarityFolder:FindFirstChild(fishId)
-		if model then
-			debugPrint("[DEBUG (RewardClient) " .. tick() .. "] findFishModel: Found '" .. fishId .. "' in " .. rarityFolder.Name)
-			return model
-		end
+	local AssetPreviewService = Knit.GetService("AssetPreviewService")
+	if not AssetPreviewService then return nil end
+
+	local previewModel = AssetPreviewService:RequestPreview("FishModels", fishId)
+	if not previewModel then
+		previewModel = AssetPreviewService:RequestPreview("Fish_Monster", fishId)
 	end
-	debugPrint("[DEBUG (RewardClient) " .. tick() .. "] findFishModel: Model NOT found for '" .. tostring(fishId) .. "'")
-	return nil
+
+	-- Release the preview model on the server immediately since we will clone it locally for the viewport
+	if previewModel then
+		task.spawn(function()
+			AssetPreviewService:ReleasePreview(fishId)
+		end)
+	end
+
+	return previewModel
 end
 
 local function setupFishViewport(container, fishId)
@@ -1522,7 +1506,6 @@ end
 task.spawn(function()
 	debugPrint("[DEBUG (RewardClient) " .. tick() .. "] Init: Waiting 3s before refreshRewardData...")
 	debugPrint("[DEBUG (RewardClient) " .. tick() .. "] Init: FishConfig.DefaultImageID=" .. tostring(FishConfig.DefaultImageID))
-	debugPrint("[DEBUG (RewardClient) " .. tick() .. "] Init: FishModels folder=" .. tostring(getFishModelsFolder()))
 	task.wait(3) -- Wait for server to be ready
 	refreshRewardData()
 	debugPrint("[DEBUG (RewardClient) " .. tick() .. "] Init: refreshRewardData completed")

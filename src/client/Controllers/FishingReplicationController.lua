@@ -91,8 +91,8 @@ local StopFishingEvent = FishingRemotes:WaitForChild("StopFishing", 5)
 print("[FISHING REPLICATION CLIENT] RemoteEvents found (v3)")
 
 -- RESOURCES
-local FishingRodsFolder = ReplicatedStorage:WaitForChild("FishingRods", 5)
-local FloatersFolder = FishingRodsFolder and FishingRodsFolder:FindFirstChild("Floaters")
+local ActiveSpawns = ReplicatedStorage:WaitForChild("ActiveSpawns", 10)
+local FloatersFolder = ActiveSpawns and ActiveSpawns:WaitForChild("Floaters", 5) or ReplicatedStorage:WaitForChild("Floaters", 5)
 
 -- TRACKED OTHER PLAYERS
 local OtherPlayersFishing = {}

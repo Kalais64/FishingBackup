@@ -55,16 +55,23 @@ local Builder     = require(Modules:WaitForChild("TradeUIBuilder"))
 
 local C = TradeConfig.Colors
 
--- Fish model folder for ViewportFrame rendering (same as FishCollectionClient)
-local fishModelsFolder = ReplicatedStorage:FindFirstChild("FishModels")
-
 local function findFishModel(fishId)
-	if not fishModelsFolder then return nil end
-	for _, rarityFolder in fishModelsFolder:GetChildren() do
-		local model = rarityFolder:FindFirstChild(fishId)
-		if model then return model end
+	local AssetPreviewService = Knit.GetService("AssetPreviewService")
+	if not AssetPreviewService then return nil end
+
+	local previewModel = AssetPreviewService:RequestPreview("FishModels", fishId)
+	if not previewModel then
+		previewModel = AssetPreviewService:RequestPreview("Fish_Monster", fishId)
 	end
-	return nil
+
+	-- Release the preview model on the server immediately since we will clone it locally for the viewport
+	if previewModel then
+		task.spawn(function()
+			AssetPreviewService:ReleasePreview(fishId)
+		end)
+	end
+
+	return previewModel
 end
 
 -- Creates a ViewportFrame inside container showing the fish 3D model.

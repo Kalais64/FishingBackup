@@ -234,44 +234,23 @@ local function getFishInventoryEntry(entryKey)
 end
 
 -- 3D VIEWPORT FOR FISH
-local fishModelsFolder = ReplicatedStorage:FindFirstChild("FishModels")
-local fishMonsterFolder = ReplicatedStorage:FindFirstChild("Fish_Monster")
-
 local function findFishModel(fishId)
-	-- 1. Try finding in Fish_Monster folder first (for Boss Event / Monster Fish rewards)
-	if fishMonsterFolder then
-		local direct = fishMonsterFolder:FindFirstChild(fishId)
-		if direct then return direct end
+	local AssetPreviewService = Knit.GetService("AssetPreviewService")
+	if not AssetPreviewService then return nil end
 
-		-- Check for alternative names / Crocodile_Monster mapping
-		local fishData = FishConfig and FishConfig.Fish and FishConfig.Fish[fishId]
-		local fishName = fishData and fishData.Name or fishId
-		local altName = fishName:gsub("Monster", ""):gsub(" ", "")
-		local altDirect = fishMonsterFolder:FindFirstChild(fishName) or fishMonsterFolder:FindFirstChild(altName)
-		if altDirect then return altDirect end
-		
-		-- Specific hardcoded mapping for Crocodile_Monster
-		if fishId == "Crocodile_Monster" then
-			local croc = fishMonsterFolder:FindFirstChild("Crocodile")
-			if croc then return croc end
-		end
+	local previewModel = AssetPreviewService:RequestPreview("FishModels", fishId)
+	if not previewModel then
+		previewModel = AssetPreviewService:RequestPreview("Fish_Monster", fishId)
 	end
 
-	-- 2. Try standard FishModels folder
-	if fishModelsFolder then
-		for _, rarityFolder in ipairs(fishModelsFolder:GetChildren()) do
-			local model = rarityFolder:FindFirstChild(fishId)
-			if model then return model end
-			
-			local fishData = FishConfig and FishConfig.Fish and FishConfig.Fish[fishId]
-			local fishName = fishData and fishData.Name or fishId
-			if fishName ~= fishId then
-				local altModel = rarityFolder:FindFirstChild(fishName)
-				if altModel then return altModel end
-			end
-		end
+	-- Release the preview model on the server immediately since we will clone it locally for the viewport
+	if previewModel then
+		task.spawn(function()
+			AssetPreviewService:ReleasePreview(fishId)
+		end)
 	end
-	return nil
+
+	return previewModel
 end
 
 local function hasTrueImage(fishId)

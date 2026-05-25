@@ -166,46 +166,15 @@ else
 	moneyAmountLabel = moneyFrame:FindFirstChild("MoneyAmountLabel")
 end
 
--- Helper function to find a rod's 3D Model/Tool in any of the game's asset directories
+-- Helper function to find a rod's 3D Model/Tool in any of the game's asset directories (Legacy fallback)
 local function findRodTool(rodId)
-	local fishingRodsFolder = ReplicatedStorage:FindFirstChild("FishingRods")
-	local rodsFolder = fishingRodsFolder and fishingRodsFolder:FindFirstChild("Rods")
-	
-	-- 1. Try default folder first
-	if rodsFolder then
-		local rod = RodShopConfig.FindRodInFolder(rodsFolder, rodId)
+	local ActiveSpawns = ReplicatedStorage:FindFirstChild("ActiveSpawns")
+	local Previews = ActiveSpawns and ActiveSpawns:FindFirstChild("Previews")
+	local playerPreviews = Previews and Previews:FindFirstChild(tostring(Players.LocalPlayer.UserId))
+	if playerPreviews then
+		local rod = playerPreviews:FindFirstChild(rodId)
 		if rod then return rod end
 	end
-	
-	-- 2. Try fallback asset folders if not found
-	local assetRodFolder = ReplicatedStorage:FindFirstChild("Asset")
-		and ReplicatedStorage.Asset:FindFirstChild("Rod_Use")
-		and ReplicatedStorage.Asset.Rod_Use:FindFirstChild("Fishing_Rod")
-		and ReplicatedStorage.Asset.Rod_Use.Fishing_Rod:FindFirstChild("Rod")
-		
-	if assetRodFolder then
-		local rod = assetRodFolder:FindFirstChild(rodId)
-		if rod then return rod end
-		
-		rod = assetRodFolder:FindFirstChild(rodId .. "Rod")
-		if rod then return rod end
-		
-		rod = assetRodFolder:FindFirstChild(rodId .. "_FishingRod")
-		if rod then return rod end
-		
-		local rodConfig = RodShopConfig.GetRodById(rodId)
-		if rodConfig and rodConfig.DisplayName then
-			rod = assetRodFolder:FindFirstChild(rodConfig.DisplayName)
-			if rod then return rod end
-			
-			rod = assetRodFolder:FindFirstChild(rodConfig.DisplayName .. "Rod")
-			if rod then return rod end
-			
-			rod = assetRodFolder:FindFirstChild(rodConfig.DisplayName .. "_FishingRod")
-			if rod then return rod end
-		end
-	end
-	
 	return nil
 end
 

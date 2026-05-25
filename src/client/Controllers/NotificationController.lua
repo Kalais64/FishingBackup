@@ -213,8 +213,9 @@ function NotificationController:KnitStart()
 			return
 		end
 
-		-- Load NotificationConfig from legacy location (NotificationComm folder)
-		NotificationConfig = require(ReplicatedStorage:WaitForChild("NotificationComm"):WaitForChild("NotificationConfig"))
+		-- Load NotificationConfig from Modules location
+		local Modules = ReplicatedStorage:WaitForChild("Modules")
+		NotificationConfig = require(Modules:WaitForChild("NotificationConfig"))
 
 		local screenGui = playerGui:WaitForChild("NotificationGui")
 		screenGui.Enabled = true

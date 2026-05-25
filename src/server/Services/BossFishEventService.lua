@@ -87,6 +87,13 @@ local function resetEvent(self)
 	currentState=BossFishConfig.States.IDLE; currentBossName=nil; currentBossConfig=nil; currentEventPoint=nil
 	currentProgress=0; monsterHasAppeared=false; readyPlayers={}; activeParticipants={}; readyCountdownActive=false
 	isRageMode=false; eventStartTime=0; pullStartTime=0
+	pcall(function()
+		local activeSpawns = ReplicatedStorage:FindFirstChild("ActiveSpawns")
+		local fishMonsterFolder = activeSpawns and activeSpawns:FindFirstChild("Fish_Monster")
+		if fishMonsterFolder then
+			fishMonsterFolder:ClearAllChildren()
+		end
+	end)
 	for _, p in ipairs(Players:GetPlayers()) do self.Client.EventEnd:Fire(p, {State="cleanup"}) end
 end
 
@@ -271,6 +278,34 @@ function BossFishEventService:KnitStart()
 			if not monsterHasAppeared and pct >= (BossFishConfig.MonsterAppearProgress or 0.01) then
 				monsterHasAppeared = true
 				local pos = currentEventPoint.Position
+				
+				-- Replicate the model to ActiveSpawns.Fish_Monster for client access
+				pcall(function()
+					local ServerStorage = game:GetService("ServerStorage")
+					local ServerAssets = ServerStorage:FindFirstChild("ServerAssets")
+					local sourceFolder = ServerAssets and ServerAssets:FindFirstChild("Fish_Monster")
+					local bossTemplate = sourceFolder and sourceFolder:FindFirstChild(currentBossConfig.ModelFolder)
+					if bossTemplate then
+						local activeSpawns = ReplicatedStorage:FindFirstChild("ActiveSpawns")
+						if not activeSpawns then
+							activeSpawns = Instance.new("Folder")
+							activeSpawns.Name = "ActiveSpawns"
+							activeSpawns.Parent = ReplicatedStorage
+						end
+						local fishMonsterFolder = activeSpawns:FindFirstChild("Fish_Monster")
+						if not fishMonsterFolder then
+							fishMonsterFolder = Instance.new("Folder")
+							fishMonsterFolder.Name = "Fish_Monster"
+							fishMonsterFolder.Parent = activeSpawns
+						end
+						-- Remove existing if any
+						local old = fishMonsterFolder:FindFirstChild(currentBossConfig.ModelFolder)
+						if old then old:Destroy() end
+						local clone = bossTemplate:Clone()
+						clone.Parent = fishMonsterFolder
+					end
+				end)
+
 				for _, p in ipairs(Players:GetPlayers()) do
 					self.Client.EventMonsterAppear:Fire(p, {
 						BossName = currentBossName,

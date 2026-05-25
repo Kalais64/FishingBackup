@@ -17,10 +17,15 @@ local BossFishConfig = ConfigsFolder and require(ConfigsFolder:FindFirstChild("B
 
 local FishToolManager = {}
 
+local ServerStorage = game:GetService("ServerStorage")
+local ServerAssets = ServerStorage:FindFirstChild("ServerAssets")
+
 -- Helper: Search multiple locations for all model folders (including Monster Fish)
 local function findFishModelsFolders()
 	local folders = {}
 	local locations = {
+		ServerAssets and ServerAssets:FindFirstChild("Fish_Monster"),
+		ServerAssets and ServerAssets:FindFirstChild("FishModels"),
 		ReplicatedStorage:FindFirstChild("Fish_Monster"),
 		ReplicatedStorage:FindFirstChild("FishModels"),
 		ReplicatedStorage:FindFirstChild("Models") and ReplicatedStorage.Models:FindFirstChild("Fish"),

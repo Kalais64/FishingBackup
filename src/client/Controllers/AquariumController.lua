@@ -410,28 +410,23 @@ end)
 
 -- FISH MODEL LOADER (sama dengan NewFishDiscoveryUi)
 
-local FishModelsFolder = ReplicatedStorage:FindFirstChild("FishModels")
-	or (ReplicatedStorage:FindFirstChild("Models") and ReplicatedStorage.Models:FindFirstChild("Fish"))
-	or (ReplicatedStorage:FindFirstChild("Assets") and ReplicatedStorage.Assets:FindFirstChild("FishModels"))
-	or workspace:FindFirstChild("FishModels")
-
 local function findFishModelRecursive(folder, fishId)
-	if not folder then return nil end
-	local spaceName = fishId:gsub("_", " ")
-	-- Direct child (underscore)
-	local m = folder:FindFirstChild(fishId)
-	if m then return m end
-	-- Direct child (space)
-	m = folder:FindFirstChild(spaceName)
-	if m then return m end
-	-- Search in sub-folders (Common/, Rare/, Legendary/, dll.)
-	for _, sub in ipairs(folder:GetChildren()) do
-		if sub:IsA("Folder") or sub:IsA("Model") then
-			m = sub:FindFirstChild(fishId) or sub:FindFirstChild(spaceName)
-			if m then return m end
-		end
+	local AssetPreviewService = Knit.GetService("AssetPreviewService")
+	if not AssetPreviewService then return nil end
+
+	local previewModel = AssetPreviewService:RequestPreview("FishModels", fishId)
+	if not previewModel then
+		previewModel = AssetPreviewService:RequestPreview("Fish_Monster", fishId)
 	end
-	return nil
+
+	-- Release the preview model on the server immediately since we will clone it locally for the viewport
+	if previewModel then
+		task.spawn(function()
+			AssetPreviewService:ReleasePreview(fishId)
+		end)
+	end
+
+	return previewModel
 end
 
 -- Buat ViewportFrame dengan model 3D ikan yang berputar OR ImageID if available
@@ -482,9 +477,8 @@ local function createFishViewport(parent, fishId, rarityColor)
 	vpFrame.Parent = parent
 
 	-- Load model
-	if FishModelsFolder then
-		local fishModel = findFishModelRecursive(FishModelsFolder, fishId)
-		if fishModel then
+	local fishModel = findFishModelRecursive(nil, fishId)
+	if fishModel then
 			local worldModel = Instance.new("WorldModel")
 			worldModel.Parent = vpFrame
 
@@ -524,7 +518,6 @@ local function createFishViewport(parent, fishId, rarityColor)
 				end
 			end)
 		end
-	end
 
 	return vpFrame
 end

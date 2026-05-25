@@ -235,7 +235,10 @@ local function buildSerializedFishList(inventory, weights, instanceIds, options)
 end
 
 local function getFishModelsFolder()
-	return RS:FindFirstChild("FishModels")
+	local ServerStorage = game:GetService("ServerStorage")
+	local ServerAssets = ServerStorage:FindFirstChild("ServerAssets")
+	return ServerAssets and ServerAssets:FindFirstChild("FishModels")
+		or RS:FindFirstChild("FishModels")
 		or (RS:FindFirstChild("Modules") and RS.Modules:FindFirstChild("FishModels"))
 		or (RS:FindFirstChild("Assets") and RS.Assets:FindFirstChild("FishModels"))
 		or workspace:FindFirstChild("FishModels")

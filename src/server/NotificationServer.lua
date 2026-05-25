@@ -32,13 +32,7 @@ pcall(function()
 	Knit = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Knit"))
 end)
 
--- Keep the folder for existing shared notification config lookups.
-local notificationComm = ReplicatedStorage:FindFirstChild("NotificationComm")
-if not notificationComm then
-	notificationComm = Instance.new("Folder")
-	notificationComm.Name = "NotificationComm"
-	notificationComm.Parent = ReplicatedStorage
-end
+
 
 local function getNotificationService()
 	if not Knit then return nil end

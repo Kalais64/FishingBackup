@@ -220,7 +220,10 @@ local function getBoatTemplateCandidates(boatId)
 end
 
 local function findBoatTemplate(boatId)
-	local boatsFolder = RS:FindFirstChild("Boats")
+	local ServerStorage = game:GetService("ServerStorage")
+	local ServerAssets = ServerStorage:FindFirstChild("ServerAssets")
+	local boatsFolder = (ServerAssets and ServerAssets:FindFirstChild("Boats"))
+		or RS:FindFirstChild("Boats")
 		or (RS:FindFirstChild("Assets") and RS.Assets:FindFirstChild("Boats"))
 		or (RS:FindFirstChild("Modules") and RS.Modules:FindFirstChild("Boats"))
 		or Workspace:FindFirstChild(BOATS_FOLDER_NAME)

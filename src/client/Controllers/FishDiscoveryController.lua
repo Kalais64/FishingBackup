@@ -42,7 +42,9 @@ local Colors = {
 local FishDiscoveryController = Knit.CreateController({ Name = "FishDiscoveryController", _trove = Janitor.new() })
 
 local function setupViewportModel(viewport, fishID)
-	local FMF = RS:FindFirstChild("FishModels") or (RS:FindFirstChild("Models") and RS.Models:FindFirstChild("Fish"))
+	local FMF = (RS:FindFirstChild("ActiveSpawns") and RS.ActiveSpawns:FindFirstChild("FishModels"))
+		or RS:FindFirstChild("FishModels")
+		or (RS:FindFirstChild("Models") and RS.Models:FindFirstChild("Fish"))
 	if not FMF then return false end
 	
 	local function findFish(folder, fid)

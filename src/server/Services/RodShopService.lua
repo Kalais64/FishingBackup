@@ -137,8 +137,9 @@ local function removeRodTools(player)
 end
 
 local function giveRodTool(player, rodId, equipNow)
-	local fishingRodsFolder = ReplicatedStorage:FindFirstChild("FishingRods")
-	local rodsFolder = fishingRodsFolder and fishingRodsFolder:FindFirstChild("Rods")
+	local ServerStorage = game:GetService("ServerStorage")
+	local ServerAssets = ServerStorage:FindFirstChild("ServerAssets")
+	local rodsFolder = ServerAssets and ServerAssets:FindFirstChild("Rods")
 
 	local backpack = player:FindFirstChild("Backpack")
 	if not backpack then return false end
@@ -161,10 +162,11 @@ local function giveRodTool(player, rodId, equipNow)
 
 	-- Try fallback asset folder if not found
 	if not rodTemplate then
-		local assetRodFolder = ReplicatedStorage:FindFirstChild("Asset")
-			and ReplicatedStorage.Asset:FindFirstChild("Rod_Use")
-			and ReplicatedStorage.Asset.Rod_Use:FindFirstChild("Fishing_Rod")
-			and ReplicatedStorage.Asset.Rod_Use.Fishing_Rod:FindFirstChild("Rod")
+		local assetRodFolder = ServerAssets
+			and ServerAssets:FindFirstChild("Asset")
+			and ServerAssets.Asset:FindFirstChild("Rod_Use")
+			and ServerAssets.Asset.Rod_Use:FindFirstChild("Fishing_Rod")
+			and ServerAssets.Asset.Rod_Use.Fishing_Rod:FindFirstChild("Rod")
 			
 		if assetRodFolder then
 			rodTemplate = assetRodFolder:FindFirstChild(rodId)
@@ -462,6 +464,12 @@ function RodShopService:EquipFloater(player, floaterId)
 
 	DataHandler:Set(player, "EquippedFloater", floaterId)
 
+	-- Register with AssetPreviewService
+	local AssetPreviewService = Knit.GetService("AssetPreviewService")
+	if AssetPreviewService then
+		AssetPreviewService:RegisterActiveFloater(player, floaterId)
+	end
+
 	local payload = {
 		Type = "Floater",
 		FloaterId = floaterId,
@@ -525,6 +533,23 @@ function RodShopService:KnitStart()
 		end))
 
 		giveSavedRodForPlayer(player)
+
+		-- Register active floater
+		task.spawn(function()
+			local data = DataHandler:GetData(player)
+			if not data then
+				for _ = 1, 10 do
+					task.wait(0.5)
+					data = DataHandler:GetData(player)
+					if data then break end
+				end
+			end
+			local equippedFloater = data and data.EquippedFloater or "Floater_Doll"
+			local AssetPreviewService = Knit.GetService("AssetPreviewService")
+			if AssetPreviewService then
+				AssetPreviewService:RegisterActiveFloater(player, equippedFloater)
+			end
+		end)
 	end
 
 	self._trove:Add(Players.PlayerAdded:Connect(setupPlayer))

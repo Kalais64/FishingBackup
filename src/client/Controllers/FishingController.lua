@@ -55,19 +55,21 @@ end
 
 local print = debugPrint
 
--- Search FishingRods folder with timeout and multiple locations
-local FishingRodsFolder = ReplicatedStorage:FindFirstChild("FishingRods")
-if not FishingRodsFolder then
-	FishingRodsFolder = ReplicatedStorage:WaitForChild("FishingRods", 10)
+-- Search Floaters folder inside ActiveSpawns first with fallback
+local ActiveSpawns = ReplicatedStorage:FindFirstChild("ActiveSpawns") or ReplicatedStorage:WaitForChild("ActiveSpawns", 10)
+local FloatersFolder = ActiveSpawns and ActiveSpawns:FindFirstChild("Floaters")
+if not FloatersFolder and ActiveSpawns then
+	FloatersFolder = ActiveSpawns:WaitForChild("Floaters", 10)
 end
-if not FishingRodsFolder then
-	FishingRodsFolder = workspace:FindFirstChild("FishingRods")
+if not FloatersFolder then
+	FloatersFolder = ReplicatedStorage:FindFirstChild("Floaters") or ReplicatedStorage:WaitForChild("Floaters", 5)
 end
-if not FishingRodsFolder then
-	warn("[FISHING HANDLER] FishingRods folder not found!")
+if not FloatersFolder then
+	FloatersFolder = workspace:FindFirstChild("Floaters")
 end
-
-local FloatersFolder = FishingRodsFolder and FishingRodsFolder:FindFirstChild("Floaters")
+if not FloatersFolder then
+	warn("[FISHING HANDLER] Floaters folder not found!")
+end
 
 -- Module Loader for optimized systems
 local ModuleLoader = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("ClientModuleLoader"))

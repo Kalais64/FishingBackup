@@ -58,19 +58,23 @@ local HUDVisibilityManager = require(game.Players.LocalPlayer:WaitForChild("Play
 local HUD_HIDE_REASON = "FishermanShop"
 
 -- FISH MODEL VIEWPORT
-local fishModelsFolder = ReplicatedStorage:WaitForChild("FishModels", 10)
-
 local function findFishModel(fishId)
-	if not fishModelsFolder then 
-		-- Try to find it again if it wasn't there at start
-		fishModelsFolder = ReplicatedStorage:FindFirstChild("FishModels")
-		if not fishModelsFolder then return nil end
+	local AssetPreviewService = Knit.GetService("AssetPreviewService")
+	if not AssetPreviewService then return nil end
+
+	local previewModel = AssetPreviewService:RequestPreview("FishModels", fishId)
+	if not previewModel then
+		previewModel = AssetPreviewService:RequestPreview("Fish_Monster", fishId)
 	end
-	for _, rarityFolder in fishModelsFolder:GetChildren() do
-		local model = rarityFolder:FindFirstChild(fishId)
-		if model then return model end
+
+	-- Release the preview model on the server immediately since we will clone it locally for the viewport
+	if previewModel then
+		task.spawn(function()
+			AssetPreviewService:ReleasePreview(fishId)
+		end)
 	end
-	return nil
+
+	return previewModel
 end
 
 local function setupViewportFish(container, fishId)

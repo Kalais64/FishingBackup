@@ -46,8 +46,10 @@ local SHOWCASE_CYCLE_MAX = 10
 
 local rateLimitTracker = {}
 local showcaseState = {}
+local ServerStorage = game:GetService("ServerStorage")
+local ServerAssets = ServerStorage:FindFirstChild("ServerAssets")
 local baseFishSpawn = workspace:FindFirstChild("BaseFishSpawn")
-local fishMonsterFolder = RS:FindFirstChild("Fish_Monster") or RS:FindFirstChild("FishModels")
+local fishMonsterFolder = ServerAssets and (ServerAssets:FindFirstChild("Fish_Monster") or ServerAssets:FindFirstChild("FishModels")) or (RS:FindFirstChild("Fish_Monster") or RS:FindFirstChild("FishModels"))
 
 local function checkRateLimit(player, action)
 	local userId = player and player.UserId

@@ -561,11 +561,12 @@ local function spawnMonster3D(data)
     local position = Vector3.new(data.EventPosition[1], data.EventPosition[2], data.EventPosition[3])
     local offset   = Vector3.new(data.ModelOffset[1], data.ModelOffset[2], data.ModelOffset[3])
 
-    -- Search model folder (First priority: Fish_Monster, fallback: FishModels)
-    local fishMonsterFolder = ReplicatedStorage:FindFirstChild("Fish_Monster")
+    -- Search model folder (First priority: ActiveSpawns.Fish_Monster, fallback: ReplicatedStorage folders)
+    local fishMonsterFolder = (ReplicatedStorage:FindFirstChild("ActiveSpawns") and ReplicatedStorage.ActiveSpawns:FindFirstChild("Fish_Monster"))
+                           or ReplicatedStorage:FindFirstChild("Fish_Monster")
                            or ReplicatedStorage:FindFirstChild("FishModels")
     if not fishMonsterFolder then
-        warn("[BOSS EVENT] FishModels folder not found in ReplicatedStorage! Check folder name.")
+        warn("[BOSS EVENT] Fish_Monster folder not found in ReplicatedStorage! Check folder name.")
         return
     end
     print("[BOSS EVENT] Monster folder found: ".. fishMonsterFolder.Name)

@@ -218,24 +218,23 @@ screenGui.Enabled = true
 	local templates = screenGui:WaitForChild("Templates")
 	local fishCardTemplate = templates:WaitForChild("FishCardTemplate")
 
--- FISH MODEL LOADER
-local FishMonsterFolder = ReplicatedStorage:FindFirstChild("Fish_Monster")
-    or ReplicatedStorage:FindFirstChild("FishModels")
-
 local function findMonsterModelRecursive(fishId)
-    if not FishMonsterFolder then return nil end
-    local spaceName = fishId:gsub("_", " ")
-    local m = FishMonsterFolder:FindFirstChild(fishId)
-    if m then return m end
-    m = FishMonsterFolder:FindFirstChild(spaceName)
-    if m then return m end
-    for _, sub in ipairs(FishMonsterFolder:GetChildren()) do
-        if sub:IsA("Folder") or sub:IsA("Model") then
-            m = sub:FindFirstChild(fishId) or sub:FindFirstChild(spaceName)
-            if m then return m end
-        end
-    end
-    return nil
+	local AssetPreviewService = Knit.GetService("AssetPreviewService")
+	if not AssetPreviewService then return nil end
+
+	local previewModel = AssetPreviewService:RequestPreview("Fish_Monster", fishId)
+	if not previewModel then
+		previewModel = AssetPreviewService:RequestPreview("FishModels", fishId)
+	end
+
+	-- Release the preview model on the server immediately since we will clone it locally for the viewport
+	if previewModel then
+		task.spawn(function()
+			AssetPreviewService:ReleasePreview(fishId)
+		end)
+	end
+
+	return previewModel
 end
 
 -- Create ViewportFrame with 3D fish model OR ImageID if available
