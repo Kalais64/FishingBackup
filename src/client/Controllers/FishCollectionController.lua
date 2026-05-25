@@ -467,6 +467,7 @@ local function createFishCard(fishData, isInventory, isDiscovered)
 		local clickBtn = card:FindFirstChild("ClickBtn")
 		if clickBtn then
 			clickBtn.Visible = true
+			clickBtn.BackgroundTransparency = 1
 			clickBtn.MouseButton1Click:Connect(function()
 				holdFish(fishData)
 			end)
@@ -607,13 +608,68 @@ end
 
 -- TAB SWITCHING
 
+local function updateTabStyle(button, isActive)
+	local stroke = button:FindFirstChildOfClass("UIStroke")
+	local gradient = button:FindFirstChildOfClass("UIGradient")
+	
+	if isActive then
+		button.BackgroundColor3 = Color3.fromRGB(15, 140, 120)
+		
+		if not stroke then
+			stroke = Instance.new("UIStroke")
+			stroke.Thickness = 1.2
+			stroke.Parent = button
+		end
+		stroke.Color = Color3.fromRGB(160, 255, 235)
+		stroke.Enabled = true
+		
+		if not gradient then
+			gradient = Instance.new("UIGradient")
+			gradient.Parent = button
+		end
+		gradient.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(15, 140, 120)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(60, 240, 210))
+		})
+		gradient.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0),
+			NumberSequenceKeypoint.new(1, 0)
+		})
+		gradient.Enabled = true
+	else
+		button.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		
+		if stroke then
+			stroke.Enabled = false
+		end
+		
+		if not gradient then
+			gradient = Instance.new("UIGradient")
+			gradient.Parent = button
+		end
+		gradient.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 255, 255))
+		})
+		gradient.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.75),
+			NumberSequenceKeypoint.new(1, 0.95)
+		})
+		gradient.Enabled = true
+	end
+end
+
 local function switchTab(tab)
 	currentTab = tab
 	sortPopup.Visible = false
 	
 	if tab == "Inventory" then
+		updateTabStyle(inventoryTabBtn, true)
+		updateTabStyle(indexTabBtn, false)
 		fetchInventory()
 	else
+		updateTabStyle(inventoryTabBtn, false)
+		updateTabStyle(indexTabBtn, true)
 		fetchIndex()
 	end
 end

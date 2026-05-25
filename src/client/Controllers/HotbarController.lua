@@ -279,44 +279,7 @@ local function hasTrueImage(fishId)
 	return fd and fd.ImageID and fd.ImageID ~= ""
 end
 
-local function setupSlotViewport(slot, fishId)
-	-- Remove any old viewport
-	local old = slot.button:FindFirstChild("FishViewport")
-	if old then old:Destroy() end
 
-	if not fishId then return false end
-	local model = findFishModel(fishId)
-	if not model then return false end
-
-	local viewport = Instance.new("ViewportFrame")
-	viewport.Name = "FishViewport"
-	viewport.AnchorPoint = Vector2.new(0.5, 0.5)
-	viewport.Position = UDim2.new(0.5, 0, 0.5, 0)
-	viewport.Size = UDim2.new(1, -6, 1, -12)
-	viewport.BackgroundTransparency = 1
-	viewport.ZIndex = 2
-	viewport.Parent = slot.button
-
-	local fishClone = model:Clone()
-	local cf, size = fishClone:GetBoundingBox()
-	local maxDim = math.max(size.X, size.Y, size.Z)
-
-	local cam = Instance.new("Camera")
-	cam.CameraType = Enum.CameraType.Scriptable
-	local dist = maxDim * 1.4
-	cam.CFrame = CFrame.new(cf.Position + Vector3.new(0, maxDim * 0.15, dist), cf.Position)
-	cam.Parent = viewport
-	viewport.CurrentCamera = cam
-
-	fishClone.Parent = viewport
-
-	local light = Instance.new("PointLight")
-	light.Brightness = 1
-	light.Range = maxDim * 4
-	light.Parent = cam
-
-	return true
-end
 
 local function findRodTool()
 	local c = player.Character
@@ -360,6 +323,12 @@ end
 
 -- HOTBAR UI
 local screenGui = playerGui:WaitForChild("HotbarGUI")
+screenGui.Enabled = true
+local fishInventoryPanel = screenGui:FindFirstChild("FishInventoryPanel")
+if fishInventoryPanel then
+	fishInventoryPanel.Visible = false
+end
+
 local hotbarFrame = screenGui:WaitForChild("HotbarContainer")
 
 local function makeSlot(index, accentColor, defaultLabel)
@@ -370,13 +339,6 @@ local function makeSlot(index, accentColor, defaultLabel)
 	local numLabel = button:WaitForChild("NumLabel")
 	local countLabel = button:WaitForChild("CountLabel")
 	local stroke = frame:WaitForChild("UIStroke")
-
-	button.MouseEnter:Connect(function()
-		TweenService:Create(frame, TweenInfo.new(0.12), { BackgroundColor3 = COLORS.SlotBgHover }):Play()
-	end)
-	button.MouseLeave:Connect(function()
-		TweenService:Create(frame, TweenInfo.new(0.12), { BackgroundColor3 = COLORS.SlotBg }):Play()
-	end)
 
 	slots[index] = {
 		index = index, frame = frame, button = button, icon = icon,
@@ -392,22 +354,20 @@ end
 
 -- SLOT VISUAL
 local function setSlotVisual(slot, opts)
-	if opts.image and opts.image ~= "" then
-		-- Explicit 2D image provided - clean up any stale viewport
-		local oldVp = slot.button:FindFirstChild("FishViewport")
-		if oldVp then oldVp:Destroy() end
-		slot.icon.Image = opts.image
+	-- Clean up any stale ViewportFrame
+	local oldVp = slot.button:FindFirstChild("FishViewport")
+	if oldVp then oldVp:Destroy() end
+
+	local imgUrl = opts.image
+	if opts.fishId and (not imgUrl or imgUrl == "") then
+		imgUrl = FishConfig.GetFishImage(opts.fishId)
+	end
+
+	if imgUrl and imgUrl ~= "" then
+		slot.icon.Image = imgUrl
 		slot.icon.Visible = true
 		slot.placeholder.Visible = false
-	elseif opts.fishId and setupSlotViewport(slot, opts.fishId) then
-		-- 3D model viewport set up (setupSlotViewport cleans up old viewport internally)
-		slot.icon.Image = ""
-		slot.icon.Visible = false
-		slot.placeholder.Visible = false
 	else
-		-- No real image and no 3D model - clean up any stale viewport
-		local oldVp = slot.button:FindFirstChild("FishViewport")
-		if oldVp then oldVp:Destroy() end
 		-- Final fallback: DefaultImageID placeholder for identified fish, text for empty slots
 		local fallbackImg = (opts.fishId and FishConfig and FishConfig.DefaultImageID) or ""
 		if fallbackImg ~= "" then
@@ -422,16 +382,6 @@ local function setSlotVisual(slot, opts)
 		end
 	end
 	slot.countLabel.Text = opts.countText or ""
-	if opts.held then
-		slot.stroke.Color = COLORS.Held
-		slot.stroke.Thickness = 2.5
-	elseif opts.strokeColor then
-		slot.stroke.Color = opts.strokeColor
-		slot.stroke.Thickness = 2
-	else
-		slot.stroke.Color = COLORS.Border
-		slot.stroke.Thickness = 1.5
-	end
 end
 
 local function resolveRodConfig(rodId)
@@ -819,8 +769,6 @@ local function wireSlotInput(index)
 					onSlotLongPress(index)
 				end
 			end)
-			TweenService:Create(slot.frame, TweenInfo.new(0.08),
-				{ BackgroundColor3 = COLORS.SlotBgHover }):Play()
 		end
 	end)
 
@@ -832,8 +780,6 @@ local function wireSlotInput(index)
 			end
 			pressStart = nil
 			if longThread then task.cancel(longThread); longThread = nil end
-			TweenService:Create(slot.frame, TweenInfo.new(0.12),
-				{ BackgroundColor3 = COLORS.SlotBg }):Play()
 		end
 	end)
 	slot.button.MouseLeave:Connect(function()
@@ -879,9 +825,13 @@ local function buildFishPanel()
 	local header = panel:WaitForChild("Header")
 	local closeBtn = header:WaitForChild("CloseBtn")
 
+	local templates = screenGui:WaitForChild("Templates", 5)
+	local gridItemTemplate = templates and templates:WaitForChild("GridItemTemplate", 5)
+
 	local function rebuildGrid()
 		for _, c in ipairs(scroll:GetChildren()) do
-			if c:IsA("Frame") then c:Destroy() end
+			-- Destroy previous grid cells (skip layout or labels)
+			if c:IsA("Frame") and c.Name ~= "EmptyLabel" then c:Destroy() end
 		end
 		local ordered = {}
 		for _, info in ipairs(fishInventoryEntries) do table.insert(ordered, info) end
@@ -896,133 +846,71 @@ local function buildFishPanel()
 		end)
 
 		if #ordered == 0 then
-			local empty = Instance.new("TextLabel")
-			empty.Name = "EmptyLabel" -- Frame check above skips it, add as Frame container to be safe
-			empty.Size = UDim2.new(1, -20, 0, 40)
-			empty.BackgroundTransparency = 1
-			empty.Font = Enum.Font.Gotham
-			empty.TextSize = 13
-			empty.TextColor3 = COLORS.SubText
-			empty.Text = "No fish yet — catch some to fill your inventory!"
-			empty.ZIndex = 22
-			empty.Parent = scroll
+			local empty = scroll:FindFirstChild("EmptyLabel")
+			if not empty then
+				empty = Instance.new("TextLabel")
+				empty.Name = "EmptyLabel"
+				empty.Size = UDim2.new(1, -20, 0, 40)
+				empty.BackgroundTransparency = 1
+				empty.Font = Enum.Font.Gotham
+				empty.TextSize = 13
+				empty.TextColor3 = COLORS.SubText
+				empty.Text = "No fish yet — catch some to fill your inventory!"
+				empty.ZIndex = 22
+				empty.Parent = scroll
+			end
+			empty.Visible = true
 			return
+		else
+			local empty = scroll:FindFirstChild("EmptyLabel")
+			if empty then empty.Visible = false end
 		end
 
 		for i, info in ipairs(ordered) do
-			local cell = Instance.new("Frame")
+			local cell = gridItemTemplate:Clone()
 			cell.LayoutOrder = i
-			cell.BackgroundColor3 = COLORS.SlotBg
-			cell.BorderSizePixel = 0
+			cell.Visible = true
 			cell.ZIndex = 22
 			cell.Parent = scroll
-			local cc = Instance.new("UICorner") cc.CornerRadius = UDim.new(0, 8) cc.Parent = cell
-			local cs = Instance.new("UIStroke")
-			cs.Color = rarityColor(info.rarity)
-			cs.Thickness = 1.5
-			cs.Parent = cell
 
-			local onHotbar = false
-			for s = FISH_SLOT_START, SLOT_COUNT do
-				if hotbarFish[s] == info.entryKey then onHotbar = true; break end
-			end
-			if onHotbar then cs.Color = COLORS.Accent; cs.Thickness = 2.5 end
-
-			local img = Instance.new("ImageLabel")
-			img.Name = "FishImage"
-			img.BackgroundTransparency = 1
-			img.Size = UDim2.new(1, -10, 0, 56)
-			img.Position = UDim2.new(0, 5, 0, 5)
-			img.ScaleType = Enum.ScaleType.Fit
-			img.ZIndex = 23
-			img.Parent = cell
-
-			-- Use real 2D image if available, otherwise 3D viewport
-			if hasTrueImage(info.fishId) then
-				img.Image = getFishImage(info.fishId)
-			else
-				img.Image = ""
-				img.Visible = false
-				-- Create inline viewport for this grid cell
-				local model = findFishModel(info.fishId)
-				if model then
-					local vp = Instance.new("ViewportFrame")
-					vp.Name = "FishViewport"
-					vp.BackgroundTransparency = 1
-					vp.Size = UDim2.new(1, -10, 0, 56)
-					vp.Position = UDim2.new(0, 5, 0, 5)
-					vp.ZIndex = 23
-					vp.Parent = cell
-					local fishClone = model:Clone()
-					local cf, sz = fishClone:GetBoundingBox()
-					local maxDim = math.max(sz.X, sz.Y, sz.Z)
-					local cam = Instance.new("Camera")
-					cam.CameraType = Enum.CameraType.Scriptable
-					cam.CFrame = CFrame.new(cf.Position + Vector3.new(0, maxDim * 0.15, maxDim * 1.4), cf.Position)
-					cam.Parent = vp
-					vp.CurrentCamera = cam
-					fishClone.Parent = vp
-					local light = Instance.new("PointLight")
-					light.Brightness = 1
-					light.Range = maxDim * 4
-					light.Parent = cam
-				end
+			-- Fill template image (FishImage) directly with 2D icon
+			local img = cell:FindFirstChild("FishImage")
+			if img and img:IsA("ImageLabel") then
+				local oldVp = cell:FindFirstChild("FishViewport") or img:FindFirstChild("FishViewport")
+				if oldVp then oldVp:Destroy() end
+				img.Image = FishConfig.GetFishImage(info.fishId)
+				img.Visible = true
 			end
 
-			local countLbl = Instance.new("TextLabel")
-			countLbl.BackgroundTransparency = 1
-			countLbl.AnchorPoint = Vector2.new(1, 0)
-			countLbl.Position = UDim2.new(1, -4, 0, 4)
-			countLbl.Size = UDim2.new(0, 40, 0, 14)
-			countLbl.Font = Enum.Font.GothamBold
-			countLbl.TextSize = 11
-			countLbl.TextColor3 = COLORS.Text
-			countLbl.TextStrokeTransparency = 0.4
-			countLbl.TextXAlignment = Enum.TextXAlignment.Right
-			countLbl.Text = (info.count and info.count > 1) and ("x" .. info.count) or ""
-			countLbl.ZIndex = 24
-			countLbl.Parent = cell
+			-- CountLabel
+			local countLbl = cell:FindFirstChild("CountLabel")
+			if countLbl and countLbl:IsA("TextLabel") then
+				countLbl.Text = (info.count and info.count > 1) and ("x" .. info.count) or ""
+			end
 
-			local nameLbl = Instance.new("TextLabel")
-			nameLbl.BackgroundTransparency = 1
-			nameLbl.Position = UDim2.new(0, 3, 1, -36)
-			nameLbl.Size = UDim2.new(1, -6, 0, 14)
-			nameLbl.Font = Enum.Font.GothamBold
-			nameLbl.TextSize = 11
-			nameLbl.TextColor3 = rarityColor(info.rarity)
-			nameLbl.Text = info.name or info.fishId
-			nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
-			nameLbl.TextXAlignment = Enum.TextXAlignment.Left
-			nameLbl.ZIndex = 23
-			nameLbl.Parent = cell
+			-- NameLabel
+			local nameLbl = cell:FindFirstChild("NameLabel")
+			if nameLbl and nameLbl:IsA("TextLabel") then
+				nameLbl.Text = info.name or info.fishId
+			end
 
-			local rarityLbl = Instance.new("TextLabel")
-			rarityLbl.BackgroundTransparency = 1
-			rarityLbl.Position = UDim2.new(0, 3, 1, -20)
-			rarityLbl.Size = UDim2.new(1, -6, 0, 12)
-			rarityLbl.Font = Enum.Font.Gotham
-			rarityLbl.TextSize = 10
-			rarityLbl.TextColor3 = COLORS.SubText
-			local infoText = info.weightFormatted or compactWeightText(nil, info.weight)
-			rarityLbl.Text = (infoText ~= "" and infoText) or (info.rarity or "?"):upper()
-			rarityLbl.TextXAlignment = Enum.TextXAlignment.Left
-			rarityLbl.ZIndex = 23
-			rarityLbl.Parent = cell
+			-- RarityLabel
+			local rarityLbl = cell:FindFirstChild("RarityLabel") or cell:FindFirstChild("RarityLbl")
+			if rarityLbl and rarityLbl:IsA("TextLabel") then
+				local infoText = info.weightFormatted or compactWeightText(nil, info.weight)
+				rarityLbl.Text = (infoText ~= "" and infoText) or (info.rarity or "?"):upper()
+			end
 
-			local btn = Instance.new("ImageButton")
-			btn.BackgroundTransparency = 1
-			btn.Size = UDim2.new(1, 0, 1, 0)
-			btn.Image = ""
-			btn.AutoButtonColor = false
-			btn.ZIndex = 25
-			btn.Parent = cell
-
-			btn.InputBegan:Connect(function(input)
-				if input.UserInputType == Enum.UserInputType.MouseButton1
-					or input.UserInputType == Enum.UserInputType.Touch then
-					startDrag(info.entryKey, nil, Vector2.new(input.Position.X, input.Position.Y))
-				end
-			end)
+			-- Button
+			local btn = cell:FindFirstChild("Button")
+			if btn and btn:IsA("ImageButton") then
+				btn.InputBegan:Connect(function(input)
+					if input.UserInputType == Enum.UserInputType.MouseButton1
+						or input.UserInputType == Enum.UserInputType.Touch then
+						startDrag(info.entryKey, nil, Vector2.new(input.Position.X, input.Position.Y))
+					end
+				end)
+			end
 		end
 	end
 

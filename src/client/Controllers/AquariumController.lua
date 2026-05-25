@@ -289,6 +289,9 @@ if not screenGui then
 	return
 end
 
+local templates = screenGui:WaitForChild("Templates")
+local fishCardTemplate = templates:WaitForChild("FishCardTemplate")
+
 -- WAIT FOR REMOTES
 
 log("Waiting for remotes...")
@@ -322,8 +325,12 @@ local INV_BORDER = Color3.fromRGB(50, 50, 55)
 local INV_SUCCESS= Color3.fromRGB(67, 181, 129)
 local INV_DANGER = Color3.fromRGB(237, 66, 69)
 
+screenGui.Enabled = true
 local mainPanel = screenGui:WaitForChild("AquariumPanel")
+local originalPanelSize = mainPanel.Size
 mainPanel.Visible = false
+local debugWindow = screenGui:FindFirstChild("DebugWindow")
+if debugWindow then debugWindow.Visible = false end
 
 -- HEADER (reuse dari StarterGui)
 
@@ -331,13 +338,6 @@ local header       = mainPanel:WaitForChild("Header")
 local avatarIcon   = header:WaitForChild("AvatarIcon")
 local headerSubLabel = header:WaitForChild("HeaderSubLabel")
 local closeBtn     = header:WaitForChild("CloseBtn")
-
-closeBtn.MouseEnter:Connect(function()
-	TweenService:Create(closeBtn, TweenInfo.new(0.2), {BackgroundColor3 = Color3.fromRGB(200, 50, 55)}):Play()
-end)
-closeBtn.MouseLeave:Connect(function()
-	TweenService:Create(closeBtn, TweenInfo.new(0.2), {BackgroundColor3 = INV_DANGER}):Play()
-end)
 
 -- Helper: update avatar + nama di header
 local function updateHeaderPlayer(userId, displayName, isOwn)
@@ -380,7 +380,6 @@ local rightScroll  = rightPanel:WaitForChild("AquariumScroll")
 local rightEmptyLabel = rightPanel:WaitForChild("EmptyLabel")
 local upgradeBtn   = mainPanel:WaitForChild("UpgradeBtn")
 
--- Tambah padding di scroll frame agar card tidak terpotong di pinggir
 local function addScrollPadding(scroll)
 	if not scroll:FindFirstChildOfClass("UIPadding") then
 		local pad = Instance.new("UIPadding")
@@ -394,205 +393,10 @@ end
 addScrollPadding(leftScroll)
 addScrollPadding(rightScroll)
 
--- RUNTIME STYLE OVERRIDE (Monster Showcase Style)
--- Override semua elemen PlayerGui agar match visual Monster Showcase
-
--- Monster Showcase palette (exact colors)
-local M_BG         = Color3.fromRGB(6, 10, 19)
-local M_HEADER     = Color3.fromRGB(7, 10, 19)
-local M_PANEL      = Color3.fromRGB(7, 10, 19)
-local M_TITLE_BG   = Color3.fromRGB(30, 30, 30)
-local M_SLOTS_BG   = Color3.fromRGB(22, 22, 22)
-local M_SLOTS_STR  = Color3.fromRGB(74, 74, 74)
-local M_TEXT       = Color3.fromRGB(255, 255, 255)
-local M_TEXTSEC    = Color3.fromRGB(160, 160, 170)
-local M_PSTROKE    = Color3.fromRGB(39, 39, 39)
-local M_CLOSE_STR  = Color3.fromRGB(255, 150, 155)
-
--- Override main panel background & stroke
-mainPanel.BackgroundColor3 = M_BG
-for _, child in ipairs(mainPanel:GetChildren()) do
-	if child:IsA("UIStroke") then
-		child.Color = Color3.fromRGB(255, 255, 255)
-		child.Thickness = 2
-		-- Add gradient like Monster
-		local existingGrad = child:FindFirstChildOfClass("UIGradient")
-		if existingGrad then existingGrad:Destroy() end
-		local g = Instance.new("UIGradient")
-		g.Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(255,255,255)),
-			ColorSequenceKeypoint.new(0.5, Color3.fromRGB(180,180,220)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(255,255,255))
-		})
-		g.Rotation = 45
-		g.Parent = child
-	end
-end
-
--- Override header background
-header.BackgroundColor3 = M_HEADER
-for _, child in ipairs(header:GetChildren()) do
-	if child:IsA("Frame") then
-		child.BackgroundColor3 = M_HEADER
-	end
-end
-
--- Override close button style
-closeBtn.BackgroundColor3 = INV_DANGER
-closeBtn.Size = UDim2.new(0, 30, 0, 30)
-for _, child in ipairs(closeBtn:GetChildren()) do
-	if child:IsA("UICorner") then
-		child.CornerRadius = UDim.new(0, 10)
-	end
-	if child:IsA("UIStroke") then child:Destroy() end
-end
-local cs = Instance.new("UIStroke")
-cs.Color = M_CLOSE_STR
-cs.Thickness = 2
-cs.Parent = closeBtn
-
--- Override slots label - WHITE text like Monster
-slotsLabel.BackgroundColor3 = M_SLOTS_BG
-slotsLabel.TextColor3 = M_TEXT
-slotsLabel.Font = Enum.Font.GothamBold
-slotsLabel.TextSize = 13
-for _, child in ipairs(slotsLabel:GetChildren()) do
-	if child:IsA("UIStroke") then child:Destroy() end
-end
-local slotStroke = Instance.new("UIStroke")
-slotStroke.Color = M_SLOTS_STR
-slotStroke.Thickness = 1.5
-slotStroke.Parent = slotsLabel
-
--- Override left panel (Inventory side)
-leftPanel.BackgroundColor3 = M_PANEL
-for _, child in ipairs(leftPanel:GetChildren()) do
-	if child:IsA("UIStroke") then
-		child.Color = M_PSTROKE
-		child.Thickness = 1
-	end
-end
-
--- Override left panel title
-local leftTitle = leftPanel:FindFirstChildOfClass("TextLabel")
-if leftTitle and leftTitle.Name ~= "EmptyLabel" then
-	leftTitle.BackgroundColor3 = M_TITLE_BG
-	leftTitle.TextColor3 = M_TEXT
-	leftTitle.Font = Enum.Font.GothamBold
-	leftTitle.TextSize = 13
-	leftTitle.Text = "FISH INVENTORY"
-	for _, child in ipairs(leftTitle:GetChildren()) do
-		if child:IsA("Frame") then
-			child.BackgroundColor3 = M_TITLE_BG
-		end
-	end
-end
-
--- Override right panel (Aquarium side)
-rightPanel.BackgroundColor3 = M_PANEL
-for _, child in ipairs(rightPanel:GetChildren()) do
-	if child:IsA("UIStroke") then
-		child.Color = M_PSTROKE
-		child.Thickness = 1
-	end
-end
-
--- Override right panel title - WHITE text (NOT blue/accent)
-local rightTitle = nil
-for _, child in ipairs(rightPanel:GetChildren()) do
-	if child:IsA("TextLabel") and child.Name ~= "EmptyLabel" then
-		rightTitle = child
-		break
-	end
-end
-if rightTitle then
-	rightTitle.BackgroundColor3 = M_TITLE_BG
-	rightTitle.TextColor3 = M_TEXT
-	rightTitle.Font = Enum.Font.GothamBold
-	rightTitle.TextSize = 13
-	rightTitle.Text = "YOUR AQUARIUM"
-	for _, child in ipairs(rightTitle:GetChildren()) do
-		if child:IsA("Frame") then
-			child.BackgroundColor3 = M_TITLE_BG
-		end
-	end
-end
-
--- Override empty labels
-leftEmptyLabel.BackgroundTransparency = 1
-leftEmptyLabel.TextColor3 = M_TEXTSEC
-leftEmptyLabel.Font = Enum.Font.GothamMedium
-leftEmptyLabel.TextSize = 13
-rightEmptyLabel.BackgroundTransparency = 1
-rightEmptyLabel.TextColor3 = M_TEXTSEC
-rightEmptyLabel.Font = Enum.Font.GothamMedium
-rightEmptyLabel.TextSize = 13
-
--- Override scroll bar colors
-leftScroll.ScrollBarImageColor3 = M_PSTROKE
-rightScroll.ScrollBarImageColor3 = M_PSTROKE
-
--- Override upgrade button style
-upgradeBtn.BackgroundColor3 = INV_ACCENT
-upgradeBtn.TextColor3 = M_TEXT
-upgradeBtn.Font = Enum.Font.GothamBold
-upgradeBtn.TextSize = 14
-for _, child in ipairs(upgradeBtn:GetChildren()) do
-	if child:IsA("UICorner") then
-		child.CornerRadius = UDim.new(0, 8)
-	end
-end
-
--- Override avatar icon background
-avatarIcon.BackgroundColor3 = Color3.fromRGB(22, 22, 22)
-for _, child in ipairs(avatarIcon:GetChildren()) do
-	if child:IsA("UICorner") then
-		child.CornerRadius = UDim.new(0, 21)
-	end
-end
-
-log("Monster Showcase style overrides applied")
-
--- END STYLE OVERRIDE
-
--- Override upgrade button style (prominent accent button)
-upgradeBtn.BackgroundColor3 = INV_ACCENT
-upgradeBtn.TextColor3 = INV_TEXT
-upgradeBtn.Font = Enum.Font.GothamBold
-upgradeBtn.TextSize = 14
-for _, child in ipairs(upgradeBtn:GetChildren()) do
-	if child:IsA("UICorner") then
-		child.CornerRadius = UDim.new(0, 8)
-	end
-end
-
--- Override empty labels
-leftEmptyLabel.TextColor3 = INV_TEXTSEC
-leftEmptyLabel.Font = Enum.Font.GothamMedium
-leftEmptyLabel.TextSize = 13
-rightEmptyLabel.TextColor3 = INV_TEXTSEC
-rightEmptyLabel.Font = Enum.Font.GothamMedium
-rightEmptyLabel.TextSize = 13
-
--- Override avatar icon style
-avatarIcon.BackgroundColor3 = INV_BUTTON
-for _, child in ipairs(avatarIcon:GetChildren()) do
-	if child:IsA("UICorner") then
-		child.CornerRadius = UDim.new(0, 21)
-	end
-end
-
-log("Monster Showcase style overrides applied")
-
--- END STYLE OVERRIDE
-
-upgradeBtn.MouseEnter:Connect(function()
-	TweenService:Create(upgradeBtn, TweenInfo.new(0.2), {BackgroundColor3 = Color3.fromRGB(90, 150, 255)}):Play()
-end)
-
-upgradeBtn.MouseLeave:Connect(function()
-	TweenService:Create(upgradeBtn, TweenInfo.new(0.2), {BackgroundColor3 = INV_ACCENT}):Play()
-end)
+-- Remove gradient from upgrade button and make text bright white as requested
+local upgradeGrad = upgradeBtn:FindFirstChildOfClass("UIGradient")
+if upgradeGrad then upgradeGrad:Destroy() end
+upgradeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 
 upgradeBtn.MouseButton1Click:Connect(function()
 	if upgradeAquariumEvent then
@@ -633,34 +437,49 @@ end
 -- Buat ViewportFrame dengan model 3D ikan yang berputar OR ImageID if available
 local function createFishViewport(parent, fishId, rarityColor)
 	local fishData = FishConfig.Fish[fishId]
-	
+	local icon = parent:FindFirstChild("Icon")
+
+	-- Clean up old viewport
+	local oldVp = parent:FindFirstChild("FishViewport") or (icon and icon:FindFirstChild("FishViewport"))
+	if oldVp then oldVp:Destroy() end
+
 	-- Jika ada ImageID, gunakan ImageLabel
 	if fishData and fishData.ImageID and fishData.ImageID ~= "" then
-		local icon = Instance.new("ImageLabel")
-		icon.Size = UDim2.new(0, 50, 0, 50)
-		icon.Position = UDim2.new(0, 8, 0.5, -25)
-		icon.BackgroundColor3 = Color3.fromRGB(20, 10, 10)
-		icon.BorderSizePixel = 0
-		icon.Image = fishData.ImageID
-		icon.Parent = parent
-		createCorner(6).Parent = icon
-		createStroke(rarityColor, 1.5).Parent = icon
-		
-		return icon
+		if icon and icon:IsA("ImageLabel") then
+			icon.Image = fishData.ImageID
+			icon.Visible = true
+			return icon
+		else
+			local newIcon = Instance.new("ImageLabel")
+			newIcon.Size = UDim2.new(0, 50, 0, 50)
+			newIcon.Position = UDim2.new(0, 8, 0.5, -25)
+			newIcon.Image = fishData.ImageID
+			newIcon.Parent = parent
+			createCorner(6).Parent = newIcon
+			return newIcon
+		end
 	end
 
 	-- Fallback ke ViewportFrame 3D
 	local vpFrame = Instance.new("ViewportFrame")
-	vpFrame.Size = UDim2.new(0, 50, 0, 50)
-	vpFrame.Position = UDim2.new(0, 8, 0.5, -25)
+	vpFrame.Name = "FishViewport"
+	if icon then
+		vpFrame.Size = icon.Size
+		vpFrame.Position = icon.Position
+		vpFrame.AnchorPoint = icon.AnchorPoint
+		vpFrame.ZIndex = icon.ZIndex
+		icon.Visible = false -- Sembunyikan 2D icon bawaan
+	else
+		vpFrame.Size = UDim2.new(0, 50, 0, 50)
+		vpFrame.Position = UDim2.new(0, 8, 0.5, -25)
+	end
 	vpFrame.BackgroundColor3 = Color3.fromRGB(20, 10, 10)
 	vpFrame.BorderSizePixel = 0
+	vpFrame.BackgroundTransparency = 1
 	vpFrame.Ambient = Color3.fromRGB(180, 180, 180)
 	vpFrame.LightColor = Color3.fromRGB(255, 255, 255)
 	vpFrame.LightDirection = Vector3.new(-1, -1, -0.5)
 	vpFrame.Parent = parent
-	createCorner(6).Parent = vpFrame
-	createStroke(rarityColor, 1.5).Parent = vpFrame
 
 	-- Load model
 	if FishModelsFolder then
@@ -711,110 +530,117 @@ local function createFishViewport(parent, fishId, rarityColor)
 end
 
 -- FISH CARD CREATION
-
 local function createFishCard(fishData, parent, isAquariumSide)
 	local rarity = fishData.Rarity or "Common"
 	local rarityColor = getRarityColor(rarity)
 
-	local card = Instance.new("Frame")
-	card.Size = UDim2.new(1, 0, 0, 58)
-	card.BackgroundColor3 = INV_PANEL
-	card.BorderSizePixel = 0
+	-- Clone template instead of dynamically generating
+	local card = fishCardTemplate:Clone()
+	card.Visible = true
 	card.Parent = parent
-	createCorner(8).Parent = card
 
-	-- ViewportFrame / ImageLabel ikan dengan border rarity
-	createFishViewport(card, fishData.FishId, rarityColor)
+	-- Set 2D Icon image directly from config
+	local icon = card:FindFirstChild("Icon")
+	if icon and icon:IsA("ImageLabel") then
+		local oldVp = icon:FindFirstChild("FishViewport")
+		if oldVp then oldVp:Destroy() end
+		icon.Image = FishConfig.GetFishImage(fishData.FishId)
+		icon.Visible = true
+	end
 
 	-- Fish name
-	local nameLabel = Instance.new("TextLabel")
-	nameLabel.Size = UDim2.new(0.5, -10, 0, 22)
-	nameLabel.Position = UDim2.new(0, 68, 0, 8)
-	nameLabel.BackgroundTransparency = 1
-	nameLabel.Font = Enum.Font.GothamBold
-	nameLabel.Text = fishData.Name or "Unknown"
-	nameLabel.TextColor3 = INV_TEXT
-	nameLabel.TextSize = 12
-	nameLabel.TextXAlignment = Enum.TextXAlignment.Left
-	nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
-	nameLabel.Parent = card
-
-	-- Rarity + count
-	local infoLabel = Instance.new("TextLabel")
-	infoLabel.Size = UDim2.new(0.5, -10, 0, 18)
-	infoLabel.Position = UDim2.new(0, 68, 0, 32)
-	infoLabel.BackgroundTransparency = 1
-	infoLabel.Font = Enum.Font.Gotham
-	local count = tonumber(fishData.Count) or 1
-	local weightText = fishData.WeightFormatted or fishData.MaxWeightFormatted
-	if weightText and weightText ~= "" then
-		if count > 1 then
-			infoLabel.Text = string.format("%s  •  %s  •  x%d", rarity, weightText, count)
-		else
-			infoLabel.Text = string.format("%s  •  %s", rarity, weightText)
-		end
-	else
-		infoLabel.Text = string.format("%s  •  x%d", rarity, count)
+	local nameLabel = card:FindFirstChild("NameLabel")
+	if nameLabel and nameLabel:IsA("TextLabel") then
+		nameLabel.Text = fishData.Name or "Unknown"
 	end
-	infoLabel.TextColor3 = rarityColor
-	infoLabel.TextSize = 11
-	infoLabel.TextXAlignment = Enum.TextXAlignment.Left
-	infoLabel.TextTruncate = Enum.TextTruncate.AtEnd
-	infoLabel.Parent = card
+
+	-- Rarity + count + weight info
+	local infoLabel = card:FindFirstChild("InfoLabel")
+	if infoLabel and infoLabel:IsA("TextLabel") then
+		local count = tonumber(fishData.Count) or 1
+		local weightText = fishData.WeightFormatted or fishData.MaxWeightFormatted
+		if weightText and weightText ~= "" then
+			if count > 1 then
+				infoLabel.Text = string.format("%s  •  %s  •  x%d", rarity, weightText, count)
+			else
+				infoLabel.Text = string.format("%s  •  %s", rarity, weightText)
+			end
+		else
+			infoLabel.Text = string.format("%s  •  x%d", rarity, count)
+		end
+		infoLabel.TextColor3 = rarityColor -- "kecuali textlabel rarity"
+	end
 
 	-- Action button (Add / Remove) - hanya jika bukan view-only
-	if not isViewOnly then
-		local actionBtn = Instance.new("TextButton")
-		actionBtn.AnchorPoint = Vector2.new(1, 0.5)
-		actionBtn.Size = UDim2.new(0, 90, 0, 34)
-		actionBtn.Position = UDim2.new(1, -8, 0.5, 0)
-		actionBtn.Font = Enum.Font.GothamBold
-		actionBtn.TextSize = 14
-		actionBtn.TextScaled = false
+	local actionBtn = card:FindFirstChild("ActionButton") or card:FindFirstChild("ActionBtn")
+	if actionBtn then
+		actionBtn.Visible = not isViewOnly
+		
+		-- Force single line text without wrapping
 		actionBtn.TextWrapped = false
-		actionBtn.AutoButtonColor = false
-		actionBtn.Parent = card
-		createCorner(6).Parent = actionBtn
 
-		if isAquariumSide then
-			actionBtn.BackgroundColor3 = INV_DANGER
-			actionBtn.Text = "← Remove"
-			actionBtn.TextColor3 = INV_TEXT
+		-- Remove stale labels/buttons inside actionBtn if any
+		for _, child in ipairs(actionBtn:GetChildren()) do
+			if child:IsA("TextLabel") or child:IsA("TextButton") then
+				child:Destroy()
+			end
+		end
 
-			actionBtn.MouseButton1Click:Connect(function()
-				if removeFishEvent then
-					removeFishEvent:FireServer(fishData.FishId, 1, fishData.InstanceId)
-					task.delay(0.3, refreshUI)
+		-- Remove gradient from the button as requested
+		local grad = actionBtn:FindFirstChildOfClass("UIGradient")
+		if grad then grad:Destroy() end
+
+		-- Update outline stroke color
+		local stroke = actionBtn:FindFirstChildOfClass("UIStroke")
+
+		if not isViewOnly then
+			if isAquariumSide then
+				actionBtn.BackgroundColor3 = Color3.fromRGB(237, 66, 69) -- standard red
+				actionBtn.Text = "← Remove"
+				actionBtn.TextColor3 = Color3.fromRGB(255, 255, 255) -- "putih terang"
+				if stroke then
+					stroke.Color = Color3.fromRGB(255, 255, 255) -- putih saja
 				end
-			end)
-			actionBtn.MouseEnter:Connect(function()
-				TweenService:Create(actionBtn, TweenInfo.new(0.1), { BackgroundColor3 = Color3.fromRGB(255, 100, 100) }):Play()
-			end)
-			actionBtn.MouseLeave:Connect(function()
-				TweenService:Create(actionBtn, TweenInfo.new(0.1), { BackgroundColor3 = INV_DANGER }):Play()
-			end)
-		else
-			actionBtn.BackgroundColor3 = INV_SUCCESS
-			actionBtn.Text = "+ Add"
-			actionBtn.TextColor3 = INV_TEXT
 
-			actionBtn.MouseButton1Click:Connect(function()
-				if addFishEvent then
-					addFishEvent:FireServer(fishData.FishId, 1, fishData.InstanceId)
-					task.delay(0.3, refreshUI)
+				actionBtn.MouseButton1Click:Connect(function()
+					if removeFishEvent then
+						removeFishEvent:FireServer(fishData.FishId, 1, fishData.InstanceId)
+						task.delay(0.3, refreshUI)
+					end
+				end)
+				actionBtn.MouseEnter:Connect(function()
+					TweenService:Create(actionBtn, TweenInfo.new(0.1), { BackgroundColor3 = Color3.fromRGB(255, 100, 100) }):Play()
+				end)
+				actionBtn.MouseLeave:Connect(function()
+					TweenService:Create(actionBtn, TweenInfo.new(0.1), { BackgroundColor3 = Color3.fromRGB(237, 66, 69) }):Play()
+				end)
+			else
+				actionBtn.BackgroundColor3 = Color3.fromRGB(67, 181, 129) -- standard green
+				actionBtn.Text = "+ Add"
+				actionBtn.TextColor3 = Color3.fromRGB(255, 255, 255) -- "putih terang"
+				if stroke then
+					stroke.Color = Color3.fromRGB(255, 255, 255) -- set to white as well for a clean premium look
 				end
-			end)
-			actionBtn.MouseEnter:Connect(function()
-				TweenService:Create(actionBtn, TweenInfo.new(0.1), { BackgroundColor3 = Color3.fromRGB(90, 210, 150) }):Play()
-			end)
-			actionBtn.MouseLeave:Connect(function()
-				TweenService:Create(actionBtn, TweenInfo.new(0.1), { BackgroundColor3 = INV_SUCCESS }):Play()
-			end)
+
+				actionBtn.MouseButton1Click:Connect(function()
+					if addFishEvent then
+						addFishEvent:FireServer(fishData.FishId, 1, fishData.InstanceId)
+						task.delay(0.3, refreshUI)
+					end
+				end)
+				actionBtn.MouseEnter:Connect(function()
+					TweenService:Create(actionBtn, TweenInfo.new(0.1), { BackgroundColor3 = Color3.fromRGB(90, 210, 150) }):Play()
+				end)
+				actionBtn.MouseLeave:Connect(function()
+					TweenService:Create(actionBtn, TweenInfo.new(0.1), { BackgroundColor3 = Color3.fromRGB(67, 181, 129) }):Play()
+				end)
+			end
 		end
 	end
 
 	return card
 end
+
 
 
 
@@ -917,11 +743,9 @@ local function refreshViewOnlyUI(plotId)
 	local maxSlots = data.AquariumMaxSlots or 20
 	slotsLabel.Text = string.format("Slots: %d/%d", totalFish, maxSlots)
 
-	-- View-only: sembunyikan upgrade + left panel, expand right panel
+	-- View-only: sembunyikan upgrade + left panel
 	upgradeBtn.Visible = false
 	leftPanel.Visible = false
-	rightPanel.Size = UDim2.new(0.98, 0, 0, 370)
-	rightPanel.Position = UDim2.new(0.01, 0, 0, 100)
 
 	-- header: nama + avatar player lain
 	local ownerName = data.OwnerName or "Player"
@@ -949,19 +773,11 @@ local function openPanel(plotId, viewOnly, triggerPosition)
 		openedFromPosition = hrp and hrp.Position or nil
 	end
 
-	-- Reset panel layout ke default (dua panel kiri-kanan)
-	leftPanel.Size = UDim2.new(0.48, 0, 0, 370)
-	leftPanel.Position = UDim2.new(0.01, 0, 0, 100)
-	rightPanel.Size = UDim2.new(0.48, 0, 0, 370)
-	rightPanel.Position = UDim2.new(0.51, 0, 0, 100)
 	leftPanel.Visible = not isViewOnly
 	rightPanel.Visible = true
 	upgradeBtn.Visible = not isViewOnly
 
 	if isViewOnly then
-		-- View-only: expand right panel
-		rightPanel.Size = UDim2.new(0.98, 0, 0, 370)
-		rightPanel.Position = UDim2.new(0.01, 0, 0, 100)
 		refreshViewOnlyUI(plotId)
 	else
 		-- Own aquarium
@@ -974,8 +790,8 @@ local function openPanel(plotId, viewOnly, triggerPosition)
 	mainPanel.Position = UDim2.new(0.5, 0, 0.5, 0)
 
 	TweenService:Create(mainPanel, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-		Size = UDim2.new(0, 820, 0, 520),
-		Position = UDim2.new(0.5, -410, 0.5, -260),
+		Size = originalPanelSize,
+		Position = UDim2.new(0.5, 0, 0.5, 0),
 	}):Play()
 
 	log("Panel opened for " .. plotId)
