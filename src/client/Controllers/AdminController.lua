@@ -4341,6 +4341,7 @@ end
 
 -- Create Admin Button
 local isOpen = false -- Pindahkan ke scope global
+local adminIcon = nil
 
 -- Forward declarations for admin panel functions
 local openAdminPanel
@@ -4363,24 +4364,33 @@ closeAdminPanel = function()
 		end
 	end)
 	PanelManager:Close("AdminPanel")
+
+	if adminIcon then
+		adminIcon:deselect()
+	end
 end
 
 -- Function to open admin panel (for PanelManager)
 openAdminPanel = function()
-	PanelManager:Open("AdminPanel") -- This closes other panels first
+	if isOpen then return end
 	isOpen = true
+	PanelManager:Open("AdminPanel") -- This closes other panels first
 	mainPanel.Size = UDim2.new(0, 0, 0, 0)
 	mainPanel.Visible = true
 	tweenSize(mainPanel, UDim2.new(1, 0, 1, 0), 0.3) -- Full size of container
+
+	if adminIcon then
+		adminIcon:select()
+	end
 end
 
 -- Register with PanelManager
 PanelManager:Register("AdminPanel", closeAdminPanel)
 
-if false and topbarPlusLoaded and Icon then
+if topbarPlusLoaded and Icon then
 	-- Use TopbarPlus
 	print("Creating TopbarPlus icon...")
-	local adminIcon = Icon.new()
+	adminIcon = Icon.new()
 	adminIcon:setLabel("Admin")
 	adminIcon:setImage("rbxassetid://128692376033664")
 
