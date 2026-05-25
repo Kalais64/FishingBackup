@@ -3685,7 +3685,7 @@ local function checkAnyUIOpen()
 	-- Checklist of UIs to block fishing
 	local uiList = {
 		"EquipmentGUI", "FishCollectionGUI", "FishermanShopGUI", 
-		"RodShopGUI", "InventoryGUI", "InventoryGUI_V3", 
+		"EquipmentShopGUI", "InventoryGUI", "InventoryGUI_V3", 
 		"SettingsGUI", "RedeemGui", 
 		"ShopGUI", "Shop", "MusicPlayer", "TradeGUI",
 		"AquariumSystemGUI", "MonsterAquariumGUI"
@@ -3724,7 +3724,7 @@ task.spawn(function()
 		{gui = "EquipmentGUI", panel = "MainPanel"},
 		{gui = "FishCollectionGUI", panel = "MainPanel"},
 		{gui = "FishermanShopGUI", panel = "ShopPanel"},
-		{gui = "RodShopGUI", panel = "MainPanel"},
+		{gui = "EquipmentShopGUI", panel = "MainPanel"},
 		{gui = "InventoryGUI", panel = "MainPanel"},
 		{gui = "InventoryGUI_V3", panel = "MainPanel"},
 		{gui = "SettingsGUI", panel = "MainPanel"},
@@ -3773,7 +3773,7 @@ local function closeAllUIsOnFishCaught()
 		{gui = "EquipmentGUI", panel = "MainPanel"},
 		{gui = "FishCollectionGUI", panel = "MainPanel"},
 		{gui = "FishermanShopGUI", panel = "ShopPanel"},
-		{gui = "RodShopGUI", panel = "MainPanel"},
+		{gui = "EquipmentShopGUI", panel = "MainPanel"},
 		{gui = "InventoryGUI", panel = "MainPanel"},
 		-- TopbarPlus UIs (need to disable ScreenGui.Enabled)
 		{gui = "RedeemGui", panel = "MainPanel", disableGui = true},

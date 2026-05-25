@@ -31,7 +31,7 @@ local playerGui = player:WaitForChild("PlayerGui")
 local UIManagerController = Knit.CreateController({ Name = "UIManagerController", _trove = Janitor.new() })
 
 local ManagedUIs = {
-	EquipmentGUI="MainPanel", FishCollectionGUI="MainPanel", RodShopGUI="MainPanel",
+	EquipmentGUI="MainPanel", FishCollectionGUI="MainPanel", EquipmentShopGUI="MainPanel",
 	FishermanShopGUI="MainPanel", InventoryGUI="MainPanel", RedeemGui="MainPanel",
 	Shop="ShopPanel", TradeGUI="TradeOverlay",
 	InventoryGUI_V3="MainPanel", SettingsGUI="MainPanel", BoatShopGUI="MainPanel",

@@ -718,13 +718,12 @@ local function isShopCartPanelVisible()
 end
 
 local function getRodShopGuiParts()
-	local gui = playerGui:FindFirstChild("RodShopGUI")
+	local gui = playerGui:FindFirstChild("EquipmentShopGUI")
 	if not gui then return nil, nil, nil, nil end
 
 	local mainPanel = gui:FindFirstChild("MainPanel")
-	local tabContainer = mainPanel and mainPanel:FindFirstChild("TabContainerFrame")
-	local contentContainer = mainPanel and mainPanel:FindFirstChild("ContentContainerFrame")
-	local rodsPanel = contentContainer and contentContainer:FindFirstChild("RodsContentPanel")
+	local tabContainer = mainPanel and (mainPanel:FindFirstChild("TabFrame") or mainPanel:FindFirstChild("TabContainerFrame"))
+	local rodsPanel = mainPanel and mainPanel:FindFirstChild("ContentFrame")
 
 	return gui, mainPanel, tabContainer, rodsPanel
 end
@@ -745,7 +744,7 @@ local function findRodShopRodsTabButton()
 		return nil
 	end
 
-	local rodsTabButton = tabContainer and tabContainer:FindFirstChild("RodsTabButton")
+	local rodsTabButton = tabContainer and (tabContainer:FindFirstChild("RodsTab") or tabContainer:FindFirstChild("RodsTabButton"))
 	if rodsTabButton and rodsTabButton:IsA("GuiButton") and rodsTabButton.Visible then
 		return rodsTabButton
 	end
@@ -763,7 +762,7 @@ local function findRodShopBuyButton()
 		return nil, "rods-hidden"
 	end
 
-	local rodsScroll = rodsPanel:FindFirstChild("RodsScrollFrame")
+	local rodsScroll = rodsPanel:FindFirstChild("RodsScrollFrame") or rodsPanel
 	if not rodsScroll then return nil, "missing-scroll" end
 
 	local rodShopRemoteFolder = ReplicatedStorage:FindFirstChild("RodShopRemotes")
