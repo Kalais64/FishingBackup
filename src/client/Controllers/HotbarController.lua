@@ -359,115 +359,17 @@ local function findFishTool(entry)
 end
 
 -- HOTBAR UI
-local screenGui = Instance.new("ScreenGui")
-screenGui.Name = "HotbarGUI"
-screenGui.ResetOnSpawn = false
-screenGui.IgnoreGuiInset = true
-screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-screenGui.DisplayOrder = 10
-screenGui.Parent = playerGui
-
-local hotbarFrame = Instance.new("Frame")
-hotbarFrame.Name = "HotbarContainer"
-hotbarFrame.AnchorPoint = Vector2.new(0.5, 1)
-hotbarFrame.Position = UDim2.new(0.5, 0, 1, -18)
-hotbarFrame.Size = UDim2.new(0, 540, 0, 62)
-hotbarFrame.BackgroundColor3 = Color3.fromRGB(14, 14, 17)
-hotbarFrame.BackgroundTransparency = 1
-hotbarFrame.BorderSizePixel = 0
-hotbarFrame.Parent = screenGui
-
-do
-	local corner = Instance.new("UICorner") corner.CornerRadius = UDim.new(0, 10) corner.Parent = hotbarFrame
-	local pad = Instance.new("UIPadding")
-	pad.PaddingTop    = UDim.new(0, 5)
-	pad.PaddingBottom = UDim.new(0, 5)
-	pad.PaddingLeft   = UDim.new(0, 6)
-	pad.PaddingRight  = UDim.new(0, 6)
-	pad.Parent = hotbarFrame
-	local sc = Instance.new("UISizeConstraint")
-	sc.MinSize = Vector2.new(340, 46)
-	sc.MaxSize = Vector2.new(600, 72)
-	sc.Parent = hotbarFrame
-	local lay = Instance.new("UIListLayout")
-	lay.FillDirection = Enum.FillDirection.Horizontal
-	lay.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	lay.VerticalAlignment   = Enum.VerticalAlignment.Center
-	lay.Padding = UDim.new(0, 4)
-	lay.SortOrder = Enum.SortOrder.LayoutOrder
-	lay.Parent = hotbarFrame
-end
+local screenGui = playerGui:WaitForChild("HotbarGUI")
+local hotbarFrame = screenGui:WaitForChild("HotbarContainer")
 
 local function makeSlot(index, accentColor, defaultLabel)
-	local frame = Instance.new("Frame")
-	frame.Name = "Slot" .. index
-	frame.LayoutOrder = index
-	frame.Size = UDim2.new(0, 52, 1, 0)
-	frame.BackgroundColor3 = COLORS.SlotBg
-	frame.BorderSizePixel = 0
-	frame.Parent = hotbarFrame
-
-	local ratio = Instance.new("UIAspectRatioConstraint")
-	ratio.AspectRatio = 1
-	ratio.Parent = frame
-	local corner = Instance.new("UICorner") corner.CornerRadius = UDim.new(0, 8) corner.Parent = frame
-	local stroke = Instance.new("UIStroke") stroke.Color = COLORS.Border stroke.Thickness = 1.5 stroke.Parent = frame
-
-	local button = Instance.new("ImageButton")
-	button.Name = "Button"
-	button.Size = UDim2.new(1, 0, 1, 0)
-	button.BackgroundTransparency = 1
-	button.Image = ""
-	button.AutoButtonColor = false
-	button.Parent = frame
-
-	local icon = Instance.new("ImageLabel")
-	icon.Name = "Icon"
-	icon.AnchorPoint = Vector2.new(0.5, 0.5)
-	icon.Position = UDim2.new(0.5, 0, 0.5, 0)
-	icon.Size = UDim2.new(1, -10, 1, -16)
-	icon.BackgroundTransparency = 1
-	icon.ScaleType = Enum.ScaleType.Fit
-	icon.Image = ""
-	icon.Parent = button
-
-	local placeholder = Instance.new("TextLabel")
-	placeholder.AnchorPoint = Vector2.new(0.5, 0.5)
-	placeholder.Position = UDim2.new(0.5, 0, 0.5, 0)
-	placeholder.Size = UDim2.new(1, -8, 0, 14)
-	placeholder.BackgroundTransparency = 1
-	placeholder.Font = Enum.Font.GothamBold
-	placeholder.TextSize = 11
-	placeholder.TextColor3 = COLORS.Empty
-	placeholder.Text = defaultLabel or "—"
-	placeholder.Parent = button
-
-	local numLabel = Instance.new("TextLabel")
-	numLabel.AnchorPoint = Vector2.new(0, 0)
-	numLabel.Position = UDim2.new(0, 3, 0, 2)
-	numLabel.Size = UDim2.new(0, 14, 0, 12)
-	numLabel.BackgroundTransparency = 1
-	numLabel.Font = Enum.Font.GothamBold
-	numLabel.TextSize = 10
-	numLabel.TextColor3 = accentColor
-	numLabel.TextXAlignment = Enum.TextXAlignment.Left
-	numLabel.Text = tostring(index)
-	numLabel.ZIndex = 3
-	numLabel.Parent = button
-
-	local countLabel = Instance.new("TextLabel")
-	countLabel.AnchorPoint = Vector2.new(1, 1)
-	countLabel.Position = UDim2.new(1, -3, 1, -2)
-	countLabel.Size = UDim2.new(0, 28, 0, 12)
-	countLabel.BackgroundTransparency = 1
-	countLabel.Font = Enum.Font.GothamBold
-	countLabel.TextSize = 11
-	countLabel.TextColor3 = COLORS.Text
-	countLabel.TextStrokeTransparency = 0.4
-	countLabel.TextXAlignment = Enum.TextXAlignment.Right
-	countLabel.Text = ""
-	countLabel.ZIndex = 3
-	countLabel.Parent = button
+	local frame = hotbarFrame:WaitForChild("Slot" .. index)
+	local button = frame:WaitForChild("Button")
+	local icon = button:WaitForChild("Icon")
+	local placeholder = button:WaitForChild("Placeholder")
+	local numLabel = button:WaitForChild("NumLabel")
+	local countLabel = button:WaitForChild("CountLabel")
+	local stroke = frame:WaitForChild("UIStroke")
 
 	button.MouseEnter:Connect(function()
 		TweenService:Create(frame, TweenInfo.new(0.12), { BackgroundColor3 = COLORS.SlotBgHover }):Play()
@@ -972,92 +874,10 @@ end)
 local function buildFishPanel()
 	if fishPanelRefs then return fishPanelRefs end
 
-	local panel = Instance.new("Frame")
-	panel.Name = "FishInventoryPanel"
-	panel.AnchorPoint = Vector2.new(0.5, 0.5)
-	panel.Position = UDim2.new(0.5, 0, 0.5, 0)
-	panel.Size = UDim2.new(0, 520, 0, 420)
-	panel.BackgroundColor3 = COLORS.PanelBg
-	panel.BackgroundTransparency = 0.05
-	panel.BorderSizePixel = 0
-	panel.Visible = false
-	panel.ZIndex = 20
-	panel.Parent = screenGui
-
-	local sizeC = Instance.new("UISizeConstraint")
-	sizeC.MinSize = Vector2.new(360, 300)
-	sizeC.MaxSize = Vector2.new(620, 520)
-	sizeC.Parent = panel
-	local corner = Instance.new("UICorner") corner.CornerRadius = UDim.new(0, 12) corner.Parent = panel
-	local stroke = Instance.new("UIStroke") stroke.Color = COLORS.Border stroke.Thickness = 1 stroke.Parent = panel
-
-	local header = Instance.new("Frame")
-	header.Size = UDim2.new(1, 0, 0, 42)
-	header.BackgroundColor3 = COLORS.HeaderBg
-	header.BorderSizePixel = 0
-	header.ZIndex = 21
-	header.Parent = panel
-	local hc = Instance.new("UICorner") hc.CornerRadius = UDim.new(0, 12) hc.Parent = header
-
-	local title = Instance.new("TextLabel")
-	title.BackgroundTransparency = 1
-	title.Position = UDim2.new(0, 14, 0, 0)
-	title.Size = UDim2.new(1, -60, 1, 0)
-	title.Font = Enum.Font.GothamBold
-	title.TextSize = 16
-	title.TextColor3 = COLORS.Text
-	title.TextXAlignment = Enum.TextXAlignment.Left
-	title.Text = "🐟 Fish Inventory — drag to hotbar"
-	title.ZIndex = 22
-	title.Parent = header
-
-	local closeBtn = Instance.new("TextButton")
-	closeBtn.AnchorPoint = Vector2.new(1, 0.5)
-	closeBtn.Position = UDim2.new(1, -8, 0.5, 0)
-	closeBtn.Size = UDim2.new(0, 30, 0, 30)
-	closeBtn.BackgroundColor3 = COLORS.Danger
-	closeBtn.Text = "✕"
-	closeBtn.Font = Enum.Font.GothamBold
-	closeBtn.TextSize = 14
-	closeBtn.TextColor3 = COLORS.Text
-	closeBtn.ZIndex = 22
-	closeBtn.Parent = header
-	local cbc = Instance.new("UICorner") cbc.CornerRadius = UDim.new(0, 6) cbc.Parent = closeBtn
-
-	local subtitle = Instance.new("TextLabel")
-	subtitle.BackgroundTransparency = 1
-	subtitle.Position = UDim2.new(0, 14, 0, 42)
-	subtitle.Size = UDim2.new(1, -28, 0, 18)
-	subtitle.Font = Enum.Font.Gotham
-	subtitle.TextSize = 12
-	subtitle.TextColor3 = COLORS.SubText
-	subtitle.TextXAlignment = Enum.TextXAlignment.Left
-	subtitle.Text = "Drag fish onto a hotbar slot (2–9). Drag a hotbar fish back into the grid to remove it."
-	subtitle.ZIndex = 22
-	subtitle.Parent = panel
-
-	local scroll = Instance.new("ScrollingFrame")
-	scroll.Name = "Grid"
-	scroll.Position = UDim2.new(0, 10, 0, 64)
-	scroll.Size = UDim2.new(1, -20, 1, -74)
-	scroll.BackgroundColor3 = Color3.fromRGB(12, 12, 16)
-	scroll.BorderSizePixel = 0
-	scroll.ScrollBarThickness = 4
-	scroll.ScrollingDirection = Enum.ScrollingDirection.Y
-	scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	scroll.ZIndex = 21
-	scroll.Parent = panel
-	local sc2 = Instance.new("UICorner") sc2.CornerRadius = UDim.new(0, 8) sc2.Parent = scroll
-	local pad = Instance.new("UIPadding")
-	pad.PaddingTop = UDim.new(0, 8) pad.PaddingBottom = UDim.new(0, 8)
-	pad.PaddingLeft = UDim.new(0, 8) pad.PaddingRight = UDim.new(0, 8)
-	pad.Parent = scroll
-	local grid = Instance.new("UIGridLayout")
-	grid.CellSize = UDim2.new(0, 82, 0, 96)
-	grid.CellPadding = UDim2.new(0, 6, 0, 6)
-	grid.SortOrder = Enum.SortOrder.LayoutOrder
-	grid.Parent = scroll
+	local panel = screenGui:WaitForChild("FishInventoryPanel")
+	local scroll = panel:WaitForChild("Grid")
+	local header = panel:WaitForChild("Header")
+	local closeBtn = header:WaitForChild("CloseBtn")
 
 	local function rebuildGrid()
 		for _, c in ipairs(scroll:GetChildren()) do

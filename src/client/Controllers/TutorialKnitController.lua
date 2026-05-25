@@ -90,97 +90,12 @@ local instructionTween = nil
 
 -- UI
 
-local screenGui = Instance.new("ScreenGui")
-screenGui.Name = "FishingTutorialGUI"
-screenGui.ResetOnSpawn = false
-screenGui.IgnoreGuiInset = true
-screenGui.DisplayOrder = 120
-screenGui.Enabled = false
-screenGui.Parent = playerGui
-
-local instructionFrame = Instance.new("Frame")
-instructionFrame.Name = "InstructionFrame"
-instructionFrame.AnchorPoint = Vector2.new(0.5, 0)
-instructionFrame.Position = INSTRUCTION_EXPANDED_POSITION
-instructionFrame.Size = INSTRUCTION_EXPANDED_SIZE
-instructionFrame.BackgroundColor3 = Color3.fromRGB(12, 18, 28)
-instructionFrame.BackgroundTransparency = 0.55
-instructionFrame.BorderSizePixel = 0
-instructionFrame.Active = true
-instructionFrame.Parent = screenGui
-
-local frameConstraint = Instance.new("UISizeConstraint")
-frameConstraint.MinSize = Vector2.new(160, 34)
-frameConstraint.MaxSize = Vector2.new(640, 110)
-frameConstraint.Parent = instructionFrame
-
-local frameCorner = Instance.new("UICorner")
-frameCorner.CornerRadius = UDim.new(0, 12)
-frameCorner.Parent = instructionFrame
-
-local frameStroke = Instance.new("UIStroke")
-frameStroke.Color = Color3.fromRGB(76, 187, 255)
-frameStroke.Thickness = 2
-frameStroke.Transparency = 0.1
-frameStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-frameStroke.Parent = instructionFrame
-
-local progressLabel = Instance.new("TextLabel")
-progressLabel.Name = "ProgressLabel"
-progressLabel.Size = UDim2.new(1, -28, 0, 20)
-progressLabel.Position = UDim2.new(0, 14, 0, 10)
-progressLabel.BackgroundTransparency = 1
-progressLabel.Font = Enum.Font.GothamBold
-progressLabel.TextColor3 = Color3.fromRGB(115, 210, 255)
-progressLabel.TextSize = 14
-progressLabel.TextXAlignment = Enum.TextXAlignment.Center
-progressLabel.Parent = instructionFrame
-
-local instructionLabel = Instance.new("TextLabel")
-instructionLabel.Name = "InstructionLabel"
-instructionLabel.Size = UDim2.new(1, -28, 1, -38)
-instructionLabel.Position = UDim2.new(0, 14, 0, 34)
-instructionLabel.BackgroundTransparency = 1
-instructionLabel.Font = Enum.Font.GothamBold
-instructionLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-instructionLabel.TextSize = 20
-instructionLabel.TextWrapped = true
-instructionLabel.TextXAlignment = Enum.TextXAlignment.Center
-instructionLabel.TextYAlignment = Enum.TextYAlignment.Top
-instructionLabel.Parent = instructionFrame
-
-local minimizedLabel = Instance.new("TextLabel")
-minimizedLabel.Name = "MinimizedLabel"
-minimizedLabel.Size = UDim2.new(1, -54, 1, 0)
-minimizedLabel.Position = UDim2.new(0, 18, 0, 0)
-minimizedLabel.BackgroundTransparency = 1
-minimizedLabel.Font = Enum.Font.GothamBold
-minimizedLabel.Text = "Tutorial"
-minimizedLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-minimizedLabel.TextSize = 16
-minimizedLabel.TextXAlignment = Enum.TextXAlignment.Center
-minimizedLabel.TextYAlignment = Enum.TextYAlignment.Center
-minimizedLabel.Visible = false
-minimizedLabel.Parent = instructionFrame
-
-local hideButton = Instance.new("TextButton")
-hideButton.Name = "HideButton"
-hideButton.AnchorPoint = Vector2.new(1, 0)
-hideButton.Position = UDim2.new(1, -8, 0, 8)
-hideButton.Size = UDim2.new(0, 30, 0, 30)
-hideButton.BackgroundColor3 = Color3.fromRGB(16, 24, 36)
-hideButton.BackgroundTransparency = 0.25
-hideButton.BorderSizePixel = 0
-hideButton.Font = Enum.Font.GothamBold
-hideButton.Text = "-"
-hideButton.TextColor3 = Color3.fromRGB(255, 255, 255)
-hideButton.TextSize = 18
-hideButton.AutoButtonColor = true
-hideButton.Parent = instructionFrame
-
-local hideButtonCorner = Instance.new("UICorner")
-hideButtonCorner.CornerRadius = UDim.new(0, 8)
-hideButtonCorner.Parent = hideButton
+local screenGui = playerGui:WaitForChild("FishingTutorialGUI")
+local instructionFrame = screenGui:WaitForChild("InstructionFrame")
+local progressLabel = instructionFrame:WaitForChild("ProgressLabel")
+local instructionLabel = instructionFrame:WaitForChild("InstructionLabel")
+local minimizedLabel = instructionFrame:WaitForChild("MinimizedLabel")
+local hideButton = instructionFrame:WaitForChild("HideButton")
 
 local function setInstructionMinimized(minimized)
 	isInstructionMinimized = minimized

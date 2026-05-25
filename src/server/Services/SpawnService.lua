@@ -203,22 +203,56 @@ local function waitForPlot(player, timeout)
 	return nil
 end
 
+local function waitForCharacterReady(player, character)
+	local hrp = character:WaitForChild("HumanoidRootPart", 5)
+	local hum = character:WaitForChild("Humanoid", 5)
+	if not hrp or not hum then return false end
+
+	if not player:HasAppearanceLoaded() then
+		local loaded = false
+		local conn
+		conn = player.CharacterAppearanceLoaded:Connect(function()
+			loaded = true
+			if conn then conn:Disconnect() end
+		end)
+		local start = tick()
+		while not loaded and (tick() - start) < 1.5 do
+			task.wait(0.1)
+		end
+		if conn then conn:Disconnect() end
+	end
+
+	task.wait(0.2) -- Extra buffer to ensure engine positioning finishes
+	return true
+end
+
 local function teleportToBase(player)
-	if player:GetAttribute("SpawnedAtBase") then return end
-	player:SetAttribute("SpawnedAtBase", true)
 	local plotId, plotModel = waitForPlot(player)
 	if not plotId then return end
-	task.wait(CHAR_SETTLE_WAIT)
+	
 	local char = player.Character
 	if not char then return end
+	
+	if not waitForCharacterReady(player, char) then return end
+	
 	local hrp = char:FindFirstChild("HumanoidRootPart")
 	if not hrp then return end
 	local hum = char:FindFirstChildOfClass("Humanoid")
 	if not hum or hum.Health <= 0 then return end
 	local cf = getBaseCFrame(plotId, plotModel)
 	if not cf then return end
+	
+	-- Anti-rubberband: Anchor character briefly during teleportation
 	serverTeleporting[player.UserId] = true
+	hrp.Anchored = true
 	hrp.CFrame = cf + Vector3.new(0, SPAWN_Y_OFFSET, 0)
+	
+	task.wait(0.5) -- Allow time for CFrame and Anchored state to replicate to client
+	
+	if char.Parent and hrp.Parent then
+		hrp.Anchored = false
+	end
+	
 	task.delay(0.5, function() serverTeleporting[player.UserId] = nil end)
 end
 
@@ -282,9 +316,7 @@ function SpawnService:KnitStart()
 		pJanitor:Add(player.CharacterAdded:Connect(function(character)
 			enforceWalkSpeed(character, player)
 			task.spawn(monitorCharacterMovement, player, character)
-			if not player:GetAttribute("SpawnedAtBase") then
-				task.spawn(teleportToBase, player)
-			end
+			task.spawn(teleportToBase, player)
 		end))
 	end
 
@@ -303,7 +335,7 @@ function SpawnService:KnitStart()
 
 	for _, p in ipairs(Players:GetPlayers()) do
 		setupPlayer(p)
-		if p.Character and not p:GetAttribute("SpawnedAtBase") then
+		if p.Character then
 			task.spawn(teleportToBase, p)
 		end
 	end
