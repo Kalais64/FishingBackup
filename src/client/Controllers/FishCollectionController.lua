@@ -229,65 +229,9 @@ end
 -- MOBILE DETECTION
 local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 
--- FISH MODEL VIEWPORT
-local fishModelsFolder = ReplicatedStorage:FindFirstChild("FishModels")
 
-local function findFishModel(fishId)
-	if not fishModelsFolder then return nil end
-	for _, rarityFolder in fishModelsFolder:GetChildren() do
-		local model = rarityFolder:FindFirstChild(fishId)
-		if model then return model end
-	end
-	return nil
-end
 
-local function setupViewportFish(container, fishId, isSilhouette)
-	local model = findFishModel(fishId)
-	if not model then return false end
 
-	-- Hide the ImageLabel thumbnail
-	local thumb = container:FindFirstChild("Thumbnail")
-	if thumb then thumb.Visible = false end
-
-	-- Create ViewportFrame
-	local viewport = Instance.new("ViewportFrame")
-	viewport.Name = "FishViewport"
-	viewport.Size = UDim2.new(1, 0, 1, 0)
-	viewport.Position = UDim2.new(0, 0, 0, 0)
-	viewport.BackgroundTransparency = 1
-	viewport.ZIndex = thumb and thumb.ZIndex or 2
-	viewport.Parent = container
-
-	-- Clone model
-	local fishClone = model:Clone()
-
-	-- Calculate bounding box for camera framing
-	local cf, size = fishClone:GetBoundingBox()
-	local maxDim = math.max(size.X, size.Y, size.Z)
-
-	-- Position camera to frame the fish
-	local cam = Instance.new("Camera")
-	cam.CameraType = Enum.CameraType.Scriptable
-	local dist = maxDim * 1.4
-	cam.CFrame = CFrame.new(cf.Position + Vector3.new(0, maxDim * 0.15, dist), cf.Position)
-	cam.Parent = viewport
-	viewport.CurrentCamera = cam
-
-	fishClone.Parent = viewport
-
-	-- Silhouette effect for undiscovered fish
-	if isSilhouette then
-		viewport.ImageColor3 = Color3.fromRGB(0, 0, 0)
-	end
-
-	-- Add ambient + directional light for better visibility
-	local ambient = Instance.new("PointLight")
-	ambient.Brightness = 1
-	ambient.Range = maxDim * 4
-	ambient.Parent = cam
-
-	return true
-end
 
 -- CREATE UI
 
@@ -300,25 +244,9 @@ local tabFrame = mainPanel:WaitForChild("TabFrame")
 local inventoryTabBtn = tabFrame:WaitForChild("InventoryTab")
 local indexTabBtn = tabFrame:WaitForChild("IndexTab")
 
--- Pastikan IndexTab punya UIStroke sama seperti InventoryTab
-local invStroke = inventoryTabBtn:FindFirstChildOfClass("UIStroke")
-local idxStroke = indexTabBtn:FindFirstChildOfClass("UIStroke")
-if invStroke and not idxStroke then
-	idxStroke = invStroke:Clone()
-	idxStroke.Parent = indexTabBtn
-elseif not idxStroke then
-	idxStroke = Instance.new("UIStroke")
-	idxStroke.Color = Color3.fromRGB(255, 255, 255)
-	idxStroke.Thickness = 2
-	idxStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	idxStroke.Parent = indexTabBtn
-end
 local sortButton = mainPanel:WaitForChild("SortButton")
 local sortPopup = mainPanel:WaitForChild("SortPopup")
 local contentFrame = mainPanel:WaitForChild("ContentFrame")
-contentFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
-contentFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
-contentFrame.ScrollingDirection = Enum.ScrollingDirection.Y
 local contentGrid = contentFrame:WaitForChild("ContentGrid")
 local statsBar = mainPanel:WaitForChild("StatsBar")
 local totalValueLabel = statsBar:WaitForChild("TotalValue")
@@ -332,109 +260,24 @@ if contentGridLayout and contentGridLayout:IsA("UIGridLayout") then
 	contentGridLayout.SortOrder = Enum.SortOrder.LayoutOrder
 end
 
--- SORT POPUP REBUILD
--- Rebuild SortPopup sepenuhnya agar rapi, tidak bertabrakan, dan konsisten
-do
-	-- Hapus semua children lama (buttons, layout, label, dll)
-	for _, child in ipairs(sortPopup:GetChildren()) do
-		child:Destroy()
-	end
+-- Hide SortPopup initially
+sortPopup.Visible = false
 
-	-- Konfigurasi frame sortPopup
-	sortPopup.BackgroundColor3 = COLORS.Panel
-	sortPopup.BorderSizePixel = 0
-	sortPopup.AutomaticSize = Enum.AutomaticSize.Y
-	sortPopup.Size = UDim2.new(0, 110, 0, 0)
-	sortPopup.ZIndex = 20
-	sortPopup.Visible = false
+-- Connect sort button actions to existing UI buttons
+local sortButtons = {
+	Name = sortPopup:WaitForChild("Name", 5),
+	Price = sortPopup:WaitForChild("Price", 5),
+	Rarity = sortPopup:WaitForChild("Rarity", 5),
+}
 
-	local popupCorner = Instance.new("UICorner")
-	popupCorner.CornerRadius = UDim.new(0, 6)
-	popupCorner.Parent = sortPopup
-
-	local popupStroke = Instance.new("UIStroke")
-	popupStroke.Color = COLORS.Border
-	popupStroke.Thickness = 1
-	popupStroke.Parent = sortPopup
-
-	-- UIListLayout: tombol tersusun vertikal, tidak bertabrakan
-	local listLayout = Instance.new("UIListLayout")
-	listLayout.FillDirection = Enum.FillDirection.Vertical
-	listLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	listLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	listLayout.Padding = UDim.new(0, 2)
-	listLayout.Parent = sortPopup
-
-	-- Padding dalam frame agar tidak mepet di tepi
-	local popupPadding = Instance.new("UIPadding")
-	popupPadding.PaddingTop = UDim.new(0, 5)
-	popupPadding.PaddingBottom = UDim.new(0, 5)
-	popupPadding.PaddingLeft = UDim.new(0, 5)
-	popupPadding.PaddingRight = UDim.new(0, 5)
-	popupPadding.Parent = sortPopup
-
-	-- Header label "Sort"
-	local headerLabel = Instance.new("TextLabel")
-	headerLabel.Name = "SortHeader"
-	headerLabel.Text = "Sort"
-	headerLabel.Size = UDim2.new(1, 0, 0, 22)
-	headerLabel.BackgroundTransparency = 1
-	headerLabel.TextColor3 = COLORS.SubText
-	headerLabel.Font = Enum.Font.GothamBold
-	headerLabel.TextSize = 11
-	headerLabel.TextXAlignment = Enum.TextXAlignment.Center
-	headerLabel.LayoutOrder = 0
-	headerLabel.ZIndex = 21
-	headerLabel.Parent = sortPopup
-
-	-- Fungsi untuk update highlight semua tombol
-	local function updateSortHighlight()
-		for _, child in ipairs(sortPopup:GetChildren()) do
-			if child:IsA("TextButton") then
-				child.BackgroundColor3 = child.Text == currentSort and COLORS.Accent or COLORS.Button
-				child.TextColor3 = COLORS.Text
-			end
-		end
-	end
-
-	-- Buat tombol untuk setiap opsi sort
-	local sortOptions = {"Name", "Price", "Rarity", "Weight"}
-	for i, optionName in ipairs(sortOptions) do
-		local btn = Instance.new("TextButton")
-		btn.Name = optionName .. "SortBtn"
-		btn.Text = optionName
-		btn.Size = UDim2.new(1, 0, 0, 28)
-		btn.BackgroundColor3 = optionName == currentSort and COLORS.Accent or COLORS.Button
-		btn.TextColor3 = COLORS.Text
-		btn.Font = Enum.Font.GothamBold
-		btn.TextSize = 13
-		btn.BorderSizePixel = 0
-		btn.LayoutOrder = i
-		btn.AutoButtonColor = false
-		btn.ZIndex = 21
-
-		local btnCorner = Instance.new("UICorner")
-		btnCorner.CornerRadius = UDim.new(0, 4)
-		btnCorner.Parent = btn
-
-		btn.Parent = sortPopup
-
+for optionName, btn in pairs(sortButtons) do
+	if btn then
 		btn.MouseButton1Click:Connect(function()
 			currentSort = optionName
 			sortPopup.Visible = false
-			updateSortHighlight()
 			if currentTab == "Inventory" then
 				updateInventoryDisplay()
 			end
-		end)
-
-		btn.MouseEnter:Connect(function()
-			if optionName ~= currentSort then
-				btn.BackgroundColor3 = COLORS.ButtonHover
-			end
-		end)
-		btn.MouseLeave:Connect(function()
-			btn.BackgroundColor3 = optionName == currentSort and COLORS.Accent or COLORS.Button
 		end)
 	end
 end
@@ -558,18 +401,29 @@ local function createFishCard(fishData, isInventory, isDiscovered)
 	card.Name = "FishCard_" .. tostring(fishData.FishId or fishName)
 	local rarityColor = getRarityColor(fishRarity)
 
-	-- Try to use 3D ViewportFrame first, fallback to 2D image
-	local fishConfig = getFishConfigEntry(fishData.FishId)
-	local hasImage = fishConfig and fishConfig.ImageID and fishConfig.ImageID ~= ""
-	if not hasImage then
-		local usedViewport = setupViewportFish(card.ImageContainer, fishData.FishId, isDiscovered == false)
-		if not usedViewport then
-			card.ImageContainer.Thumbnail.Image = FishConfig.GetFishImage(fishData.FishId)
-			card.ImageContainer.Thumbnail.ImageColor3 = isDiscovered == false and Color3.fromRGB(0, 0, 0) or Color3.fromRGB(255, 255, 255)
+	-- Set 2D Thumbnail directly from config without generating 3D Viewports
+	local thumbnail = card.ImageContainer:FindFirstChild("Thumbnail")
+	if thumbnail then
+		thumbnail.Visible = true
+		
+		-- Fetch real image ID from server-sent data, client proxy, or default fallback
+		local imageId = fishData.ImageID
+		if not imageId or imageId == "" then
+			local fishConfig = getFishConfigEntry(fishData.FishId)
+			imageId = fishConfig and fishConfig.ImageID
 		end
-	else
-		card.ImageContainer.Thumbnail.Image = FishConfig.GetFishImage(fishData.FishId)
-		card.ImageContainer.Thumbnail.ImageColor3 = isDiscovered == false and Color3.fromRGB(0, 0, 0) or Color3.fromRGB(255, 255, 255)
+		if not imageId or imageId == "" then
+			imageId = FishConfig.GetFishImage(fishData.FishId)
+		end
+		
+		thumbnail.Image = imageId
+		thumbnail.ImageColor3 = Color3.fromRGB(255, 255, 255) -- Show all images in full color
+	end
+
+	-- Destroy any leftover ViewportFrames inside the template
+	local existingViewport = card.ImageContainer:FindFirstChild("FishViewport")
+	if existingViewport then
+		existingViewport:Destroy()
 	end
 	
 	local count = tonumber(fishData.Count) or 1
@@ -758,16 +612,8 @@ local function switchTab(tab)
 	sortPopup.Visible = false
 	
 	if tab == "Inventory" then
-		inventoryTabBtn.BackgroundColor3 = COLORS.Accent
-		inventoryTabBtn.TextColor3 = COLORS.Text
-		indexTabBtn.BackgroundColor3 = COLORS.Button
-		indexTabBtn.TextColor3 = COLORS.SubText
 		fetchInventory()
 	else
-		indexTabBtn.BackgroundColor3 = COLORS.Accent
-		indexTabBtn.TextColor3 = COLORS.Text
-		inventoryTabBtn.BackgroundColor3 = COLORS.Button
-		inventoryTabBtn.TextColor3 = COLORS.SubText
 		fetchIndex()
 	end
 end

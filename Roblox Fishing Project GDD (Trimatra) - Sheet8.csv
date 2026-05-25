@@ -1,0 +1,120 @@
+ID,Name Fish,Min Weight,Max Weight,Rarity,Price,Price/Kg,spawn chance %,AFK Chance %,Catch Odds 1 in,Base XP,Catch Difficulty,Required Rod Power,Preferred Bait,Location,Best Weather,img_rbxasset id,Model Name
+1,Achilles Tang,0.25,2.5,Common,35,25.45,50,27.5,2,9,1,15,Flakes,Sea,Clear,rbxassetid://103517627747533,Achilles_Tang
+2,Asfur Angelfish,0.2,2.2,Common,40,33.33,47.11,25.91,2,9,1,15,Flakes,Sea,Clear,rbxassetid://82887710732370,Asfur_Angelfish
+3,Axolotl,0.2,3.5,Common,45,24.32,42.18,23.2,2,10,1,15,Flakes,Sea,Clear,rbxassetid://84296793638195,Axolotl
+4,Barred Halmet,0.2,2.5,Common,50,37.04,35.25,19.39,3,10,1,15,Flakes,Sea,Clear,rbxassetid://106555979755553,Barred_Halmet
+5,Blacktip Grouper,4,45,Common,60,2.45,33.48,18.41,3,11,2,30,Worm,Sea,Clear,rbxassetid://113264812247586,Blacktip_Grouper
+6,Blue Ring Angelfish,0.2,2.2,Common,55,45.83,28.3,15.57,4,10,1,15,Flakes,Sea,Clear,rbxassetid://106304342295142,Blue_Ring_Angelfish
+7,Bluespotted Angel Fish,0.2,2.2,Common,60,50,27.12,14.92,4,10,1,15,Flakes,Sea,Clear,rbxassetid://90626087616763,Bluespotted_Angel_Fish
+8,Bluespotted Dottyback,0.08,1.1,Common,55,93.22,23.37,12.86,4,10,1,14,Flakes,Sea,Clear,rbxassetid://97133097741312,Bluespotted_Dottyback
+9,Bluestone Fish,0.2,2.5,Common,70,51.85,22.64,12.45,4,11,1,15,Flakes,Sea,Clear,rbxassetid://104815606190268,Bluestone_Fish
+10,Copperband,0.2,2.5,Common,75,55.56,21.34,11.74,5,11,1,15,Flakes,Sea,Clear,rbxassetid://121567377783684,Copperband
+11,Damsel Fish,0.08,1.1,Common,70,118.64,18.91,10.4,5,10,1,14,Flakes,Sea,Clear,rbxassetid://72473602620744,Damsel_Fish
+12,Doctor Fish,0.2,2.5,Common,85,62.96,16.11,8.86,6,11,1,15,Flakes,Sea,Clear,rbxassetid://119795267516655,Doctor_Fish
+13,Fish Injel,0.2,2.2,Common,90,75,14.71,8.09,7,11,1,15,Flakes,Sea,Clear,rbxassetid://123793499407078,Fish_Injel
+14,Fliying Fish,0.2,2.5,Common,95,70.37,13.44,7.39,7,11,1,15,Flakes,Sea,Clear,rbxassetid://83222594566570,Fliying_Fish
+15,Indigo Dottyback,0.08,1.1,Common,85,144.07,12.28,6.75,8,11,1,14,Flakes,Sea,Clear,rbxassetid://132681359869810,Indigo_Dottyback
+16,Kole Tang,0.25,2.5,Common,110,80,10.68,5.87,9,12,1,15,Flakes,Sea,Clear,rbxassetid://79920017049761,Kole_Tang
+17,Leafy Sea Dragon,0.05,0.7,Common,95,253.33,10.25,5.64,10,11,1,14,Flakes,Sea,Clear,rbxassetid://82989903206640,Leafy_Sea_Dragon
+18,Mandarin Fish,0.2,2.5,Common,120,88.89,9.18,5.05,11,12,1,15,Flakes,Sea,Clear,rbxassetid://140016974392277,Mandarin_Fish
+19,Marine Betta,0.08,1.1,Common,100,169.49,8.22,4.52,12,12,1,14,Flakes,Sea,Clear,rbxassetid://93546635269458,Marine_Betta
+20,Neon Dottyback,0.08,1.1,Common,110,186.44,8,4.4,12,12,1,14,Flakes,Sea,Clear,rbxassetid://92969697399464,Neon_Dottyback
+21,Orbict Bat Fish,0.5,6,Common,130,40,6.35,3.49,16,13,1,16,Flakes,Sea,Clear,rbxassetid://135155314174734,Orbict_Bat_Fish
+22,Spotfin Hogfish,0.5,6,Common,140,43.08,5.74,3.16,17,13,1,16,Flakes,Sea,Clear,rbxassetid://73821612253499,Spotfin_Hogfish
+23,Spotted Scat,0.5,6,Common,140,43.08,5.29,2.91,19,13,1,16,Flakes,Sea,Clear,rbxassetid://132336397518878,Spotted_Scat
+24,Squid,3,45,Common,170,7.08,4.93,2.71,20,15,2,30,Shrimp,Sea,Clear,rbxassetid://98555945968076,Squid
+25,Star Fish,0.1,1.2,Common,130,200,4.33,2.38,23,13,1,14,Flakes,Sea,Clear,rbxassetid://138891910849189,Star_Fish
+26,Striped Pufferfish,0.4,4,Common,160,72.73,4.16,2.29,24,14,1,15,Flakes,Sea,Clear,rbxassetid://74716863947210,Striped_Pufferfish
+27,Threadfin Bream,0.6,4,Common,170,73.91,3.54,1.95,28,14,1,15,Flakes,Sea,Clear,rbxassetid://93162883614490,Threadfin_Bream
+28,White Spotted Rabbit fish,0.4,2.8,Common,170,106.25,3.58,1.97,28,14,1,15,Flakes,Sea,Clear,rbxassetid://119401636355282,White_Spotted_Rabbit_fish
+29,Barracuda,6,35,Uncommon,200,9.76,2,0.84,50,30,3,68,Worm,Sea,Clear/Rain,rbxassetid://114961107128093,Barracuda
+30,Big Eyes Soldier Fish,1,12,Uncommon,250,38.46,1.95,0.817,51,30,2,60,Shrimp,Sea,Clear/Rain,rbxassetid://92661898337398,Big_Eyes_Soldier_Fish
+31,Clown Fish,0.05,0.4,Uncommon,230,1022.22,1.64,0.69,61,29,2,56,Flakes,Sea,Clear/Rain,rbxassetid://119910343668478,Clown_Fish
+32,Halibut,8,70,Uncommon,350,8.97,1.56,0.657,64,36,3,80,Shrimp,Sea,Clear/Rain,rbxassetid://108670122352220,Halibut
+33,Kerapu,4,45,Uncommon,390,15.92,1.55,0.653,65,36,3,72,Shrimp,Sea,Clear/Rain,rbxassetid://96781967671535,Kerapu
+34,Lion Fish,0.2,2.5,Uncommon,390,288.89,1.41,0.591,71,34,2,57,Shrimp,Sea,Clear/Rain,rbxassetid://132466848621936,Lion_Fish
+35,Mackerel,1.2,14,Uncommon,490,64.47,1.22,0.514,82,37,2,61,Shrimp,Sea,Clear/Rain,rbxassetid://105897449442695,Mackerel
+36,Moorish Idol,0.2,2,Uncommon,490,445.45,1.17,0.49,85,37,2,57,Shrimp,Sea,Clear/Rain,rbxassetid://81594460040741,Moorish_Idol
+37,Napoleon Wrassee,8,70,Uncommon,590,15.13,1.15,0.482,87,44,3,80,Shrimp,Sea,Clear/Rain,rbxassetid://133290265659812,Napoleon_Wrassee
+38,Puffer Fish,0.4,4,Uncommon,580,263.64,0.987,0.415,101,40,2,57,Shrimp,Sea,Clear/Rain,rbxassetid://106671987402531,Puffer_Fish
+39,Red Snapper,1,16,Uncommon,700,82.35,0.895,0.376,112,44,2,62,Worm,Sea,Clear/Rain,rbxassetid://114158139750505,Red_Snapper
+40,Seahorse,0.05,0.7,Uncommon,570,1520,0.897,0.377,111,39,2,56,Shrimp,Sea,Clear/Rain,rbxassetid://77432686944521,Seahorse
+41,Spanish Mackerel,1.2,14,Uncommon,800,105.26,0.821,0.345,122,47,2,61,Shrimp,Sea,Clear/Rain,rbxassetid://73553733426687,Spanish_Mackerel
+42,Stingray,40,800,Uncommon,990,2.36,0.707,0.297,141,94,4,340,Shrimp,Sea,Clear/Rain,rbxassetid://136918641696763,Stingray
+43,Tuna,20,220,Uncommon,1050,8.75,0.694,0.292,144,66,3,130,Shrimp,Sea,Clear/Rain,rbxassetid://82964110361057,Tuna
+44,Angler Fish,5,60,Rare,1100,33.85,0.4,0.128,250,86,4,147,Worm,Sea,Rain,rbxassetid://98654578899124,Angler_Fish
+45,BelugaWhiale,600,1600,Rare,2000,1.82,0.315,0.101,317,268,5,690,Worm,Sea,Rain,rbxassetid://106897395359258,BelugaWhiale
+46,Dragon Fish,5,60,Rare,2000,61.54,0.253,0.0809,395,108,4,147,Worm,Sea,Rain,rbxassetid://100575084754969,Dragon_Fish
+47,Dugong,250,650,Rare,2800,6.22,0.197,0.0631,508,190,5,350,Worm,Sea,Rain,rbxassetid://92263238431344,Dugong
+48,Marlin,45,350,Rare,3350,16.96,0.16,0.0511,625,165,5,250,Squid,Sea,Rain,rbxassetid://80862130252953,Marlin
+49,Sun Fish,300,2300,Rare,4400,3.38,0.142,0.0454,704,356,5,930,Worm,Sea,Rain,rbxassetid://122175644141832,Sun_Fish
+50,Goblin Shark,80,320,Epic,4500,22.5,0.1,0.023,1000,241,6,340,Squid,Sea,Windy,rbxassetid://86687749943150,Goblin_Shark
+51,Hammerhead Shark,120,1200,Epic,7250,10.98,0.0731,0.0168,1368,380,6,640,Squid,Sea,Windy,rbxassetid://132282993743808,Hammerhead_Shark
+52,Narwehal Whale,700,1800,Epic,9500,7.6,0.055,0.0126,1818,540,6,850,Squid,Sea,Windy,rbxassetid://93699152472664,Narwehal_Whale
+53,Pink Stingray,40,800,Epic,10500,25,0.0434,0.00999,2304,390,6,500,Squid,Sea,Windy,rbxassetid://79835538583353,Pink_Stingray
+54,Whale Shark,7000,21000,Epic,16000,1.14,0.0333,0.007667,3003,3210,7,7570,Squid,Sea,Windy,rbxassetid://122742071977770,Whale_Shark
+55,Abyssal Monarch,25,450,Legendary,15500,65.26,0.022,0.00352,4545,530,7,510,Glow Worm,Sea,Foggy,rbxassetid://96337278159447,Abyssal_Monarch
+56,Aetherial Moon,25,450,Legendary,17500,73.68,0.0206,0.003298,4854,550,7,510,Golden Worm,Sea,Foggy,rbxassetid://128582939655913,Aetherial_Moon
+57,Aetherial Star,25,450,Legendary,20000,84.21,0.018,0.002876,5556,580,7,510,Golden Worm,Sea,Foggy,rbxassetid://105297546083881,Aetherial_Star
+58,Glacier,25,450,Legendary,22000,92.63,0.0155,0.002483,6452,600,7,510,Golden Worm,Sea,Foggy,rbxassetid://85655734561688,Glacier
+59,Luminous Archon,25,450,Legendary,24500,103.16,0.013,0.002081,7692,630,7,510,Golden Worm,Sea,Foggy,rbxassetid://132184856870713,Luminous_Archon
+60,Midnight Soul,25,450,Legendary,27000,113.68,0.0114,0.001817,8772,660,7,510,Golden Worm,Sea,Foggy,rbxassetid://122159561061777,Midnight_Soul
+61,Nova Koi,2.1,24,Legendary,25500,1954.02,0.0104,0.001665,9615,590,6,358,Golden Worm,Sea,Foggy,rbxassetid://82856863243775,Nova_Koi
+62,Oracle Koi,2.1,24,Legendary,28000,2145.59,0.009261,0.001482,10798,620,6,358,Golden Worm,Sea,Foggy,rbxassetid://98028439374383,Oracle_Koi
+63,Phantom Mirror,25,450,Legendary,34500,145.26,0.007551,0.001208,13243,750,7,510,Golden Worm,Sea,Foggy,rbxassetid://84199971434135,Phantom_Mirror
+64,PinkDragonStingray,40,800,Legendary,37000,88.1,0.00698,0.001117,14327,830,7,630,Golden Worm,Sea,Foggy,rbxassetid://130935733573709,PinkDragonStingray
+65,Slayer Bass,2.1,24,Legendary,35000,2681.99,0.005863,0.000938,17056,700,6,358,Golden Worm,Sea,Foggy,rbxassetid://102144387774674,Slayer_Bass
+66,Solaris Great Fin,25,450,Legendary,42500,178.95,0.005584,0.000893,17908,850,7,510,Golden Worm,Sea,Foggy,rbxassetid://90612352970800,Solaris_Great_Fin
+67,Verdant,25,450,Legendary,45000,189.47,0.005022,0.000804,19912,880,7,510,Golden Worm,Sea,Foggy,rbxassetid://135559506947105,Verdant
+68,Void Eater,25,450,Legendary,47500,200,0.004567,0.000731,21896,910,7,510,Golden Worm,Sea,Foggy,rbxassetid://79300828044140,Void_Eater
+69,BlueDragonWhale,100,2000,Mythic,61000,58.1,0.002,0.0002,50000,1470,8,1000,Squid,Sea,Storm,rbxassetid://104545387770248,BlueDragonWhale
+70,Crocodile Obsidian,80,900,Mythic,64000,130.61,0.001856,0.000186,53879,1330,8,730,Fish Meat,Sea,Storm,rbxassetid://136198358960206,Crocodile_Obsidian
+71,Crystalline Prism,50,1350,Mythic,84500,120.71,0.001554,0.000155,64350,1540,8,840,Mythic Bait,Sea,Storm,rbxassetid://128429461904274,Crystalline_Prism
+72,Galaxtic Squid,6,135,Mythic,85500,1212.77,0.001293,0.000129,77340,1360,7,540,Shrimp,Sea,Storm,rbxassetid://138481281291035,Galaxtic_Squid
+73,Magma Core,50,1350,Mythic,110000,157.14,0.001196,0.00012,83612,1740,8,840,Ember Bait,Sea,Clear,rbxassetid://95646776543931,Magma_Core
+74,Nebula Squid,6,135,Mythic,105000,1489.36,0.001044,0.000104,95785,1510,7,540,Shrimp,Sea,Storm,rbxassetid://135101969526547,Nebula_Squid
+75,Obsidian Depth,50,1350,Mythic,135000,192.86,0.000939,0.000094,106496,1920,8,840,Mythic Bait,Sea,Storm,rbxassetid://108188364820454,Obsidian_Depth
+76,Obsidian Gold,50,1350,Mythic,145000,207.14,0.000881,0.000088,113507,2000,8,840,Mythic Bait,Sea,Storm,rbxassetid://126366832016893,Obsidian_Gold
+77,Titan Remnant,1500,8000,Mythic,160000,33.68,0.000715,0.000072,139860,3320,9,2500,Mythic Bait,Sea,Storm,rbxassetid://92799989373595,Titan_Remnant
+78,AbysalShark,300,10000,Secret,250000,48.54,0.000374,0.000022,267380,4150,10,3190,Squid,Sea,Eclipse,rbxassetid://132136752950883,AbysalShark
+79,Atomic Shark,360,6300,Secret,250000,75.08,0.000387,0.000023,258398,3520,10,2260,Squid,Sea,Eclipse,rbxassetid://80197542128278,Atomic_Shark
+80,BabyCroc,240,4050,Secret,280000,130.54,0.000335,0.00002,298507,3190,10,1700,Ancient Bait,Sea,Eclipse,rbxassetid://96718008019055,BabyCroc
+81,BlackMagicShark,360,6300,Secret,315000,94.59,0.000309,0.000019,323625,3710,10,2260,Squid,Sea,Eclipse,rbxassetid://128987217322033,BlackMagicShark
+82,BlueWhale,18000,52000,Secret,395000,11.29,0.000296,0.000018,337838,15040,10,13690,Squid,Sea,Eclipse,rbxassetid://117701989829129,BlueWhale
+83,CosmicAlan,75,2025,Secret,380000,361.9,0.000254,0.000015,393701,3110,9,1190,Ancient Bait,Sea,Eclipse,rbxassetid://123213914744923,CosmicAlan
+84,DunkyB,300,10000,Secret,470000,91.26,0.00025,0.000015,400000,4810,10,3190,Ancient Bait,Sea,Eclipse,rbxassetid://90135333592940,DunkyB
+85,Frenzy Shark,360,6300,Secret,450000,135.14,0.000228,0.000014,438596,4120,10,2260,Squid,Sea,Eclipse,rbxassetid://106918521626475,Frenzy_Shark
+86,Ghost Leviathan,8000,42000,Secret,550000,22,0.000214,0.000013,467290,12000,10,11190,Squid,Sea,Eclipse,rbxassetid://118891628665878,Ghost_Leviathan
+87,GreatHammer,300,10000,Secret,590000,114.56,0.000191,0.000011,523560,5170,10,3190,Ancient Bait,Sea,Eclipse,rbxassetid://83900732010176,GreatHammer
+88,HammerheadMecha,360,5400,Secret,560000,194.44,0.000166,0.00001,602410,4290,10,2040,Ancient Bait,Sea,Eclipse,rbxassetid://135080463578359,HammerheadMecha
+89,Ichthyosaurus,300,10000,Secret,675000,131.07,0.000159,0.00001,628931,5430,10,3190,Ancient Bait,Sea,Eclipse,rbxassetid://135577696104771,Ichthyosaurus
+90,KomainuFish,300,10000,Secret,715000,138.83,0.000146,0.000009,684932,5550,10,3190,Ancient Bait,Sea,Eclipse,rbxassetid://84156464158312,KomainuFish
+91,Leviatan,8000,42000,Secret,760000,30.4,0.000132,0.000008,757576,12630,10,11190,Squid,Sea,Eclipse,rbxassetid://89339968945663,Leviatan
+92,Pumpkin Crab,300,10000,Secret,800000,155.34,0.000124,0.000007,806452,5800,10,3190,Fish Meat,Sea,Eclipse,rbxassetid://78835287084933,Pumpkin_Crab
+93,Hamerhead Abbys,300,10000,Secret,850000,165.05,0.000107,0.000006,934579,5950,10,3190,Ancient Bait,Sea,Eclipse,rbxassetid://108997947659402,Hamerhead_Abbys
+94,Spectral Jaws,360,6300,Secret,780000,234.23,0.000106,0.000006,943396,5110,10,2260,Ancient Bait,Sea,Eclipse,rbxassetid://138761741178301,Spectral_Jaws
+95,MechaShark High,360,6300,Secret,815000,244.74,0.0001,0.000006,1000000,5210,10,2260,Squid,Sea,Eclipse,rbxassetid://124158340175850,MechaShark_High
+96,MrSnappy,300,10000,Secret,970000,188.35,0.000095,0.000006,1052632,6310,10,3190,Ancient Bait,Sea,Eclipse,rbxassetid://87802175325756,MrSnappy
+97,NurseShark,300,10000,Secret,1025000,199.03,0.00008,0.000005,1250000,6480,10,3190,Squid,Sea,Eclipse,rbxassetid://74116040975606,NurseShark
+98,Plasma Serpent,75,2025,Secret,940000,895.24,0.000074,0.000004,1351351,4790,9,1190,Ancient Bait,Sea,Eclipse,rbxassetid://128288416733694,Plasma Serpent
+99,PorBeagle,360,6300,Secret,985000,295.8,0.000067,0.000004,1492537,5720,10,2260,Ancient Bait,Sea,Eclipse,rbxassetid://70978731647434,PorBeagle
+100,RadiaFin,75,2025,Secret,1015000,966.67,0.000068,0.000004,1470588,5010,9,1190,Ancient Bait,Sea,Eclipse,rbxassetid://136050650191654,RadiaFin
+101,Retro Octopus,9,202,Secret,935000,8862.56,0.000063,0.000004,1587302,4440,8,740,Shrimp,Sea,Eclipse,rbxassetid://84540542313208,Retro_Octopus
+102,Robo Shark,360,6300,Secret,1110000,333.33,0.000053,0.000003,1886792,6100,10,2260,Squid,Sea,Eclipse,rbxassetid://120612321001665,Robo_Shark
+103,Shark Chain,360,6300,Secret,1140000,342.34,0.000054,0.000003,1851852,6190,10,2260,Squid,Sea,Eclipse,rbxassetid://126480099523725,Shark_Chain
+104,Sharkjira,15000,65000,Secret,1360000,34,0.000044,0.000003,2272727,19680,10,16940,Squid,Sea,Eclipse,rbxassetid://93587313818183,Sharkjira
+105,Squid Dark,9,202,Secret,1090000,10331.75,0.000043,0.000003,2325581,4910,8,740,Shrimp,Sea,Eclipse,rbxassetid://88417371388102,Squid_Dark
+106,Transparent Octopus,9,202,Secret,1125000,10663.51,0.000041,0.000002,2439024,5010,8,740,Shrimp,Sea,Eclipse,rbxassetid://79127063471115,Transparent_Octopus
+107,Zombie Meg,12000,55000,Secret,1515000,45.22,0.000034,0.000002,2941176,17870,10,14440,Ancient Bait,Sea,Eclipse,rbxassetid://132005074824242,Zombie_Meg
+108,crocodile,240,4050,Secret,1370000,638.69,0.000034,0.000002,2941176,6460,10,1700,Fish Meat,Sea,Eclipse,rbxassetid://79638174250148,crocodile
+109,Great White,1500,8100,Secret,1420000,295.83,0.00003,0.000002,3333333,7540,10,2710,Ancient Bait,Sea,Eclipse,rbxassetid://139896604228845,greatWhite
+110,Killer Whale Magic,3500,9000,Secret,1660000,265.6,0.000029,0.000002,3448276,8770,10,2940,Squid,Sea,Eclipse,rbxassetid://76809281746705,killerWhaleMagic
+111,leopluradon,6000,24000,Secret,1715000,114.33,0.000026,0.000002,3846154,12000,10,6690,Ancient Bait,Sea,Eclipse,rbxassetid://75750610311932,leopluradon
+112,whaleShark,7000,21000,Secret,1785000,127.5,0.000022,0.000001,4545455,11860,10,5940,Squid,Sea,Eclipse,rbxassetid://123887854924620,whaleShark
+113,Crimclaw,25,450,,51000,214.74,0.003745,0.000599,26702,1150,8,620,Glow Worm,Fantasy,Storm,rbxassetid://96347488227880,Crimclaw
+114,Ghost Jelly,0.42,40,,47000,2325.58,0.003333,0.000533,30003,1060,7,514,Glow Worm,Fantasy,Storm,rbxassetid://128045328952615,Ghost Jelly
+115,Lumina,50,1350,,175000,250,0.000601,0.00006,166389,2370,9,1020,Glow Worm,Fantasy,Eclipse,rbxassetid://105449982821834,Lumina
+116,Abyssara,50,1350,,190000,271.43,0.00054,0.000054,185185,2420,9,1020,Ember Bait,Lava,Clear,rbxassetid://89794910826856,Abyssara
+117,Frostbite,50,1350,,200000,285.71,0.000532,0.000053,187970,2440,9,1020,Ember Bait,Lava,Clear,rbxassetid://137699769561991,Frostbite
+118,Leviashade,8000,42000,,1835000,73.4,0.000021,0.000001,4761905,15860,10,11190,Ember Bait,Lava,Clear,rbxassetid://125324029147861,Leviashade
+119,Phoenix,1200,8000,,1660000,360.87,0.00002,0.000001,5000000,8190,10,2690,Ember Bait,,Clear,rbxassetid://102412239259143,phoenix
