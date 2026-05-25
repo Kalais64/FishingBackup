@@ -2420,10 +2420,10 @@ local function buildPopupRows(filterText)
 			local ownerText = plotData.OwnerName
 			local ownerColor = DEBUG_COLORS.TextDim
 			if plotData.OwnerUserId == 0 or ownerText == "" then
-				ownerText = "— Kosong —"
+				ownerText = "— Empty —"
 				ownerColor = DEBUG_COLORS.TextDim
 			elseif plotData.OwnerUserId == player.UserId then
-				ownerText = "⭐ " .. ownerText .. " (Kamu)"
+				ownerText = "⭐ " .. ownerText .. " (You)"
 				ownerColor = DEBUG_COLORS.Success
 			else
 				ownerText = "👤 " .. ownerText
@@ -2510,13 +2510,13 @@ local function buildPopupRows(filterText)
 
 				transferBtn.Text = "⏳ ..."
 				transferBtn.Active = false
-				transferStatusLabel.Text = "⏳ Memindahkan ke " .. capturedPlotData.PlotId .. "..."
+				transferStatusLabel.Text = "⏳ Moving to " .. capturedPlotData.PlotId .. "..."
 				transferStatusLabel.TextColor3 = DEBUG_COLORS.TextDim
 
 				task.spawn(function()
 					local ok, result = pcall(function() return adminTransferPlotFunc:InvokeServer(capturedPlotData.PlotId) end)
 					if ok and result and result.Success then
-						transferStatusLabel.Text = "✅ " .. (result.Message or "Transfer berhasil!")
+						transferStatusLabel.Text = "✅ " .. (result.Message or "Transfer successful!")
 						transferStatusLabel.TextColor3 = DEBUG_COLORS.Success
 						local character = player.Character
 						if character then
@@ -2533,12 +2533,12 @@ local function buildPopupRows(filterText)
 							transferStatusLabel.Text = ""
 						end)
 					else
-						local errMsg = (result and result.Message) or "Transfer gagal"
+						local errMsg = (result and result.Message) or "Transfer failed"
 						transferStatusLabel.Text = "❌ " .. errMsg
 						transferStatusLabel.TextColor3 = DEBUG_COLORS.Danger
 						transferBtn.Text = "🔄 Transfer"
 						transferBtn.Active = true
-						task.delay(4, function() if transferStatusLabel.Text:find("gagal") or transferStatusLabel.Text:find("❌") then transferStatusLabel.Text = "" end end)
+						task.delay(4, function() if transferStatusLabel.Text:find("failed") or transferStatusLabel.Text:find("❌") then transferStatusLabel.Text = "" end end)
 					end
 				end)
 			end)

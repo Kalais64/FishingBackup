@@ -64,13 +64,13 @@ PowerSystem.DifficultyColors = {
 
 -- Teks label tiap difficulty
 PowerSystem.DifficultyLabels = {
-    TRIVIAL    = "SANGAT MUDAH",
-    EASY       = "MUDAH",
+    TRIVIAL    = "TRIVIAL",
+    EASY       = "EASY",
     NORMAL     = "NORMAL",
-    HARD       = "AGAK BERAT",
-    VERY_HARD  = "SANGAT BERAT",
-    EXTREME    = "EKSTRIM",
-    IMPOSSIBLE = "TERLALU KUAT!",
+    HARD       = "HARD",
+    VERY_HARD  = "VERY HARD",
+    EXTREME    = "EXTREME",
+    IMPOSSIBLE = "TOO STRONG!",
 }
 
 -- FUNGSI UTAMA

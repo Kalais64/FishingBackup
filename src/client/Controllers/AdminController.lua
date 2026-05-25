@@ -3934,7 +3934,7 @@ end
 
 local function applyTutorialState(state)
 	if type(state) ~= "table" or not state.Success then
-		setTutorialStatus((state and state.Message) or "Gagal mengambil data tutorial.", COLORS.Danger)
+		setTutorialStatus((state and state.Message) or "Failed to load tutorial data.", COLORS.Danger)
 		return
 	end
 
@@ -3948,12 +3948,12 @@ local function applyTutorialState(state)
 	tutorialProgressLabel.Text = "Progress: " .. progressText
 	tutorialStepLabel.Text = "Step: " .. tostring(state.StepName or "-")
 	tutorialInstructionLabel.Text = "Instruction: " .. tostring(state.Instruction or "-")
-	setTutorialStatus(state.Message or "Data terbaru sudah dimuat.", completed and COLORS.Success or COLORS.TextSecondary)
+	setTutorialStatus(state.Message or "Latest data has been loaded.", completed and COLORS.Success or COLORS.TextSecondary)
 end
 
 local function refreshTutorialState()
 	if not getOwnTutorialStateFunc then
-		setTutorialStatus("Remote GetOwnTutorialState belum tersedia.", COLORS.Danger)
+		setTutorialStatus("Remote GetOwnTutorialState is not available.", COLORS.Danger)
 		return
 	end
 
@@ -3965,16 +3965,16 @@ local function refreshTutorialState()
 	if success then
 		applyTutorialState(state)
 	else
-		setTutorialStatus("Gagal refresh: " .. tostring(state), COLORS.Danger)
+		setTutorialStatus("Failed to refresh: " .. tostring(state), COLORS.Danger)
 	end
 end
 
 refreshTutorialBtn.MouseButton1Click:Connect(refreshTutorialState)
 
 resetTutorialBtn.MouseButton1Click:Connect(function()
-	showConfirmation("Reset Tutorial", "Reset tutorial akun admin ini ke step 1?", function()
+	showConfirmation("Reset Tutorial", "Reset this admin account's tutorial to step 1?", function()
 		if not resetOwnTutorialFunc then
-			setTutorialStatus("Remote ResetOwnTutorial belum tersedia.", COLORS.Danger)
+			setTutorialStatus("Remote ResetOwnTutorial is not available.", COLORS.Danger)
 			return
 		end
 
@@ -3986,7 +3986,7 @@ resetTutorialBtn.MouseButton1Click:Connect(function()
 		if success then
 			applyTutorialState(state)
 		else
-			setTutorialStatus("Gagal reset: " .. tostring(state), COLORS.Danger)
+			setTutorialStatus("Failed to reset: " .. tostring(state), COLORS.Danger)
 		end
 	end)
 end)

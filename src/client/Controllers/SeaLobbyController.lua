@@ -214,7 +214,7 @@ headerIcon.TextScaled = true
 textConstraint(headerIcon, 20, 34)
 
 makeLabel(header, "Title", "Sea Lobby", UDim2.new(1, -140, 0, 28), UDim2.new(0, 74, 0, 12), Enum.Font.GothamBold, COLORS.Text, 22, 23)
-makeLabel(header, "Subtitle", "Reserved sea server, private code, dan return base", UDim2.new(1, -150, 0, 22), UDim2.new(0, 74, 0, 42), Enum.Font.GothamMedium, COLORS.SubText, 12, 23)
+makeLabel(header, "Subtitle", "Reserved sea server, private code, and return to base", UDim2.new(1, -150, 0, 22), UDim2.new(0, 74, 0, 42), Enum.Font.GothamMedium, COLORS.SubText, 12, 23)
 
 local closeButton = makeButton(header, "CloseButton", "X", COLORS.Danger)
 closeButton.AnchorPoint = Vector2.new(1, 0.5)
@@ -229,7 +229,7 @@ content.Position = UDim2.new(0, 16, 0, 86)
 content.ZIndex = 21
 content.Parent = mainPanel
 
-local statusLabel = makeLabel(content, "Status", "Mengambil info server...", UDim2.new(1, 0, 0, 34), UDim2.new(0, 0, 0, 0), Enum.Font.GothamMedium, COLORS.SubText, 13, 23)
+local statusLabel = makeLabel(content, "Status", "Fetching server details...", UDim2.new(1, 0, 0, 34), UDim2.new(0, 0, 0, 0), Enum.Font.GothamMedium, COLORS.SubText, 13, 23)
 statusLabel.BackgroundColor3 = COLORS.PanelSoft
 statusLabel.BackgroundTransparency = 0.08
 statusLabel.BorderSizePixel = 0
@@ -299,21 +299,21 @@ local joinSeaButton = makeButton(actionsFrame, "JoinSeaButton", "Join Sea Lobby"
 joinSeaButton.Size = UDim2.new(1, 0, 0, 44)
 joinSeaButton.Position = UDim2.new(0, 0, 0, 0)
 
-local returnButton = makeButton(actionsFrame, "ReturnButton", "Kembali ke Base", COLORS.Blue)
+local returnButton = makeButton(actionsFrame, "ReturnButton", "Return to Base", COLORS.Blue)
 returnButton.Size = UDim2.new(1, 0, 0, 44)
 returnButton.Position = UDim2.new(0, 0, 0, 0)
 returnButton.Visible = false
 
-local shareLabel = makeLabel(actionsFrame, "ShareLabel", "Code lobby private", UDim2.new(1, 0, 0, 22), UDim2.new(0, 0, 0, 58), Enum.Font.GothamBold, COLORS.Text, 12, 23)
-local shareInput = makeInput(actionsFrame, "ShareCodeInput", "contoh: MYSEA")
+local shareLabel = makeLabel(actionsFrame, "ShareLabel", "Private lobby code", UDim2.new(1, 0, 0, 22), UDim2.new(0, 0, 0, 58), Enum.Font.GothamBold, COLORS.Text, 12, 23)
+local shareInput = makeInput(actionsFrame, "ShareCodeInput", "example: MYSEA")
 shareInput.Size = UDim2.new(1, -140, 0, 38)
 shareInput.Position = UDim2.new(0, 0, 0, 84)
-local saveShareButton = makeButton(actionsFrame, "SaveShareButton", "Simpan", COLORS.Warning)
+local saveShareButton = makeButton(actionsFrame, "SaveShareButton", "Save", COLORS.Warning)
 saveShareButton.Size = UDim2.new(0, 128, 0, 38)
 saveShareButton.Position = UDim2.new(1, -128, 0, 84)
 
-local joinLabel = makeLabel(actionsFrame, "JoinLabel", "Target lobby Join Sea (owner)", UDim2.new(1, 0, 0, 22), UDim2.new(0, 0, 0, 136), Enum.Font.GothamBold, COLORS.Text, 12, 23)
-local joinCodeInput = makeInput(actionsFrame, "JoinCodeInput", "kosongkan untuk reset target")
+local joinLabel = makeLabel(actionsFrame, "JoinLabel", "Target lobby for Join Sea (owner)", UDim2.new(1, 0, 0, 22), UDim2.new(0, 0, 0, 136), Enum.Font.GothamBold, COLORS.Text, 12, 23)
+local joinCodeInput = makeInput(actionsFrame, "JoinCodeInput", "leave empty to reset target")
 joinCodeInput.Size = UDim2.new(1, -140, 0, 38)
 joinCodeInput.Position = UDim2.new(0, 0, 0, 162)
 local joinCodeButton = makeButton(actionsFrame, "JoinCodeButton", "Set Target", COLORS.Blue)
@@ -325,7 +325,7 @@ local refreshButton = makeButton(actionsFrame, "RefreshButton", "Refresh Info", 
 refreshButton.Size = UDim2.new(1, 0, 0, 38)
 refreshButton.Position = UDim2.new(0, 0, 0, 214)
 
-local versionLabel = makeLabel(mainPanel, "VersionLabel", "versi lobby " .. tostring(Config.SYSTEM_VERSION), UDim2.new(1, -32, 0, 18), UDim2.new(0, 16, 1, -20), Enum.Font.GothamMedium, COLORS.SubText, 11, 23)
+local versionLabel = makeLabel(mainPanel, "VersionLabel", "lobby version " .. tostring(Config.SYSTEM_VERSION), UDim2.new(1, -32, 0, 18), UDim2.new(0, 16, 1, -20), Enum.Font.GothamMedium, COLORS.SubText, 11, 23)
 versionLabel.TextXAlignment = Enum.TextXAlignment.Right
 
 local function setStatus(message, isError)
@@ -358,7 +358,7 @@ local function applyInfo(info)
 	infoLabels.role.Text = roleText
 	infoLabels.players.Text = string.format("%d/%d", tonumber(info and info.playerCount) or 0, tonumber(info and info.maxPlayers) or 0)
 	infoLabels.share.Text = displayCode
-	infoLabels["return"].Text = (info and info.returnReady) and "Ready" or "Belum"
+	infoLabels["return"].Text = (info and info.returnReady) and "Ready" or "Not Ready"
 	infoLabels.slots.Text = isSea and tostring(info.slotsRemaining or 0) or "-"
 	infoLabels.server.Text = shortId(info and info.serverId)
 
@@ -380,7 +380,7 @@ local function applyInfo(info)
 	refreshButton.Position = canManageJoinTarget and UDim2.new(0, 0, 0, 214) or UDim2.new(0, 0, 0, 58)
 
 	if canManageJoinTarget then
-		joinLabel.Text = "Target lobby untuk Join Sea (owner)"
+		joinLabel.Text = "Target lobby for Join Sea (owner)"
 		local joinFocused = false
 		local okFocused, isFocused = pcall(function()
 			return joinCodeInput:IsFocused()

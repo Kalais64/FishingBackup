@@ -23,11 +23,11 @@ end
 
 -- Wind animation presets
 local WindPresets = {
-	GENTLE = { SwayStrength = 0.15, WindSpeed1 = 0.8, WindSpeed2 = 0.5, WaveCount = 2, Description = "Angin sepoi-sepoi" },
-	MEDIUM = { SwayStrength = 0.3, WindSpeed1 = 1.2, WindSpeed2 = 0.8, WaveCount = 2, Description = "Angin normal" },
-	STRONG = { SwayStrength = 0.8, WindSpeed1 = 2.0, WindSpeed2 = 1.5, WaveCount = 3, Description = "Angin kencang" },
-	VERY_STRONG = { SwayStrength = 1.2, WindSpeed1 = 2.5, WindSpeed2 = 1.8, WaveCount = 3, Description = "Angin sangat kencang" },
-	EXTREME = { SwayStrength = 2.0, WindSpeed1 = 4.0, WindSpeed2 = 3.2, WaveCount = 4, Description = "Badai/topan" },
+	GENTLE = { SwayStrength = 0.15, WindSpeed1 = 0.8, WindSpeed2 = 0.5, WaveCount = 2, Description = "Gentle breeze" },
+	MEDIUM = { SwayStrength = 0.3, WindSpeed1 = 1.2, WindSpeed2 = 0.8, WaveCount = 2, Description = "Normal wind" },
+	STRONG = { SwayStrength = 0.8, WindSpeed1 = 2.0, WindSpeed2 = 1.5, WaveCount = 3, Description = "Strong wind" },
+	VERY_STRONG = { SwayStrength = 1.2, WindSpeed1 = 2.5, WindSpeed2 = 1.8, WaveCount = 3, Description = "Very strong wind" },
+	EXTREME = { SwayStrength = 2.0, WindSpeed1 = 4.0, WindSpeed2 = 3.2, WaveCount = 4, Description = "Storm / Typhoon" },
 	CUSTOM = { SwayStrength = 5, WindSpeed1 = 8, WindSpeed2 = 6.4, WaveCount = 8, Description = "Custom" }
 }
 

@@ -29,8 +29,8 @@ LightingConfig.Themes = {
         
         -- Display
         Icon = "☀️",
-        DisplayName = "Siang",
-        Description = "Suasana cerah di pagi/siang hari"
+        DisplayName = "Day",
+        Description = "Bright and sunny morning/day atmosphere"
     },
     
     Sore = {
@@ -52,8 +52,8 @@ LightingConfig.Themes = {
         
         -- Display
         Icon = "🌅",
-        DisplayName = "Sore",
-        Description = "Suasana senja yang hangat"
+        DisplayName = "Sunset",
+        Description = "Warm twilight and sunset atmosphere"
     },
     
     Malam = {
@@ -75,8 +75,8 @@ LightingConfig.Themes = {
         
         -- Display
         Icon = "🌙",
-        DisplayName = "Malam",
-        Description = "Suasana malam yang tenang"
+        DisplayName = "Night",
+        Description = "Calm and peaceful night atmosphere"
     },
 }
 

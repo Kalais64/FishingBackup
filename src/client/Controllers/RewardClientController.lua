@@ -1097,7 +1097,7 @@ local function createTimeCard(index, timeRewardInfo)
 	claimBtn.BorderSizePixel = 0
 	claimBtn.Font = Enum.Font.GothamBold
 	claimBtn.TextSize = 12
-	claimBtn.Text = "TUNGGU..."
+	claimBtn.Text = "WAITING..."
 	claimBtn.TextColor3 = Color3.fromRGB(120, 120, 125)
 	claimBtn.ZIndex = 3
 	claimBtn.AutoButtonColor = false
@@ -1150,7 +1150,7 @@ local function createTimeCard(index, timeRewardInfo)
 
 	-- Claim handler
 	claimBtn.MouseButton1Click:Connect(function()
-		if claimBtn.Text ~= "AMBIL" then return end
+		if claimBtn.Text ~= "CLAIM" then return end
 
 		playClaimEffect(card)
 
@@ -1169,7 +1169,7 @@ local function createTimeCard(index, timeRewardInfo)
 
 	-- Claim button hover
 	claimBtn.MouseEnter:Connect(function()
-		if claimBtn.Text == "AMBIL" then
+		if claimBtn.Text == "CLAIM" then
 			TweenService:Create(claimBtn, TweenInfo.new(0.15), {
 				BackgroundColor3 = Color3.fromRGB(90, 150, 255),
 			}):Play()
@@ -1177,7 +1177,7 @@ local function createTimeCard(index, timeRewardInfo)
 	end)
 
 	claimBtn.MouseLeave:Connect(function()
-		if claimBtn.Text == "AMBIL" then
+		if claimBtn.Text == "CLAIM" then
 			TweenService:Create(claimBtn, TweenInfo.new(0.15), {
 				BackgroundColor3 = Color3.fromRGB(70, 130, 255),
 			}):Play()
@@ -1361,7 +1361,7 @@ local function startTimeUpdater()
 				local cardData = timeCards[i]
 				if cardData then
 					if status.CanClaim then
-						cardData.ClaimBtn.Text = "AMBIL"
+						cardData.ClaimBtn.Text = "CLAIM"
 						cardData.ClaimBtn.BackgroundColor3 = Color3.fromRGB(70, 130, 255)
 						cardData.ClaimBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 						cardData.TimerLabel.Text = ""

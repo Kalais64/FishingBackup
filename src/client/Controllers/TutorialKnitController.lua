@@ -149,8 +149,8 @@ local function showInstruction(text)
 end
 
 local function showCompleteInstruction()
-	progressLabel.Text = "Tutorial selesai"
-	instructionLabel.Text = "Mantap. Kamu sudah bisa memancing, mengisi aquarium, teleport ke shop, jual ikan, dan beli rod baru."
+	progressLabel.Text = "Tutorial Completed"
+	instructionLabel.Text = "Awesome! You can now fish, fill your aquarium, teleport to the shop, sell fish, and buy a new rod."
 	screenGui.Enabled = true
 	task.delay(4, function()
 		if not isTutorialActive then
@@ -1174,7 +1174,7 @@ local function startPlaceFishStep(isReconnect)
 
 	local function updatePlaceGuidance()
 		if not isAquariumPanelVisible() then
-			showInstruction("Tekan E di prompt base untuk membuka Aquarium Fish, lalu masukkan ikan dari inventory.")
+			showInstruction("Press [E] at your base to open the Fish Aquarium, then place fish from your inventory.")
 			local baseTarget = findBasePromptTarget() or findBaseTarget()
 			if baseTarget then setupBeam(baseTarget) end
 			clearGuiHighlight()

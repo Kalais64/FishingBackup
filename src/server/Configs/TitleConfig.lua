@@ -12,120 +12,120 @@ local TitleConfig = {}
 
 TitleConfig.FishermanTitles = {
 	{
-		Name = "Pemula",
-		DisplayName = "PEMULA",
+		Name = "Novice",
+		DisplayName = "NOVICE",
 		MinFishCaught = 0,
 		Color = Color3.fromRGB(180, 180, 185),
 		Icon = "👤"
 	},
 	{
-		Name = "Nelayan Baru",
-		DisplayName = "NELAYAN BARU",
+		Name = "Newbie Angler",
+		DisplayName = "NEWBIE ANGLER",
 		MinFishCaught = 100,
 		Color = Color3.fromRGB(200, 200, 200),
 		Icon = "🐟"
 	},
 	{
-		Name = "Nelayan Pemula",
-		DisplayName = "NELAYAN PEMULA",
+		Name = "Apprentice Angler",
+		DisplayName = "APPRENTICE ANGLER",
 		MinFishCaught = 250,
 		Color = Color3.fromRGB(139, 195, 74),
 		Icon = "🎣"
 	},
 	{
-		Name = "Nelayan Terampil",
-		DisplayName = "NELAYAN TERAMPIL",
+		Name = "Skilled Angler",
+		DisplayName = "SKILLED ANGLER",
 		MinFishCaught = 500,
 		Color = Color3.fromRGB(100, 180, 100),
 		Icon = "🐠"
 	},
 	{
-		Name = "Nelayan Handal",
-		DisplayName = "NELAYAN HANDAL",
+		Name = "Adept Angler",
+		DisplayName = "ADEPT ANGLER",
 		MinFishCaught = 1000,
 		Color = Color3.fromRGB(33, 150, 243),
 		Icon = "💪"
 	},
 	{
-		Name = "Nelayan Berbakat",
-		DisplayName = "NELAYAN BERBAKAT",
+		Name = "Talented Angler",
+		DisplayName = "TALENTED ANGLER",
 		MinFishCaught = 2000,
 		Color = Color3.fromRGB(64, 196, 255),
 		Icon = "⭐"
 	},
 	{
-		Name = "Nelayan Ahli",
-		DisplayName = "NELAYAN AHLI",
+		Name = "Expert Angler",
+		DisplayName = "EXPERT ANGLER",
 		MinFishCaught = 3500,
 		Color = Color3.fromRGB(156, 39, 176),
 		Icon = "🏆"
 	},
 	{
-		Name = "Nelayan Profesional",
-		DisplayName = "NELAYAN PROFESIONAL",
+		Name = "Professional Angler",
+		DisplayName = "PROFESSIONAL ANGLER",
 		MinFishCaught = 5000,
 		Color = Color3.fromRGB(103, 58, 183),
 		Icon = "🎖️"
 	},
 	{
-		Name = "Master Nelayan",
-		DisplayName = "MASTER NELAYAN",
+		Name = "Master Angler",
+		DisplayName = "MASTER ANGLER",
 		MinFishCaught = 7500,
 		Color = Color3.fromRGB(255, 152, 0),
 		Icon = "🏅"
 	},
 	{
-		Name = "Grandmaster Nelayan",
-		DisplayName = "GRANDMASTER NELAYAN",
+		Name = "Grandmaster Angler",
+		DisplayName = "GRANDMASTER ANGLER",
 		MinFishCaught = 10000,
 		Color = Color3.fromRGB(255, 193, 7),
 		Icon = "🥇"
 	},
 	{
-		Name = "Kapten Nelayan",
-		DisplayName = "KAPTEN NELAYAN",
+		Name = "Captain Angler",
+		DisplayName = "CAPTAIN ANGLER",
 		MinFishCaught = 15000,
 		Color = Color3.fromRGB(255, 87, 34),
 		Icon = "⚓"
 	},
 	{
-		Name = "Admiral Nelayan",
-		DisplayName = "ADMIRAL NELAYAN",
+		Name = "Admiral Angler",
+		DisplayName = "ADMIRAL ANGLER",
 		MinFishCaught = 20000,
 		Color = Color3.fromRGB(244, 67, 54),
 		Icon = "🚢"
 	},
 	{
-		Name = "Raja Laut",
-		DisplayName = "RAJA LAUT",
+		Name = "Sea King",
+		DisplayName = "SEA KING",
 		MinFishCaught = 30000,
 		Color = Color3.fromRGB(0, 188, 212),
 		Icon = "🌊"
 	},
 	{
-		Name = "Penguasa Samudra",
-		DisplayName = "PENGUASA SAMUDRA",
+		Name = "Ocean Overlord",
+		DisplayName = "OCEAN OVERLORD",
 		MinFishCaught = 40000,
 		Color = Color3.fromRGB(0, 150, 136),
 		Icon = "🔱"
 	},
 	{
-		Name = "Dewa Laut",
-		DisplayName = "DEWA LAUT",
+		Name = "Sea God",
+		DisplayName = "SEA GOD",
 		MinFishCaught = 50000,
 		Color = Color3.fromRGB(63, 81, 181),
 		Icon = "⚡"
 	},
 	{
-		Name = "Legenda Nelayan",
-		DisplayName = "LEGENDA NELAYAN",
+		Name = "Fishing Legend",
+		DisplayName = "FISHING LEGEND",
 		MinFishCaught = 60000,
 		Color = Color3.fromRGB(233, 30, 99),
 		Icon = "🔥"
 	},
 	{
-		Name = "Mitos Laut",
-		DisplayName = "MITOS LAUT",
+		Name = "Sea Myth",
+		DisplayName = "SEA MYTH",
 		MinFishCaught = 75000,
 		Color = Color3.fromRGB(156, 39, 176),
 		Icon = "🐉"
@@ -145,8 +145,8 @@ TitleConfig.FishermanTitles = {
 		Icon = "🌀"
 	},
 	{
-		Name = "Sang Legenda",
-		DisplayName = "SANG LEGENDA",
+		Name = "The Legend",
+		DisplayName = "THE LEGEND",
 		MinFishCaught = 100000,
 		Color = Color3.fromRGB(255, 215, 0),
 		Icon = "👑"
@@ -182,7 +182,7 @@ TitleConfig.SpecialTitles = {
 		}
 	},
 	Donatur = {
-		DisplayName = "DONATUR",
+		DisplayName = "DONATOR",
 		Color = Color3.fromRGB(67, 181, 129),
 		Icon = "💰",
 		Priority = 150,
@@ -199,7 +199,7 @@ TitleConfig.SpecialTitles = {
 		}
 	},
 	SahabatAdmin = {
-		DisplayName = "SAHABAT ADMIN",
+		DisplayName = "ADMIN'S FRIEND",
 		Color = Color3.fromRGB(237, 66, 69), -- Merah
 		Icon = "❤️",
 		Priority = 300,

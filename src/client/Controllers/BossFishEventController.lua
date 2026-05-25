@@ -1007,7 +1007,7 @@ local function createPullUI(data)
     playerCountLabel = uiLabel(pullFrame, {
         Size       = UDim2.new(0.5, -10, 0, 25),
         Position   = UDim2.new(0.5, 0, 0, 5),
-        Text       = "👥 " .. (data.ParticipantCount or 0) .. " pemain",
+        Text       = "👥 " .. (data.ParticipantCount or 0) .. " players",
         TextColor3 = Color3.fromRGB(150, 150, 160),
         Font       = Enum.Font.GothamMedium,
         TextSize   = 12,
@@ -1151,7 +1151,7 @@ local function updateProgressUI(data)
     end
 
     if playerCountLabel then
-        playerCountLabel.Text = "👥 " .. (data.ParticipantCount or 0)
+        playerCountLabel.Text = "👥 " .. (data.ParticipantCount or 0) .. " players"
     end
 
     -- Rage overlay
@@ -1701,10 +1701,10 @@ local function showResult(data)
     
     if isSuccess then 
         startCameraShake(0.6, 1.5)
-        msg = string.format("🏆 %s berhasil ditangkap!", bossName)
+        msg = string.format("🏆 %s was successfully caught!", bossName)
         notifType = "success"
     else
-        msg = string.format("💀 %s berhasil kabur!", bossName)
+        msg = string.format("💀 %s has escaped!", bossName)
         notifType = "error"
     end
     
