@@ -410,15 +410,6 @@ local function createRodShopGUI()
 	rodsScroll.AutomaticCanvasSize = Enum.AutomaticSize.None
 	rodsScroll.Parent = rodsPanel
 
-	local rodTemplate = Instance.new("Frame")
-	rodTemplate.Name = "RodCardTemplate"
-	rodTemplate.Size = UDim2.new(0, 326, 0, 290)
-	rodTemplate.BackgroundColor3 = COLORS.PanelLight
-	rodTemplate.BackgroundTransparency = 0.60
-	rodTemplate.BorderSizePixel = 0
-	rodTemplate.Visible = false
-	rodTemplate.Parent = rodsScroll
-
 	-- Floaters Content Panel
 	local floatersPanel = Instance.new("Frame")
 	floatersPanel.Name = "FloatersContentPanel"
@@ -436,124 +427,6 @@ local function createRodShopGUI()
 	floatersScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
 	floatersScroll.AutomaticCanvasSize = Enum.AutomaticSize.None
 	floatersScroll.Parent = floatersPanel
-
-	local floaterTemplate = Instance.new("Frame")
-	floaterTemplate.Name = "FloaterCardTemplate"
-	floaterTemplate.Size = UDim2.new(0, 326, 0, 290)
-	floaterTemplate.BackgroundColor3 = COLORS.PanelLight
-	floaterTemplate.BackgroundTransparency = 0.60
-	floaterTemplate.BorderSizePixel = 0
-	floaterTemplate.Visible = false
-	floaterTemplate.Parent = floatersScroll
-
-	-- Floater template children
-	Instance.new("UICorner", floaterTemplate).CornerRadius = UDim.new(0, 10)
-	local ftStroke = Instance.new("UIStroke")
-	ftStroke.Name = "UIStroke"
-	ftStroke.Color = COLORS.Border
-	ftStroke.Thickness = 1
-	ftStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
-	ftStroke.Parent = floaterTemplate
-
-	local ftThumb = Instance.new("ImageLabel")
-	ftThumb.Name = "ThumbnailImage"
-	ftThumb.Size = UDim2.new(0.9, 0, 0.40, 0)
-	ftThumb.Position = UDim2.new(0.05, 0, 0.02, 0)
-	ftThumb.BackgroundColor3 = Color3.fromRGB(7, 11, 20)
-	ftThumb.BackgroundTransparency = 0.03
-	ftThumb.BorderSizePixel = 0
-	ftThumb.ScaleType = Enum.ScaleType.Fit
-	ftThumb.Parent = floaterTemplate
-	Instance.new("UICorner", ftThumb).CornerRadius = UDim.new(0, 6)
-
-	local ftRarity = Instance.new("TextLabel")
-	ftRarity.Name = "RarityLabel"
-	ftRarity.Size = UDim2.new(0.94, 0, 0.07, 0)
-	ftRarity.Position = UDim2.new(0.03, 0, 0.43, 0)
-	ftRarity.BackgroundTransparency = 1
-	ftRarity.Font = Enum.Font.FredokaOne
-	ftRarity.TextScaled = true
-	ftRarity.TextXAlignment = Enum.TextXAlignment.Left
-	ftRarity.TextColor3 = Color3.fromRGB(200, 200, 200)
-	ftRarity.Parent = floaterTemplate
-	local ftRarTsc = Instance.new("UITextSizeConstraint")
-	ftRarTsc.MaxTextSize = 12
-	ftRarTsc.MinTextSize = 8
-	ftRarTsc.Parent = ftRarity
-
-	local ftName = Instance.new("TextLabel")
-	ftName.Name = "ItemNameLabel"
-	ftName.Size = UDim2.new(0.94, 0, 0.10, 0)
-	ftName.Position = UDim2.new(0.03, 0, 0.51, 0)
-	ftName.BackgroundTransparency = 1
-	ftName.Font = Enum.Font.FredokaOne
-	ftName.TextScaled = true
-	ftName.TextXAlignment = Enum.TextXAlignment.Left
-	ftName.TextColor3 = COLORS.Text
-	ftName.Parent = floaterTemplate
-	local ftNmTsc = Instance.new("UITextSizeConstraint")
-	ftNmTsc.MaxTextSize = 15
-	ftNmTsc.MinTextSize = 8
-	ftNmTsc.Parent = ftName
-
-	local ftBonus = Instance.new("TextLabel")
-	ftBonus.Name = "BonusInfoLabel"
-	ftBonus.Size = UDim2.new(0.94, 0, 0.07, 0)
-	ftBonus.Position = UDim2.new(0.03, 0, 0.62, 0)
-	ftBonus.BackgroundTransparency = 1
-	ftBonus.Font = Enum.Font.FredokaOne
-	ftBonus.TextScaled = true
-	ftBonus.TextXAlignment = Enum.TextXAlignment.Left
-	ftBonus.TextColor3 = COLORS.Accent
-	ftBonus.Parent = floaterTemplate
-	local ftBnTsc = Instance.new("UITextSizeConstraint")
-	ftBnTsc.MaxTextSize = 12
-	ftBnTsc.MinTextSize = 8
-	ftBnTsc.Parent = ftBonus
-
-	local ftPrice = Instance.new("TextLabel")
-	ftPrice.Name = "PriceLabel"
-	ftPrice.Size = UDim2.new(0.94, 0, 0.07, 0)
-	ftPrice.Position = UDim2.new(0.03, 0, 0.70, 0)
-	ftPrice.BackgroundTransparency = 1
-	ftPrice.Font = Enum.Font.FredokaOne
-	ftPrice.TextScaled = true
-	ftPrice.TextColor3 = COLORS.Accent
-	ftPrice.Parent = floaterTemplate
-	local ftPrTsc = Instance.new("UITextSizeConstraint")
-	ftPrTsc.MaxTextSize = 13
-	ftPrTsc.MinTextSize = 8
-	ftPrTsc.Parent = ftPrice
-
-	local ftAction = Instance.new("TextButton")
-	ftAction.Name = "ActionButton"
-	ftAction.Size = UDim2.new(0.9, 0, 0.12, 0)
-	ftAction.Position = UDim2.new(0.05, 0, 0.80, 0)
-	ftAction.BackgroundColor3 = COLORS.Accent
-	ftAction.BorderSizePixel = 0
-	ftAction.Text = ""
-	ftAction.AutoButtonColor = false
-	ftAction.Parent = floaterTemplate
-	Instance.new("UICorner", ftAction).CornerRadius = UDim.new(0, 5)
-	buttonGradient(ftAction)
-	local ftActStroke = Instance.new("UIStroke")
-	ftActStroke.Color = Color3.fromRGB(160, 255, 235)
-	ftActStroke.Thickness = 1.2
-	ftActStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	ftActStroke.Parent = ftAction
-	local ftActLabel = Instance.new("TextLabel")
-	ftActLabel.Name = "ButtonLabel"
-	ftActLabel.Size = UDim2.new(1, 0, 1, 0)
-	ftActLabel.BackgroundTransparency = 1
-	ftActLabel.Text = "Buy"
-	ftActLabel.TextColor3 = COLORS.Text
-	ftActLabel.TextScaled = true
-	ftActLabel.Font = Enum.Font.FredokaOne
-	ftActLabel.Parent = ftAction
-	local ftActTsc = Instance.new("UITextSizeConstraint")
-	ftActTsc.MaxTextSize = 14
-	ftActTsc.MinTextSize = 8
-	ftActTsc.Parent = ftActLabel
 
 	-- Stats Bar
 	local statsBar = Instance.new("Frame")
@@ -628,50 +501,48 @@ local contentContainerFrame = mainPanel:WaitForChild("ContentContainerFrame")
 -- Rods Content Panel
 local rodsContentPanel = contentContainerFrame:WaitForChild("RodsContentPanel")
 local rodsScrollFrame = rodsContentPanel:WaitForChild("RodsScrollFrame")
-local rodCardTemplate = rodsScrollFrame:WaitForChild("RodCardTemplate")
 local rodsEmptyLabel = rodsScrollFrame:FindFirstChild("RodsEmptyLabel")
 
 -- Floaters Content Panel
 local floatersContentPanel = contentContainerFrame:WaitForChild("FloatersContentPanel")
 local floatersScrollFrame = floatersContentPanel:WaitForChild("FloatersScrollFrame")
-local floaterCardTemplate = floatersScrollFrame:WaitForChild("FloaterCardTemplate")
 local floatersEmptyLabel = floatersScrollFrame:FindFirstChild("RodsEmptyLabel") or floatersScrollFrame:FindFirstChild("FloatersEmptyLabel")
 
--- Hide templates
-rodCardTemplate.Visible = false
-floaterCardTemplate.Visible = false
+-- Retrieve templates from EquipmentGUI
+local equipmentGui = playerGui:WaitForChild("EquipmentGUI")
+local equipTemplates = equipmentGui:WaitForChild("Templates")
+local rodCardTemplate = equipTemplates:WaitForChild("RodCardTemplate")
+local floaterCardTemplate = equipTemplates:WaitForChild("FloaterCardTemplate")
 
--- Store templates in a safe ScreenGui that won't reset on respawn
-local templateStorage = Instance.new("ScreenGui")
-templateStorage.Name = "RodShopTemplateStorage"
-templateStorage.ResetOnSpawn = false
-templateStorage.Enabled = false
-templateStorage.Parent = playerGui
-rodCardTemplate.Parent = templateStorage
-floaterCardTemplate.Parent = templateStorage
-
--- GRID LAYOUT SETUP
+-- HORIZONTAL LIST LAYOUT SETUP
 local function setupGridLayout(scrollFrame)
 	for _, child in ipairs(scrollFrame:GetChildren()) do
 		if child:IsA("UIGridLayout") or child:IsA("UIListLayout") then child:Destroy() end
 		if child:IsA("UIPadding") then child:Destroy() end
 	end
+
+	scrollFrame.ScrollingDirection = Enum.ScrollingDirection.X
+	scrollFrame.CanvasSize = UDim2.new(30, 0, 0, 0)
+	scrollFrame.AutomaticCanvasSize = Enum.AutomaticSize.None
+	scrollFrame.ScrollBarThickness = 6
+	scrollFrame.ScrollBarImageColor3 = COLORS.Accent
+	
 	local pad = Instance.new("UIPadding")
-	pad.PaddingLeft   = UDim.new(0.01, 0)
+	pad.PaddingLeft   = UDim.new(0.001, 0)
 	pad.PaddingRight  = UDim.new(0.01, 0)
 	pad.PaddingTop    = UDim.new(0.01, 0)
-	pad.PaddingBottom = UDim.new(0.01, 0)
+	pad.PaddingBottom = UDim.new(0.03, 0)
 	pad.Parent = scrollFrame
 
-	local grid = Instance.new("UIGridLayout")
-	grid.CellSize            = UDim2.new(0.243, 0, 0, 250)
-	grid.CellPadding         = UDim2.new(0.008, 0, 0, 8)
-	grid.FillDirection       = Enum.FillDirection.Horizontal
-	grid.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	grid.VerticalAlignment   = Enum.VerticalAlignment.Top
-	grid.SortOrder           = Enum.SortOrder.LayoutOrder
-	grid.Parent = scrollFrame
-	return grid
+	local list = Instance.new("UIListLayout")
+	list.FillDirection       = Enum.FillDirection.Horizontal
+	list.HorizontalAlignment = Enum.HorizontalAlignment.Left
+	list.VerticalAlignment   = Enum.VerticalAlignment.Bottom
+	list.VerticalFlex         = Enum.UIFlexAlignment.Fill
+	list.SortOrder           = Enum.SortOrder.LayoutOrder
+	list.Padding             = UDim.new(0.0005, 0)
+	list.Parent = scrollFrame
+	return list
 end
 
 setupGridLayout(rodsScrollFrame)
@@ -760,65 +631,103 @@ end
 rodsContentPanel.Visible = true
 floatersContentPanel.Visible = false
 
+-- Helper function to find a rod's 3D Model/Tool in any of the game's asset directories
+local function findRodTool(rodId)
+	local fishingRodsFolder = ReplicatedStorage:FindFirstChild("FishingRods")
+	local rodsFolder = fishingRodsFolder and fishingRodsFolder:FindFirstChild("Rods")
+	
+	-- 1. Try default folder first
+	if rodsFolder then
+		local rod = RodShopConfig.FindRodInFolder(rodsFolder, rodId)
+		if rod then return rod end
+	end
+	
+	-- 2. Try fallback asset folders if not found
+	local assetRodFolder = ReplicatedStorage:FindFirstChild("Asset")
+		and ReplicatedStorage.Asset:FindFirstChild("Rod_Use")
+		and ReplicatedStorage.Asset.Rod_Use:FindFirstChild("Fishing_Rod")
+		and ReplicatedStorage.Asset.Rod_Use.Fishing_Rod:FindFirstChild("Rod")
+		
+	if assetRodFolder then
+		-- Try direct match
+		local rod = assetRodFolder:FindFirstChild(rodId)
+		if rod then return rod end
+		
+		-- Try name + "Rod" (e.g. Seal -> SealRod)
+		rod = assetRodFolder:FindFirstChild(rodId .. "Rod")
+		if rod then return rod end
+		
+		-- Try name + "_FishingRod" (e.g. Candle -> Candle_FishingRod)
+		rod = assetRodFolder:FindFirstChild(rodId .. "_FishingRod")
+		if rod then return rod end
+		
+		-- Try display name matches
+		local rodConfig = RodShopConfig.GetRodById(rodId)
+		if rodConfig and rodConfig.DisplayName then
+			rod = assetRodFolder:FindFirstChild(rodConfig.DisplayName)
+			if rod then return rod end
+			
+			rod = assetRodFolder:FindFirstChild(rodConfig.DisplayName .. "Rod")
+			if rod then return rod end
+			
+			rod = assetRodFolder:FindFirstChild(rodConfig.DisplayName .. "_FishingRod")
+			if rod then return rod end
+		end
+	end
+	
+	return nil
+end
+
 -- ITEM CREATION (USING TEMPLATES)
 
-local function createRodItem(rodData, isOwned, isEquipped)
+local function createRodItem(rodData, isOwned, isEquipped, index)
 	local isActuallyHeld = isRodHeld(rodData.RodId)
 	local rarityColor = getRarityColor(rodData.Rarity)
 
-	-- Card frame (house style)
-	local rodCard = Instance.new("Frame")
+	local rodCard = rodCardTemplate:Clone()
 	rodCard.Name = "RodCard_" .. rodData.RodId
 	rodCard.Visible = true
-	rodCard.Size = UDim2.new(1, 0, 1, 0)
-	rodCard.BackgroundColor3 = COLORS.PanelLight
-	rodCard.BackgroundTransparency = 0.60
-	rodCard.BorderSizePixel = 0
-	rodCard.ClipsDescendants = true
+	rodCard.LayoutOrder = index or 0
 	rodCard.Parent = rodsScrollFrame
-	Instance.new("UICorner", rodCard).CornerRadius = UDim.new(0, 10)
-	local cardStroke = Instance.new("UIStroke")
-	cardStroke.Name = "CardStroke"
-	cardStroke.Color = COLORS.Border
-	cardStroke.Thickness = 1.0
-	cardStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
-	cardStroke.Parent = rodCard
 
-	-- Image Container (house style)
-	local imgContainer = Instance.new("Frame")
-	imgContainer.Name = "ImageContainer"
-	imgContainer.Size = UDim2.new(0.9, 0, 0.45, 0)
-	imgContainer.Position = UDim2.new(0.05, 0, 0.02, 0)
-	imgContainer.BackgroundColor3 = Color3.fromRGB(7, 11, 20)
-	imgContainer.BorderSizePixel = 0
-	imgContainer.Parent = rodCard
-	Instance.new("UICorner", imgContainer).CornerRadius = UDim.new(0, 6)
+	-- Custom rarity colors and styling
+	local cardStroke = rodCard:FindFirstChild("CardStroke") or rodCard:FindFirstChildOfClass("UIStroke")
+	if cardStroke then
+		cardStroke.Color = rarityColor
+	end
 
-	-- 3D Viewport inside ImageContainer
-	local vpFrame = Instance.new("ViewportFrame")
-	vpFrame.Name = "RodViewport"
-	vpFrame.Size = UDim2.new(1, 0, 1, 0)
-	vpFrame.BackgroundTransparency = 1
-	vpFrame.BorderSizePixel = 0
-	vpFrame.ZIndex = 2
-	vpFrame.LightColor = Color3.fromRGB(255, 235, 200)
-	vpFrame.LightDirection = Vector3.new(-1, -2, -1.5)
-	vpFrame.Ambient = Color3.fromRGB(110, 120, 200)
-	vpFrame.Parent = imgContainer
+	local imgContainer = rodCard:FindFirstChild("ImageContainer")
+	local bottom = rodCard:FindFirstChild("BottomContainer")
 
-	-- 3D Camera for viewport
-	local vpCamera = Instance.new("Camera")
-	vpCamera.FieldOfView = 45
-	vpCamera.Parent = vpFrame
-	vpFrame.CurrentCamera = vpCamera
+	-- Hide 2D thumbnail to display premium 3D ViewportFrame
+	local thumbnail = imgContainer and imgContainer:FindFirstChild("Thumbnail")
+	if thumbnail then
+		thumbnail.Visible = false
+	end
 
-	-- Load rod 3D model
-	local modelLoaded = false
-	local rodsFolder = ReplicatedStorage:FindFirstChild("FishingRods")
-				and ReplicatedStorage.FishingRods:FindFirstChild("Rods")
+	-- Viewport Frame for 3D rod preview
+	if imgContainer then
+		local vpFrame = Instance.new("ViewportFrame")
+		vpFrame.Name = "RodViewport"
+		vpFrame.Size = UDim2.new(1, 0, 1, 0)
+		vpFrame.BackgroundTransparency = 1
+		vpFrame.BorderSizePixel = 0
+		vpFrame.ZIndex = 2
+		vpFrame.LightColor = Color3.fromRGB(255, 235, 200)
+		vpFrame.LightDirection = Vector3.new(-1, -2, -1.5)
+		vpFrame.Ambient = Color3.fromRGB(110, 120, 200)
+		vpFrame.Parent = imgContainer
 
-	if rodsFolder then
-		local rodTool = RodShopConfig.FindRodInFolder(rodsFolder, rodData.RodId)
+		-- 3D Camera for viewport
+		local vpCamera = Instance.new("Camera")
+		vpCamera.FieldOfView = 45
+		vpCamera.Parent = vpFrame
+		vpFrame.CurrentCamera = vpCamera
+
+		-- Load rod 3D model
+		local modelLoaded = false
+		local rodTool = findRodTool(rodData.RodId)
+
 		if rodTool then
 			local cloned = rodTool:Clone()
 			for _, d in ipairs(cloned:GetDescendants()) do
@@ -833,7 +742,10 @@ local function createRodItem(rodData, isOwned, isEquipped)
 				cloned.CanCollide = false
 				cloned.CastShadow = false
 			end
-			cloned.Parent = vpFrame
+			-- Create WorldModel inside ViewportFrame
+			local worldModel = Instance.new("WorldModel")
+			worldModel.Parent = vpFrame
+			cloned.Parent = worldModel
 			modelLoaded = true
 
 			task.defer(function()
@@ -844,6 +756,7 @@ local function createRodItem(rodData, isOwned, isEquipped)
 				if cloned:IsA("BasePart") then table.insert(parts, cloned) end
 
 				if #parts > 0 then
+					-- First pass: find global center
 					local mn = Vector3.new(math.huge, math.huge, math.huge)
 					local mx = Vector3.new(-math.huge, -math.huge, -math.huge)
 					for _, p in ipairs(parts) do
@@ -853,13 +766,16 @@ local function createRodItem(rodData, isOwned, isEquipped)
 					end
 					local center = (mn + mx) / 2
 
+					-- Tilt and reposition all parts relative to the local origin (0, 0, 0)
 					local tiltCF = CFrame.Angles(math.rad(15), math.rad(0), math.rad(-40))
 					local pivotCF = CFrame.new(center)
 					for _, p in ipairs(parts) do
 						local relCF = pivotCF:ToObjectSpace(p.CFrame)
-						p.CFrame = pivotCF * tiltCF * relCF
+						-- Move to origin, apply tilt, then apply original relative offset
+						p.CFrame = CFrame.new(0, 0, 0) * tiltCF * relCF
 					end
 
+					-- Second pass: find new local center and bounds at the origin
 					mn = Vector3.new(math.huge, math.huge, math.huge)
 					mx = Vector3.new(-math.huge, -math.huge, -math.huge)
 					for _, p in ipairs(parts) do
@@ -872,358 +788,251 @@ local function createRodItem(rodData, isOwned, isEquipped)
 					local maxDim = math.max(sz3.X, sz3.Y, sz3.Z)
 					if maxDim < 0.1 then maxDim = 3 end
 
-					local dist = maxDim * 1.12
+					-- Point camera at the centered local model
+					local dist = maxDim * 1.15
 					vpCamera.CFrame = CFrame.new(
-						newCenter + Vector3.new(0, maxDim * 0.75, dist),
+						newCenter + Vector3.new(0, maxDim * 0.15, dist),
 						newCenter
 					)
 				end
 			end)
 		end
-	end
 
-	if not modelLoaded then
-		local fallback = Instance.new("TextLabel")
-		fallback.Size = UDim2.new(1, 0, 1, 0)
-		fallback.BackgroundTransparency = 1
-		fallback.Text = "🎣"
-		fallback.TextScaled = true
-		fallback.Font = Enum.Font.FredokaOne
-		fallback.TextColor3 = rarityColor
-		fallback.ZIndex = 3
-		fallback.Parent = vpFrame
+		if not modelLoaded then
+			local fallback = Instance.new("TextLabel")
+			fallback.Size = UDim2.new(1, 0, 1, 0)
+			fallback.BackgroundTransparency = 1
+			fallback.Text = "🎣"
+			fallback.TextScaled = true
+			fallback.Font = Enum.Font.FredokaOne
+			fallback.TextColor3 = rarityColor
+			fallback.ZIndex = 3
+			fallback.Parent = vpFrame
+		end
 	end
 
 	-- Equipped / Owned badge overlay (top-right of ImageContainer)
-	if isActuallyHeld then
-		local eb = Instance.new("Frame")
-		eb.Name = "EquippedBadge"
-		eb.Size = UDim2.new(0, 0, 0, 20)
-		eb.AutomaticSize = Enum.AutomaticSize.X
-		eb.Position = UDim2.new(1, -4, 0, 4)
-		eb.AnchorPoint = Vector2.new(1, 0)
-		eb.BackgroundColor3 = COLORS.Equipped
-		eb.BorderSizePixel = 0
-		eb.ZIndex = 7
-		Instance.new("UICorner", eb).CornerRadius = UDim.new(1, 0)
-		local ep = Instance.new("UIPadding", eb)
-		ep.PaddingLeft = UDim.new(0, 7)
-		ep.PaddingRight = UDim.new(0, 7)
-		local el = Instance.new("TextLabel", eb)
-		el.Size = UDim2.new(1, 0, 1, 0)
-		el.BackgroundTransparency = 1
-		el.Text = "✓ EQUIPPED"
-		el.TextColor3 = COLORS.Text
-		el.Font = Enum.Font.FredokaOne
-		el.TextSize = 10
-		el.ZIndex = 8
-		eb.Parent = imgContainer
-	elseif isOwned then
-		local ob = Instance.new("Frame")
-		ob.Name = "OwnedBadge"
-		ob.Size = UDim2.new(0, 0, 0, 20)
-		ob.AutomaticSize = Enum.AutomaticSize.X
-		ob.Position = UDim2.new(1, -4, 0, 4)
-		ob.AnchorPoint = Vector2.new(1, 0)
-		ob.BackgroundColor3 = COLORS.Owned
-		ob.BorderSizePixel = 0
-		ob.ZIndex = 7
-		Instance.new("UICorner", ob).CornerRadius = UDim.new(1, 0)
-		local op = Instance.new("UIPadding", ob)
-		op.PaddingLeft = UDim.new(0, 7)
-		op.PaddingRight = UDim.new(0, 7)
-		local ol = Instance.new("TextLabel", ob)
-		ol.Size = UDim2.new(1, 0, 1, 0)
-		ol.BackgroundTransparency = 1
-		ol.Text = "OWNED"
-		ol.TextColor3 = COLORS.Text
-		ol.Font = Enum.Font.FredokaOne
-		ol.TextSize = 10
-		ol.ZIndex = 8
-		ob.Parent = imgContainer
+	local equippedBadge = imgContainer and imgContainer:FindFirstChild("EquippedBadge")
+	if equippedBadge then
+		if isActuallyHeld then
+			equippedBadge.Visible = true
+			equippedBadge.Text = "✓ EQUIPPED"
+			equippedBadge.BackgroundColor3 = COLORS.Equipped
+		elseif isOwned then
+			equippedBadge.Visible = true
+			equippedBadge.Text = "OWNED"
+			equippedBadge.BackgroundColor3 = COLORS.Owned
+		else
+			equippedBadge.Visible = false
+		end
 	end
 
 	-- Name Label
-	local nameLabel = Instance.new("TextLabel")
-	nameLabel.Name = "NameLabel"
-	nameLabel.Size = UDim2.new(0.94, 0, 0.09, 0)
-	nameLabel.Position = UDim2.new(0.03, 0, 0.46, 0)
-	nameLabel.BackgroundTransparency = 1
-	nameLabel.Text = rodData.DisplayName
-	nameLabel.TextColor3 = COLORS.Text
-	nameLabel.TextScaled = true
-	nameLabel.Font = Enum.Font.FredokaOne
-	nameLabel.TextXAlignment = Enum.TextXAlignment.Left
-	nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
-	nameLabel.ZIndex = 3
-	nameLabel.Parent = rodCard
-	local nmTsc = Instance.new("UITextSizeConstraint")
-	nmTsc.MaxTextSize = 15
-	nmTsc.MinTextSize = 8
-	nmTsc.Parent = nameLabel
+	local nameLabel = (imgContainer and imgContainer:FindFirstChild("NameLabel")) or rodCard:FindFirstChild("NameLabel")
+	if nameLabel then
+		nameLabel.Text = rodData.DisplayName
+	end
 
 	-- Rarity Label
-	local rarLabel = Instance.new("TextLabel")
-	rarLabel.Name = "RarityLabel"
-	rarLabel.Size = UDim2.new(0.94, 0, 0.07, 0)
-	rarLabel.Position = UDim2.new(0.03, 0, 0.55, 0)
-	rarLabel.BackgroundTransparency = 1
-	rarLabel.Text = (rodData.Rarity or "Basic"):upper()
-	rarLabel.TextColor3 = rarityColor
-	rarLabel.TextScaled = true
-	rarLabel.Font = Enum.Font.FredokaOne
-	rarLabel.TextXAlignment = Enum.TextXAlignment.Left
-	rarLabel.ZIndex = 3
-	rarLabel.Parent = rodCard
-	local rarTsc = Instance.new("UITextSizeConstraint")
-	rarTsc.MaxTextSize = 12
-	rarTsc.MinTextSize = 8
-	rarTsc.Parent = rarLabel
-
-	-- Power Badge (house style)
-	local rodPower = rodData.WeightCapacity or rodData.Power or 0
-	local formattedCapacity = tostring(rodPower)
-	if rodPower >= 1000 then
-		formattedCapacity = string.format("%.1f t", rodPower / 1000)
-	else
-		formattedCapacity = string.format("%.0f kg", rodPower)
+	local rarityLabel = (imgContainer and imgContainer:FindFirstChild("RarityLabel")) or rodCard:FindFirstChild("RarityLabel")
+	if rarityLabel then
+		rarityLabel.Text = (rodData.Rarity or "Basic"):upper()
+		rarityLabel.TextColor3 = rarityColor
 	end
 
-	local powerBadge = Instance.new("Frame")
-	powerBadge.Name = "PowerBadge"
-	powerBadge.Size = UDim2.new(0.9, 0, 0.08, 0)
-	powerBadge.Position = UDim2.new(0.05, 0, 0.62, 0)
-	powerBadge.BackgroundColor3 = Color3.fromRGB(8, 12, 22)
-	powerBadge.BorderSizePixel = 0
-	powerBadge.ZIndex = 3
-	powerBadge.Parent = rodCard
-	Instance.new("UICorner", powerBadge).CornerRadius = UDim.new(0.3, 0)
-	local pwrStroke = Instance.new("UIStroke")
-	pwrStroke.Name = "PowerStroke"
-	pwrStroke.Color = COLORS.Border
-	pwrStroke.Thickness = 1
-	pwrStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
-	pwrStroke.Parent = powerBadge
-	local pwrLabel = Instance.new("TextLabel")
-	pwrLabel.Size = UDim2.new(1, 0, 1, 0)
-	pwrLabel.BackgroundTransparency = 1
-	pwrLabel.Text = "⚖️ CAPACITY " .. formattedCapacity
-	pwrLabel.TextColor3 = COLORS.Text
-	pwrLabel.TextScaled = true
-	pwrLabel.Font = Enum.Font.FredokaOne
-	pwrLabel.ZIndex = 4
-	pwrLabel.Parent = powerBadge
-	local pwrTsc = Instance.new("UITextSizeConstraint")
-	pwrTsc.MaxTextSize = 12
-	pwrTsc.MinTextSize = 8
-	pwrTsc.Parent = pwrLabel
-
-	-- Luck Badge (below power badge)
-	local rodLuck = rodData.LuckBonus or FishingRodConfig.RodLuckByRarity[rodData.Rarity] or 0
-	local luckBadge = Instance.new("Frame")
-	luckBadge.Name = "LuckBadge"
-	luckBadge.Size = UDim2.new(0.9, 0, 0.08, 0)
-	luckBadge.Position = UDim2.new(0.05, 0, 0.71, 0)
-	luckBadge.BackgroundColor3 = Color3.fromRGB(8, 22, 12)
-	luckBadge.BorderSizePixel = 0
-	luckBadge.ZIndex = 3
-	luckBadge.Parent = rodCard
-	Instance.new("UICorner", luckBadge).CornerRadius = UDim.new(0.3, 0)
-	local luckStroke = Instance.new("UIStroke")
-	luckStroke.Name = "LuckStroke"
-	luckStroke.Color = COLORS.Success
-	luckStroke.Thickness = 1
-	luckStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
-	luckStroke.Parent = luckBadge
-	local luckLabel = Instance.new("TextLabel")
-	luckLabel.Size = UDim2.new(1, 0, 1, 0)
-	luckLabel.BackgroundTransparency = 1
-	luckLabel.Text = "\240\159\141\128 LUCK +" .. rodLuck .. "%"
-	luckLabel.TextColor3 = COLORS.Success
-	luckLabel.TextScaled = true
-	luckLabel.Font = Enum.Font.FredokaOne
-	luckLabel.ZIndex = 4
-	luckLabel.Parent = luckBadge
-	local lkTsc = Instance.new("UITextSizeConstraint")
-	lkTsc.MaxTextSize = 12
-	lkTsc.MinTextSize = 8
-	lkTsc.Parent = luckLabel
-
-	-- Color luck badge by value
-	local lkColor = COLORS.Success
-	if rodLuck >= 40 then lkColor = COLORS.Mythic
-	elseif rodLuck >= 30 then lkColor = COLORS.Legendary
-	elseif rodLuck >= 15 then lkColor = COLORS.Epic
-	elseif rodLuck >= 8 then lkColor = COLORS.Rare
-	end
-	luckStroke.Color = lkColor
-	luckLabel.TextColor3 = lkColor
-
-	-- Action Button (house style teal with gradient)
-	local btnBg  = isActuallyHeld and COLORS.Danger or COLORS.Accent
-	local btnTxt = isActuallyHeld and "Unequip" or (isOwned and "Equip" or "Buy Now")
-	if isOwned and not isActuallyHeld then
-		btnBg = COLORS.Accent
-	end
-
-	local actionBtn = Instance.new("TextButton")
-	actionBtn.Name = "ActionButton"
-	actionBtn.Size = UDim2.new(0.9, 0, 0.12, 0)
-	actionBtn.Position = UDim2.new(0.05, 0, 0.81, 0)
-	actionBtn.BackgroundColor3 = btnBg
-	actionBtn.BorderSizePixel = 0
-	actionBtn.Text = ""
-	actionBtn.ZIndex = 3
-	actionBtn.AutoButtonColor = false
-	actionBtn.Parent = rodCard
-	Instance.new("UICorner", actionBtn).CornerRadius = UDim.new(0, 5)
-	buttonGradient(actionBtn)
-	local abStroke = Instance.new("UIStroke")
-	abStroke.Color = isActuallyHeld and Color3.fromRGB(255, 150, 155) or Color3.fromRGB(160, 255, 235)
-	abStroke.Thickness = 1.2
-	abStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	abStroke.Parent = actionBtn
-	local abLabel = Instance.new("TextLabel")
-	abLabel.Name = "ButtonLabel"
-	abLabel.Size = UDim2.new(1, 0, 1, 0)
-	abLabel.BackgroundTransparency = 1
-	abLabel.Text = btnTxt
-	abLabel.TextColor3 = COLORS.Text
-	abLabel.TextScaled = true
-	abLabel.Font = Enum.Font.FredokaOne
-	abLabel.ZIndex = 4
-	abLabel.Parent = actionBtn
-	local abTsc = Instance.new("UITextSizeConstraint")
-	abTsc.MaxTextSize = 14
-	abTsc.MinTextSize = 8
-	abTsc.Parent = abLabel
-
-	-- Price display below action button or inline
-	local priceColor = rodData.IsPremium and COLORS.Premium or COLORS.Accent
-	local priceStr
-	if rodData.AcquisitionType and rodData.AcquisitionType ~= "Coins" then
-		priceStr = "🎁 " .. rodData.AcquisitionType:upper()
-	else
-		priceStr = rodData.IsPremium and ("💎 R$ " .. rodData.Price) or ("💰 " .. formatMoney(rodData.Price))
-	end
-	if not isOwned then
-		abLabel.Text = priceStr
-	end
-
-	actionBtn.MouseEnter:Connect(function()
-		TweenService:Create(actionBtn, TweenInfo.new(0.15), {
-			BackgroundColor3 = btnBg:Lerp(Color3.fromRGB(255, 255, 255), 0.18)
-		}):Play()
-	end)
-	actionBtn.MouseLeave:Connect(function()
-		TweenService:Create(actionBtn, TweenInfo.new(0.15), {BackgroundColor3 = btnBg}):Play()
-	end)
-
-	if isOwned then
-		actionBtn.MouseButton1Click:Connect(function()
-			if isActuallyHeld then
-				-- Optimistic local update
-				if shopData then
-					shopData.EquippedRod = ""
-					updateShopDisplay()
-				end
-				if unequipRodEvent then unequipRodEvent:FireServer() end
+	-- Power Badge
+	local powerBadge = bottom and bottom:FindFirstChild("PowerBadge")
+	if powerBadge then
+		local powerLabel = powerBadge:FindFirstChild("PowerLabel")
+		if powerLabel then
+			local rodPower = rodData.WeightCapacity or rodData.Power or 0
+			local formattedCapacity = tostring(rodPower)
+			if rodPower >= 1000 then
+				formattedCapacity = string.format("%.1f t", rodPower / 1000)
 			else
-				-- Optimistic local update
-				if shopData then
-					shopData.EquippedRod = rodData.RodId
-					updateShopDisplay()
-				end
-				equipRodEvent:FireServer(rodData.RodId)
+				formattedCapacity = string.format("%.0f kg", rodPower)
 			end
+			powerLabel.Text = "⚖️ CAPACITY " .. formattedCapacity
+		end
+	end
+
+	-- Luck Badge
+	local luckBadge = bottom and (bottom:FindFirstChild("LuckBadge") or bottom:FindFirstChild("LuckyBadge"))
+	if luckBadge then
+		local luckLabel = luckBadge:FindFirstChild("LuckLabel") or luckBadge:FindFirstChild("LuckyLabel")
+		if luckLabel then
+			local rodLuck = rodData.LuckBonus or FishingRodConfig.RodLuckByRarity[rodData.Rarity] or 0
+			luckLabel.Text = "🍀 LUCK +" .. rodLuck .. "%"
+
+			local lkColor = COLORS.Success
+			if rodLuck >= 40 then lkColor = COLORS.Mythic
+			elseif rodLuck >= 30 then lkColor = COLORS.Legendary
+			elseif rodLuck >= 15 then lkColor = COLORS.Epic
+			elseif rodLuck >= 8 then lkColor = COLORS.Rare
+			end
+			luckLabel.TextColor3 = lkColor
+		end
+	end
+
+	-- Action Button
+	local actionBtn = bottom and bottom:FindFirstChild("ActionButton")
+	if actionBtn then
+		local abLabel = actionBtn:FindFirstChild("ButtonLabel") or actionBtn:FindFirstChild("TextLabel") or actionBtn
+		local btnBg = isActuallyHeld and COLORS.Danger or COLORS.Accent
+		local btnTxt = isActuallyHeld and "Unequip" or (isOwned and "Equip" or "Buy Now")
+
+		local priceColor = rodData.IsPremium and COLORS.Premium or COLORS.Accent
+		local priceStr
+		if rodData.AcquisitionType and rodData.AcquisitionType ~= "Coins" then
+			priceStr = "🎁 " .. rodData.AcquisitionType:upper()
+		else
+			priceStr = rodData.IsPremium and ("💎 R$ " .. rodData.Price) or ("💰 " .. formatMoney(rodData.Price))
+		end
+		
+		if not isOwned then
+			btnTxt = priceStr
+		end
+
+		actionBtn.BackgroundColor3 = btnBg
+		if abLabel:IsA("TextLabel") then
+			abLabel.Text = btnTxt
+		elseif actionBtn:IsA("TextButton") then
+			actionBtn.Text = btnTxt
+		end
+
+		actionBtn.MouseEnter:Connect(function()
+			TweenService:Create(actionBtn, TweenInfo.new(0.15), {
+				BackgroundColor3 = btnBg:Lerp(Color3.fromRGB(255, 255, 255), 0.18)
+			}):Play()
 		end)
-	else
-		actionBtn.MouseButton1Click:Connect(function()
-			buyRodEvent:FireServer(rodData.RodId)
-			task.wait(0.5)
-			fetchShopData()
+		actionBtn.MouseLeave:Connect(function()
+			TweenService:Create(actionBtn, TweenInfo.new(0.15), {BackgroundColor3 = btnBg}):Play()
 		end)
+
+		if isOwned then
+			actionBtn.MouseButton1Click:Connect(function()
+				if isActuallyHeld then
+					if shopData then
+						shopData.EquippedRod = ""
+						updateShopDisplay()
+					end
+					if unequipRodEvent then unequipRodEvent:FireServer() end
+				else
+					if shopData then
+						shopData.EquippedRod = rodData.RodId
+						updateShopDisplay()
+					end
+					equipRodEvent:FireServer(rodData.RodId)
+				end
+			end)
+		else
+			actionBtn.MouseButton1Click:Connect(function()
+				buyRodEvent:FireServer(rodData.RodId)
+				task.wait(0.5)
+				fetchShopData()
+			end)
+		end
 	end
 
 	return rodCard
 end
 
-local function createFloaterItem(floaterData, isOwned, isEquipped)
+local function createFloaterItem(floaterData, isOwned, isEquipped, index)
 	local floaterCard = floaterCardTemplate:Clone()
 	floaterCard.Name = "FloaterCard_" .. floaterData.FloaterId
 	floaterCard.Visible = true
+	floaterCard.LayoutOrder = index or 0
 	floaterCard.Parent = floatersScrollFrame
 	
 	local rarityColor = getRarityColor(floaterData.Rarity)
 	
-	-- UIStroke color for rarity
-	local uiStroke = floaterCard:FindFirstChild("UIStroke")
+	local uiStroke = floaterCard:FindFirstChild("CardStroke") or floaterCard:FindFirstChildOfClass("UIStroke")
 	if uiStroke then
 		uiStroke.Color = rarityColor
 	end
 	
+	local imgContainer = floaterCard:FindFirstChild("ImageContainer")
+	local bottom = floaterCard:FindFirstChild("BottomContainer")
+
 	-- Thumbnail
-	local thumbnailImage = floaterCard:FindFirstChild("ThumbnailImage")
+	local thumbnailImage = imgContainer and (imgContainer:FindFirstChild("Thumbnail") or imgContainer:FindFirstChild("ThumbnailImage"))
 	if thumbnailImage then
 		thumbnailImage.Image = floaterData.Thumbnail or ""
 	end
 	
+	-- Equipped / Owned badge overlay
+	local equippedBadge = imgContainer and imgContainer:FindFirstChild("EquippedBadge")
+	if equippedBadge then
+		if isEquipped then
+			equippedBadge.Visible = true
+			equippedBadge.Text = "✓ EQUIPPED"
+			equippedBadge.BackgroundColor3 = COLORS.Equipped
+		elseif isOwned then
+			equippedBadge.Visible = true
+			equippedBadge.Text = "OWNED"
+			equippedBadge.BackgroundColor3 = COLORS.Owned
+		else
+			equippedBadge.Visible = false
+		end
+	end
+	
 	-- Rarity Label
-	local rarityLabel = floaterCard:FindFirstChild("RarityLabel")
+	local rarityLabel = (imgContainer and imgContainer:FindFirstChild("RarityLabel")) or floaterCard:FindFirstChild("RarityLabel")
 	if rarityLabel then
 		rarityLabel.Text = floaterData.Rarity:upper()
 		rarityLabel.TextColor3 = rarityColor
 	end
 	
 	-- Item Name
-	local itemNameLabel = floaterCard:FindFirstChild("ItemNameLabel")
+	local itemNameLabel = (imgContainer and imgContainer:FindFirstChild("NameLabel")) or floaterCard:FindFirstChild("ItemNameLabel") or floaterCard:FindFirstChild("NameLabel")
 	if itemNameLabel then
 		itemNameLabel.Text = floaterData.DisplayName
 	end
 	
-	-- Bonus Info
-	local bonusInfoLabel = floaterCard:FindFirstChild("BonusInfoLabel")
-	if bonusInfoLabel then
-		bonusInfoLabel.Text = string.format("+%d%% Luck Bonus", floaterData.LuckBonus or 0)
-		bonusInfoLabel.TextColor3 = COLORS.Accent
-	end
-	
-	-- Price
-	local priceLabel = floaterCard:FindFirstChild("PriceLabel")
-	if priceLabel then
-		priceLabel.Text = floaterData.IsPremium and ("R$ " .. floaterData.Price) or formatMoney(floaterData.Price)
-		priceLabel.TextColor3 = floaterData.IsPremium and COLORS.Premium or COLORS.Success
+	-- Luck Badge
+	local luckyBadge = bottom and (bottom:FindFirstChild("LuckyBadge") or bottom:FindFirstChild("LuckBadge") or floaterCard:FindFirstChild("LuckBadge"))
+	if luckyBadge then
+		local luckLabel = luckyBadge:FindFirstChild("LuckLabel") or luckyBadge:FindFirstChild("LuckyLabel")
+		if luckLabel then
+			luckLabel.Text = "🍀 LUCK +" .. (floaterData.LuckBonus or 0) .. "%"
+			luckLabel.TextColor3 = COLORS.Accent
+		end
 	end
 	
 	-- Action Button
-	local actionButton = floaterCard:FindFirstChild("ActionButton")
+	local actionButton = bottom and bottom:FindFirstChild("ActionButton") or floaterCard:FindFirstChild("ActionButton")
 	if actionButton then
 		local buttonTextLabel = actionButton:FindFirstChild("ButtonLabel") or actionButton:FindFirstChild("TextLabel") or actionButton
+		local btnBg = isEquipped and Color3.fromRGB(60, 60, 65) or (isOwned and COLORS.Accent or COLORS.Success)
+		local btnTxt = isEquipped and "Equipped" or (isOwned and "Equip" or "Buy")
+
+		-- Price display
+		if not isOwned then
+			local priceStr = floaterData.IsPremium and ("💎 R$ " .. floaterData.Price) or ("💰 " .. formatMoney(floaterData.Price))
+			btnTxt = priceStr
+		end
+
+		actionButton.BackgroundColor3 = btnBg
+		if buttonTextLabel:IsA("TextLabel") then
+			buttonTextLabel.Text = btnTxt
+			if isEquipped then
+				buttonTextLabel.TextColor3 = Color3.fromRGB(140, 140, 145)
+			else
+				buttonTextLabel.TextColor3 = COLORS.Text
+			end
+		elseif actionButton:IsA("TextButton") then
+			actionButton.Text = btnTxt
+			if isEquipped then
+				actionButton.TextColor3 = Color3.fromRGB(140, 140, 145)
+			else
+				actionButton.TextColor3 = COLORS.Text
+			end
+		end
 		
 		if isEquipped then
-			-- Floater cannot be unequipped - show disabled "Equipped" button
-			actionButton.BackgroundColor3 = Color3.fromRGB(60, 60, 65)
-			actionButton.AutoButtonColor = false
-			local abStr = actionButton:FindFirstChildOfClass("UIStroke")
-			if abStr then abStr.Color = Color3.fromRGB(100, 100, 105) end
-			if buttonTextLabel:IsA("TextLabel") then
-				buttonTextLabel.Text = "Equipped"
-				buttonTextLabel.TextColor3 = Color3.fromRGB(140, 140, 145)
-			elseif actionButton:IsA("TextButton") then
-				actionButton.Text = "Equipped"
-				actionButton.TextColor3 = Color3.fromRGB(140, 140, 145)
-			end
 			-- No click handler - button is intentionally disabled
 		elseif isOwned then
-			actionButton.BackgroundColor3 = COLORS.Accent
-			if buttonTextLabel:IsA("TextLabel") then
-				buttonTextLabel.Text = "Equip"
-			elseif actionButton:IsA("TextButton") then
-				actionButton.Text = "Equip"
-			end
-			
 			actionButton.MouseButton1Click:Connect(function()
-				-- Optimistic local update
 				if shopData then
 					shopData.EquippedFloater = floaterData.FloaterId
 					updateShopDisplay()
@@ -1231,59 +1040,11 @@ local function createFloaterItem(floaterData, isOwned, isEquipped)
 				equipFloaterEvent:FireServer(floaterData.FloaterId)
 			end)
 		else
-			actionButton.BackgroundColor3 = COLORS.Success
-			if buttonTextLabel:IsA("TextLabel") then
-				buttonTextLabel.Text = "Buy"
-			elseif actionButton:IsA("TextButton") then
-				actionButton.Text = "Buy"
-			end
-			
 			actionButton.MouseButton1Click:Connect(function()
 				buyFloaterEvent:FireServer(floaterData.FloaterId)
 				task.wait(0.5)
 				fetchShopData()
 			end)
-		end
-	end
-	
-	-- Handle badge display on thumbnail
-	if thumbnailImage then
-		local existingBadge = thumbnailImage:FindFirstChild("StatusBadge")
-		if existingBadge then existingBadge:Destroy() end
-		
-		if isEquipped or isOwned or floaterData.IsPremium then
-			local badge = Instance.new("Frame")
-			badge.Name = "StatusBadge"
-			badge.Size = UDim2.new(0.5, 0, 0.2, 0)
-			badge.Position = UDim2.new(0.25, 0, 0.05, 0)
-			badge.BorderSizePixel = 0
-			badge.Parent = thumbnailImage
-			
-			local badgeCorner = Instance.new("UICorner")
-			badgeCorner.CornerRadius = UDim.new(0, 4)
-			badgeCorner.Parent = badge
-			
-			local badgeLabel = Instance.new("TextLabel")
-			badgeLabel.Name = "BadgeLabel"
-			badgeLabel.Size = UDim2.new(1, 0, 1, 0)
-			badgeLabel.BackgroundTransparency = 1
-			badgeLabel.Font = Enum.Font.FredokaOne
-			badgeLabel.TextSize = 10
-			badgeLabel.Parent = badge
-			
-			if isEquipped then
-				badge.BackgroundColor3 = COLORS.Equipped
-				badgeLabel.Text = "EQUIPPED"
-				badgeLabel.TextColor3 = Color3.fromRGB(0, 0, 0)
-			elseif isOwned then
-				badge.BackgroundColor3 = COLORS.Owned
-				badgeLabel.Text = "OWNED"
-				badgeLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-			elseif floaterData.IsPremium then
-				badge.BackgroundColor3 = COLORS.Premium
-				badgeLabel.Text = "PREMIUM"
-				badgeLabel.TextColor3 = Color3.fromRGB(0, 0, 0)
-			end
 		end
 	end
 	
@@ -1321,31 +1082,11 @@ updateShopDisplay = function()
 		end
 		
 		-- Display rods
-		for _, rodData in ipairs(RodShopConfig.Rods) do
+		for idx, rodData in ipairs(RodShopConfig.Rods) do
 			local isOwned = table.find(shopData.OwnedRods or {}, rodData.RodId) ~= nil
 			local isEquipped = shopData.EquippedRod == rodData.RodId
-			createRodItem(rodData, isOwned, isEquipped)
+			createRodItem(rodData, isOwned, isEquipped, idx)
 		end
-
-		-- SCROLL: Tambah extra bottom padding agar item terakhir bisa di-scroll penuh
-		task.defer(function()
-			local layout = rodsScrollFrame:FindFirstChildOfClass("UIGridLayout") or rodsScrollFrame:FindFirstChildOfClass("UIListLayout")
-			if layout then
-				local contentSize = layout.AbsoluteContentSize
-				local paddingOffset = 80 -- pixel padding ekstra di bawah
-				rodsScrollFrame.CanvasSize = UDim2.new(0, 0, 0, contentSize.Y + paddingOffset)
-			else
-				-- Fallback: hitung manual dari children
-				local maxY = 0
-				for _, child in ipairs(rodsScrollFrame:GetChildren()) do
-					if child:IsA("GuiObject") and child.Visible then
-						local bottom = child.AbsolutePosition.Y + child.AbsoluteSize.Y - rodsScrollFrame.AbsolutePosition.Y
-						if bottom > maxY then maxY = bottom end
-					end
-				end
-				rodsScrollFrame.CanvasSize = UDim2.new(0, 0, 0, maxY + 80)
-			end
-		end)
 	else
 		-- Hide empty label if we have items
 		if floatersEmptyLabel then
@@ -1353,30 +1094,11 @@ updateShopDisplay = function()
 		end
 		
 		-- Display floaters
-		for _, floaterData in ipairs(RodShopConfig.Floaters) do
+		for idx, floaterData in ipairs(RodShopConfig.Floaters) do
 			local isOwned = table.find(shopData.OwnedFloaters or {}, floaterData.FloaterId) ~= nil
 			local isEquipped = shopData.EquippedFloater == floaterData.FloaterId
-			createFloaterItem(floaterData, isOwned, isEquipped)
+			createFloaterItem(floaterData, isOwned, isEquipped, idx)
 		end
-
-		-- SCROLL: Tambah extra bottom padding agar item terakhir bisa di-scroll penuh
-		task.defer(function()
-			local layout = floatersScrollFrame:FindFirstChildOfClass("UIGridLayout") or floatersScrollFrame:FindFirstChildOfClass("UIListLayout")
-			if layout then
-				local contentSize = layout.AbsoluteContentSize
-				local paddingOffset = 80
-				floatersScrollFrame.CanvasSize = UDim2.new(0, 0, 0, contentSize.Y + paddingOffset)
-			else
-				local maxY = 0
-				for _, child in ipairs(floatersScrollFrame:GetChildren()) do
-					if child:IsA("GuiObject") and child.Visible then
-						local bottom = child.AbsolutePosition.Y + child.AbsoluteSize.Y - floatersScrollFrame.AbsolutePosition.Y
-						if bottom > maxY then maxY = bottom end
-					end
-				end
-				floatersScrollFrame.CanvasSize = UDim2.new(0, 0, 0, maxY + 80)
-			end
-		end)
 	end
 end
 

@@ -139,35 +139,91 @@ end
 local function giveRodTool(player, rodId, equipNow)
 	local fishingRodsFolder = ReplicatedStorage:FindFirstChild("FishingRods")
 	local rodsFolder = fishingRodsFolder and fishingRodsFolder:FindFirstChild("Rods")
-	if not rodsFolder then return false end
 
 	local backpack = player:FindFirstChild("Backpack")
 	if not backpack then return false end
 
 	removeRodTools(player)
 
+	-- Search standard folder
 	local rodTemplate = nil
-	if RodShopConfig.FindRodInFolder then
-		rodTemplate = RodShopConfig.FindRodInFolder(rodsFolder, rodId)
+	if rodsFolder then
+		if RodShopConfig.FindRodInFolder then
+			rodTemplate = RodShopConfig.FindRodInFolder(rodsFolder, rodId)
+		end
+		rodTemplate = rodTemplate or rodsFolder:FindFirstChild(rodId)
+		
+		local rodData = getRodData(rodId)
+		if not rodTemplate and rodData and rodData.DisplayName then
+			rodTemplate = rodsFolder:FindFirstChild(rodData.DisplayName)
+		end
 	end
-	rodTemplate = rodTemplate or rodsFolder:FindFirstChild(rodId)
 
-	local rodData = getRodData(rodId)
-	if not rodTemplate and rodData and rodData.DisplayName then
-		rodTemplate = rodsFolder:FindFirstChild(rodData.DisplayName)
+	-- Try fallback asset folder if not found
+	if not rodTemplate then
+		local assetRodFolder = ReplicatedStorage:FindFirstChild("Asset")
+			and ReplicatedStorage.Asset:FindFirstChild("Rod_Use")
+			and ReplicatedStorage.Asset.Rod_Use:FindFirstChild("Fishing_Rod")
+			and ReplicatedStorage.Asset.Rod_Use.Fishing_Rod:FindFirstChild("Rod")
+			
+		if assetRodFolder then
+			rodTemplate = assetRodFolder:FindFirstChild(rodId)
+				or assetRodFolder:FindFirstChild(rodId .. "Rod")
+				or assetRodFolder:FindFirstChild(rodId .. "_FishingRod")
+			
+			local rodData = getRodData(rodId)
+			if not rodTemplate and rodData and rodData.DisplayName then
+				rodTemplate = assetRodFolder:FindFirstChild(rodData.DisplayName)
+					or assetRodFolder:FindFirstChild(rodData.DisplayName .. "Rod")
+					or assetRodFolder:FindFirstChild(rodData.DisplayName .. "_FishingRod")
+			end
+		end
 	end
 
-	if not (rodTemplate and rodTemplate:IsA("Tool")) then
+	if not rodTemplate then
 		return false
 	end
 
 	local newRod = rodTemplate:Clone()
-	local handle = newRod:FindFirstChild("Handle")
-	if not handle then
-		handle = newRod:FindFirstChildWhichIsA("BasePart", true)
-		if handle then
-			handle.Name = "Handle"
-			handle.Parent = newRod
+	-- Models need special handling to convert them to Tools for equipping
+	if newRod:IsA("Model") then
+		local tool = Instance.new("Tool")
+		tool.Name = rodId
+		tool.CanBeDropped = false
+		tool.RequiresHandle = true
+		
+		-- Move all parts and elements to the new tool
+		for _, child in ipairs(newRod:GetChildren()) do
+			child.Parent = tool
+		end
+		
+		-- Resolve or create Handle
+		local handle = tool:FindFirstChild("Handle")
+		if not handle then
+			handle = tool:FindFirstChildWhichIsA("BasePart", true)
+			if handle then
+				handle.Name = "Handle"
+			else
+				handle = Instance.new("Part")
+				handle.Name = "Handle"
+				handle.Size = Vector3.new(0.5, 0.5, 1)
+				handle.Transparency = 1
+				handle.CanCollide = false
+				handle.Anchored = false
+				handle.Parent = tool
+			end
+		end
+		
+		newRod:Destroy()
+		newRod = tool
+	else
+		local handle = newRod:FindFirstChild("Handle")
+		if not handle then
+			handle = newRod:FindFirstChildWhichIsA("BasePart", true)
+			if handle then
+				handle.Name = "Handle"
+				handle.Parent = newRod
+			end
 		end
 	end
 
