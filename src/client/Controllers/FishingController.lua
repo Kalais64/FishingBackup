@@ -98,15 +98,7 @@ local function fetchEquippedFloater()
 	end
 end
 
--- Listen for equipment changes
-if equipmentChangedEvent then
-	equipmentChangedEvent.OnClientEvent:Connect(function(data)
-		if data.Type == "Floater" then
-			equippedFloaterId = data.EquippedFloater
-			print("[FISHING] Floater changed to:", equippedFloaterId or "None")
-		end
-	end)
-end
+-- Listen for equipment changes (Moved below cancelFishing to have cancelFishing and states in scope)
 
 -- Fetch initial equipped floater
 task.spawn(fetchEquippedFloater)
@@ -2872,6 +2864,26 @@ local function cancelFishing()
 	end
 end
 _G.cancelFishing = cancelFishing
+
+-- Listen for equipment changes to cancel fishing when player swaps rod or floater
+if equipmentChangedEvent then
+	equipmentChangedEvent.OnClientEvent:Connect(function(data)
+		if data.Type == "Floater" then
+			equippedFloaterId = data.EquippedFloater
+			print("[FISHING] Floater changed to:", equippedFloaterId or "None")
+			if isFishing or isPulling or isThrowing or isFloating or currentFloater then
+				print("[FISHING] Cancelling active fishing state due to Floater change")
+				cancelFishing()
+			end
+		elseif data.Type == "Rod" then
+			print("[FISHING] Rod changed to:", data.RodId or "None")
+			if isFishing or isPulling or isThrowing or isFloating or currentFloater then
+				print("[FISHING] Cancelling active fishing state due to Rod change")
+				cancelFishing()
+			end
+		end
+	end)
+end
 
 -- Custom Boss camera connection
 local bossCamConn = nil
