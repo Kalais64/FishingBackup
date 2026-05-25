@@ -97,10 +97,10 @@ local PRESETS = {
 }
 
 local PRESET_OPTIONS = {
-    { key="Low",    label="Low    — Performa Optimal" },
-    { key="Medium", label="Medium — Seimbang"         },
-    { key="High",   label="High   — Visual Baik"      },
-    { key="Max",    label="Max    — Kualitas Penuh"    },
+    { key="Low",    label="Low    — Optimal Performance" },
+    { key="Medium", label="Medium — Balanced"         },
+    { key="High",   label="High   — Good Visuals"      },
+    { key="Max",    label="Max    — Full Quality"    },
 }
 
 -- HELPERS
@@ -153,6 +153,14 @@ mainPanel.Visible = false
 
 local headerFrame = mainPanel:WaitForChild("Header")
 local closeBtnH   = headerFrame:WaitForChild("CloseBtn")
+
+-- Set header title to English
+pcall(function()
+    local titleLabel = headerFrame:FindFirstChild("TitleLabel")
+    if titleLabel and titleLabel:IsA("TextLabel") then
+        titleLabel.Text = "Settings"
+    end
+end)
 
 closeBtnH.MouseEnter:Connect(function()
     TweenService:Create(closeBtnH,TweenInfo.new(0.15),{BackgroundColor3=Color3.fromRGB(200,50,55)}):Play()
@@ -282,7 +290,7 @@ end
 local function mkSlider(parent, label, desc, minV, maxV, defV, step, unit, onChange, order)
     local f = Instance.new("Frame")
     f.Name            = "Slider_"..label:gsub("%s","")
-    f.Size            = UDim2.new(1,0, 0,80)
+    f.Size            = UDim2.new(1,0, 0,85)
     f.BackgroundColor3 = C.Card
     f.BorderSizePixel = 0
     f.LayoutOrder     = order or 1
@@ -291,26 +299,26 @@ local function mkSlider(parent, label, desc, minV, maxV, defV, step, unit, onCha
 
     -- label
     mkLabel(f, label, Enum.Font.GothamBold, C.Text,
-        UDim2.new(0.58,0, 0.4,0), UDim2.new(0.04,0, 0.04,0),
+        UDim2.new(0.58,0, 0.32,0), UDim2.new(0.04,0, 0.08,0),
         Enum.TextXAlignment.Left, 15, 5)
 
     -- description
     if desc and desc ~= "" then
         mkLabel(f, desc, Enum.Font.Gotham, C.TextSub,
-            UDim2.new(0.58,0, 0.3,0), UDim2.new(0.04,0, 0.48,0),
+            UDim2.new(0.58,0, 0.28,0), UDim2.new(0.04,0, 0.38,0),
             Enum.TextXAlignment.Left, 12, 5)
     end
 
     -- value display
     local valLbl = mkLabel(f, tostring(defV)..(unit or ""), Enum.Font.GothamBold, C.Accent,
-        UDim2.new(0.28,0, 0.4,0), UDim2.new(0.68,0, 0.04,0),
+        UDim2.new(0.28,0, 0.32,0), UDim2.new(0.68,0, 0.08,0),
         Enum.TextXAlignment.Right, 15, 5)
 
     -- track
     local track = Instance.new("Frame")
     track.Name            = "Track"
     track.Size            = UDim2.new(0.92,0, 0,10)
-    track.Position        = UDim2.new(0.04,0, 0,56)
+    track.Position        = UDim2.new(0.04,0, 0,64)
     track.BackgroundColor3 = C.Track
     track.BorderSizePixel = 0
     track.Parent          = f
@@ -390,6 +398,7 @@ end
 
 -- Coming Soon placeholder
 local function mkComingSoon(parent, accentColor)
+    if not parent then return end
     local f = Instance.new("Frame")
     f.Size               = UDim2.new(1,0,1,0)
     f.BackgroundTransparency = 1
@@ -399,11 +408,11 @@ local function mkComingSoon(parent, accentColor)
         UDim2.new(0.3,0,0.25,0), UDim2.new(0.35,0,0.22,0),
         Enum.TextXAlignment.Center, 48, 18)
 
-    mkLabel(f, "Segera Hadir", Enum.Font.GothamBold, accentColor or C.TextSub,
+    mkLabel(f, "Coming Soon", Enum.Font.GothamBold, accentColor or C.TextSub,
         UDim2.new(0.7,0, 0.15,0), UDim2.new(0.15,0, 0.5,0),
         Enum.TextXAlignment.Center, 20, 8)
 
-    mkLabel(f, "Pengaturan kategori ini akan\nditambahkan dalam update berikutnya.", Enum.Font.Gotham, C.TextSub,
+    mkLabel(f, "Settings for this category will be\nadded in a future update.", Enum.Font.Gotham, C.TextSub,
         UDim2.new(0.8,0, 0.2,0), UDim2.new(0.1,0, 0.66,0),
         Enum.TextXAlignment.Center, 13, 6)
 
@@ -576,10 +585,33 @@ local tabBtns     = {}
 local currentTab  = "Grafik"
 
 -- reuse scroll frames dari StarterGui
-for _, tabName in ipairs(TAB_ORDER) do
-    local sf = contentArea:WaitForChild(tabName .. "Scroll")
-    sf.Visible = (tabName == "Grafik")
-    tabScrolls[tabName] = sf
+for i, tabName in ipairs(TAB_ORDER) do
+    local sfName = tabName .. "Scroll"
+    local sf = contentArea:WaitForChild(sfName, 4)
+    if not sf then
+        for _, child in ipairs(contentArea:GetChildren()) do
+            if child:IsA("ScrollingFrame") and child.Name:lower():match(tabName:lower()) then
+                sf = child
+                break
+            end
+        end
+    end
+    if not sf then
+        local scrolls = {}
+        for _, child in ipairs(contentArea:GetChildren()) do
+            if child:IsA("ScrollingFrame") then
+                table.insert(scrolls, child)
+            end
+        end
+        sf = scrolls[i]
+    end
+
+    if sf then
+        sf.Visible = (tabName == "Grafik")
+        tabScrolls[tabName] = sf
+    else
+        warn("[GraphicsController] No scroll frame found for tab: " .. tabName)
+    end
 end
 
 -- GRAFIK CONTENT (built once with setter refs)
@@ -596,39 +628,83 @@ local function switchTab(name)
         local sf  = tabScrolls[tn]
         local col = TAB_COLOR[tn] or C.Accent
         if tn == name then
-            TweenService:Create(btn, TweenInfo.new(0.18), {BackgroundColor3 = col}):Play()
-            btn.TextColor3 = Color3.fromRGB(255,255,255)
-            sf.Visible     = true
+            if btn then
+                pcall(function()
+                    TweenService:Create(btn, TweenInfo.new(0.18), {BackgroundColor3 = col}):Play()
+                    btn.TextColor3 = Color3.fromRGB(255,255,255)
+                end)
+            end
+            if sf then
+                sf.Visible     = true
+            end
         else
-            TweenService:Create(btn, TweenInfo.new(0.18), {BackgroundColor3 = C.Panel}):Play()
-            btn.TextColor3 = C.TextSub
-            sf.Visible     = false
+            if btn then
+                pcall(function()
+                    TweenService:Create(btn, TweenInfo.new(0.18), {BackgroundColor3 = C.Panel}):Play()
+                    btn.TextColor3 = C.TextSub
+                end)
+            end
+            if sf then
+                sf.Visible     = false
+            end
         end
     end
 end
 
-local TAB_ICONS_MAP = { Grafik="🖥️ Grafik", Gameplay="🎮 Gameplay", Suara="🔊 Suara" }
+local TAB_ICONS_MAP = { Grafik="🖥️ Graphics", Gameplay="🎮 Gameplay", Suara="🔊 Audio" }
 
 -- reuse tab buttons dari StarterGui, wire events saja
 for i, tabName in ipairs(TAB_ORDER) do
-    local btn = tabBar:WaitForChild("Tab_" .. tabName)
+    local btnName = "Tab_" .. tabName
+    local btn = tabBar:WaitForChild(btnName, 4)
+    if not btn then
+        for _, child in ipairs(tabBar:GetChildren()) do
+            if child.Name:lower():match(tabName:lower()) then
+                btn = child
+                break
+            end
+        end
+    end
+    if not btn then
+        local buttons = {}
+        for _, child in ipairs(tabBar:GetChildren()) do
+            if child:IsA("GuiButton") then
+                table.insert(buttons, child)
+            end
+        end
+        btn = buttons[i]
+    end
+
     tabBtns[tabName] = btn
 
-    btn.MouseButton1Click:Connect(function()
-        switchTab(tabName)
-    end)
-    btn.MouseEnter:Connect(function()
-        if currentTab ~= tabName then
-            TweenService:Create(btn, TweenInfo.new(0.15), {
-                BackgroundColor3 = Color3.fromRGB(42,42,50)
-            }):Play()
+    -- Update tab button text to English programmatically
+    pcall(function()
+        local textLabel = btn and btn:FindFirstChildOfClass("TextLabel")
+        local displayName = TAB_ICONS_MAP[tabName] or tabName
+        if textLabel then
+            textLabel.Text = displayName
+        elseif btn and (btn:IsA("TextButton") or btn:IsA("TextLabel")) then
+            btn.Text = displayName
         end
     end)
-    btn.MouseLeave:Connect(function()
-        if currentTab ~= tabName then
-            TweenService:Create(btn, TweenInfo.new(0.15), {BackgroundColor3 = C.Panel}):Play()
-        end
-    end)
+
+    if btn then
+        btn.MouseButton1Click:Connect(function()
+            switchTab(tabName)
+        end)
+        btn.MouseEnter:Connect(function()
+            if btn and currentTab ~= tabName then
+                TweenService:Create(btn, TweenInfo.new(0.15), {
+                    BackgroundColor3 = Color3.fromRGB(42,42,50)
+                }):Play()
+            end
+        end)
+        btn.MouseLeave:Connect(function()
+            if btn and currentTab ~= tabName then
+                TweenService:Create(btn, TweenInfo.new(0.15), {BackgroundColor3 = C.Panel}):Play()
+            end
+        end)
+    end
 end
 
 -- SETTER REFS + APPLY PRESET
@@ -666,20 +742,20 @@ end
 
 -- Dropdown: Preset Grafik (paling atas)
 local _, _, _setPresetDrop, _closePresetDrop = mkDropdown(gs,
-    "Preset Grafik",
-    "Terapkan sekumpulan pengaturan sekaligus",
+    "Graphics Preset",
+    "Apply a preset of settings all at once",
     PRESET_OPTIONS, "High",
     function(key) applyPreset(key) end,
     order) order += 1
 setterFunctions.setPreset = _setPresetDrop
 
 -- Category: Rendering & Bayangan
-mkCatHeader(gs, "🖥️", "Rendering & Bayangan", C.Accent, order) order += 1
+mkCatHeader(gs, "🖥️", "Rendering & Shadows", C.Accent, order) order += 1
 
 -- Roblox engine quality level
 local _, _, _setQL = mkSlider(gs,
-    "Kualitas Grafik Roblox",
-    "Override kualitas grafis bawaan Roblox (1 = minimum, 21 = ultra)",
+    "Roblox Graphics Quality",
+    "Override default Roblox graphics quality (1 = minimum, 21 = ultra)",
     1, 21, _G.GraphicsSettings.QualityLevel, 1, "",
     function(v)
         _G.GraphicsSettings.QualityLevel = v
@@ -689,51 +765,51 @@ local _, _, _setQL = mkSlider(gs,
 setterFunctions.setQL = _setQL
 
 local _, _, _setShadow = mkToggle(gs,
-    "Bayangan Global",
-    "Aktifkan shadow rendering di seluruh map",
+    "Global Shadows",
+    "Enable shadow rendering across the entire map",
     _G.GraphicsSettings.GlobalShadows,
     function(v) _G.GraphicsSettings.GlobalShadows = v; Lighting.GlobalShadows = v end,
     order) order += 1
 setterFunctions.setShadow = _setShadow
 
 local _, _, _setRD = mkSlider(gs,
-    "Jarak Render Aquarium",
-    "Seberapa jauh ikan di aquarium di-render",
+    "Aquarium Render Distance",
+    "How far away fish in aquariums are rendered",
     50, 200, _G.GraphicsSettings.RenderDistance, 10, " studs",
     function(v) _G.GraphicsSettings.RenderDistance = v end,
     order) order += 1
 setterFunctions.setRenderD = _setRD
 
 local _, _, _setOtherAq = mkToggle(gs,
-    "Tampilkan Aquarium Pemain Lain",
-    "Render ikan 3D di aquarium milik player lain",
+    "Show Other Players' Aquariums",
+    "Render 3D fish in aquariums owned by other players",
     _G.GraphicsSettings.RenderOtherAquariums,
     function(v) _G.GraphicsSettings.RenderOtherAquariums = v end,
     order) order += 1
 setterFunctions.setOtherAq = _setOtherAq
 
 -- Category: Detail Tali Pancing
-mkCatHeader(gs, "🎣", "Detail Tali Pancing", Color3.fromRGB(100, 210, 255), order) order += 1
+mkCatHeader(gs, "🎣", "Fishing Line Details", Color3.fromRGB(100, 210, 255), order) order += 1
 
 local _, _, _setSegs = mkSlider(gs,
-    "Kualitas Tali Pancing",
-    "Jumlah segmen tali (lebih tinggi = lebih halus)",
+    "Fishing Line Quality",
+    "Number of line segments (higher = smoother)",
     5, 25, _G.GraphicsSettings.LineSegments, 1, " seg",
     function(v) _G.GraphicsSettings.LineSegments = v end,
     order) order += 1
 setterFunctions.setSegs = _setSegs
 
 local _, _, _setAnimLine = mkToggle(gs,
-    "Animasi Angin Tali",
-    "Tali bergerak mengikuti angin saat melayang",
+    "Line Wind Animation",
+    "Line moves with the wind when casted",
     _G.GraphicsSettings.AnimatedLine,
     function(v) _G.GraphicsSettings.AnimatedLine = v end,
     order) order += 1
 setterFunctions.setAnimLine = _setAnimLine
 
 local _, _, _setLineRD = mkSlider(gs,
-    "Jarak Render Tali",
-    "Seberapa jauh tali pemain lain terlihat",
+    "Line Render Distance",
+    "How far away other players' lines are visible",
     100, 500, _G.GraphicsSettings.LineRenderDistance, 50, " studs",
     function(v) _G.GraphicsSettings.LineRenderDistance = v end,
     order) order += 1
@@ -786,48 +862,50 @@ UserInputService.InputBegan:Connect(function(inp, gp)
 end)
 
 -- HUD BUTTON (gunakan ButtonTemplate seperti LightingClient)
-local hudGui       = playerGui:WaitForChild("HUD", 10)
-local rightFrame   = hudGui and hudGui:FindFirstChild("Right")
-local btnTemplate  = rightFrame and rightFrame:FindFirstChild("ButtonTemplate")
+task.spawn(function()
+    local hudGui       = playerGui:WaitForChild("HUD", 15)
+    local rightFrame   = hudGui and hudGui:FindFirstChild("Right")
+    local btnTemplate  = rightFrame and rightFrame:FindFirstChild("ButtonTemplate")
 
-if btnTemplate then
-    local container = btnTemplate:Clone()
-    container.Name             = "SettingsBtn"
-    container.Visible          = true
-    container.LayoutOrder      = 10 -- terakhir di kanan
-    container.BackgroundTransparency = 1
-    container.Parent           = rightFrame
+    if btnTemplate then
+        local container = btnTemplate:Clone()
+        container.Name             = "SettingsBtn"
+        container.Visible          = true
+        container.LayoutOrder      = 10 -- terakhir di kanan
+        container.BackgroundTransparency = 1
+        container.Parent           = rightFrame
 
-    local imgBtn  = container:FindFirstChild("ImageButton")
-    local textLbl = container:FindFirstChild("TextLabel")
+        local imgBtn  = container:FindFirstChild("ImageButton")
+        local textLbl = container:FindFirstChild("TextLabel")
 
-    if imgBtn then
-        imgBtn.Image                = "rbxassetid://109938338788071"
-        imgBtn.BackgroundTransparency = 1
+        if imgBtn then
+            imgBtn.Image                = "rbxassetid://109938338788071"
+            imgBtn.BackgroundTransparency = 1
 
-        imgBtn.MouseButton1Click:Connect(togglePanel)
+            imgBtn.MouseButton1Click:Connect(togglePanel)
+        end
+        if textLbl then textLbl.Text = "Settings" end
+    else
+        -- Fallback floating button
+        local fallback = Instance.new("TextButton")
+        fallback.Name             = "SettingsFallbackBtn"
+        fallback.Size             = UDim2.new(0.055,0, 0.058,0)
+        fallback.Position         = UDim2.new(0.99,0, 0.83,0)
+        fallback.AnchorPoint      = Vector2.new(1,0)
+        fallback.BackgroundColor3 = Color3.fromRGB(35,35,43)
+        fallback.BorderSizePixel  = 0
+        fallback.Text             = "⚙️"
+        fallback.TextScaled       = true
+        fallback.Font             = Enum.Font.GothamBold
+        fallback.TextColor3       = C.Text
+        fallback.Parent           = screenGui
+        mkCorner(fallback, 8)
+        mkStroke(fallback, C.Border, 1.5)
+        mkTSC(fallback, 24, 10)
+
+        fallback.MouseButton1Click:Connect(togglePanel)
     end
-    if textLbl then textLbl.Text = "Settings" end
-else
-    -- Fallback floating button
-    local fallback = Instance.new("TextButton")
-    fallback.Name             = "SettingsFallbackBtn"
-    fallback.Size             = UDim2.new(0.055,0, 0.058,0)
-    fallback.Position         = UDim2.new(0.99,0, 0.83,0)
-    fallback.AnchorPoint      = Vector2.new(1,0)
-    fallback.BackgroundColor3 = Color3.fromRGB(35,35,43)
-    fallback.BorderSizePixel  = 0
-    fallback.Text             = "⚙️"
-    fallback.TextScaled       = true
-    fallback.Font             = Enum.Font.GothamBold
-    fallback.TextColor3       = C.Text
-    fallback.Parent           = screenGui
-    mkCorner(fallback, 8)
-    mkStroke(fallback, C.Border, 1.5)
-    mkTSC(fallback, 24, 10)
-
-    fallback.MouseButton1Click:Connect(togglePanel)
-end
+end)
 
 -- Apply default settings on load
 task.spawn(function()
