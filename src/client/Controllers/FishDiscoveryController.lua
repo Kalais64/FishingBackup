@@ -303,7 +303,7 @@ local function showNewDiscoveryBanner(fishID, fishData, quantity, weightInfo)
 		showSimpleNotification(fishID, fishData, quantity, weightInfo, true)
 		return
 	end
-	bannerTemplate.Enabled = true
+	bannerTemplate.Enabled = false -- Ensure the template itself remains disabled and hidden
 	local bannerGui = Instance.new("ScreenGui"); bannerGui.Name="NewFishDiscovery_Display"; bannerGui.ResetOnSpawn=false; bannerGui.DisplayOrder=1000; bannerGui.IgnoreGuiInset=true; bannerGui.Parent=playerGui
 	local backdrop = bannerTemplate.Backdrop:Clone(); backdrop.Parent = bannerGui
 	local card = bannerTemplate.Card:Clone(); card.Parent = bannerGui
@@ -345,6 +345,12 @@ end
 function FishDiscoveryController:KnitInit() end
 
 function FishDiscoveryController:KnitStart()
+	-- Ensure the template ScreenGui is disabled at startup so it doesn't show placeholders
+	local bannerTemplate = playerGui:FindFirstChild("NewFishDiscovery") or playerGui:WaitForChild("NewFishDiscovery", 5)
+	if bannerTemplate then
+		bannerTemplate.Enabled = false
+	end
+
 	self._trove:Add(FishCaughtEvent.OnClientEvent:Connect(function(data)
 		if data.IsNewDiscovery then
 			showNewDiscoveryBanner(data.FishID, data.FishData, data.Quantity, {Weight=data.Weight, WeightFormatted=data.WeightFormatted, WeightTier=data.WeightTier, StandardWeight=data.StandardWeight})
