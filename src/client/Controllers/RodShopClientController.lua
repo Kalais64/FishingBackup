@@ -131,6 +131,7 @@ local equippedLabel = statsBar:WaitForChild("EquippedInfo")
 local templatesFolder = screenGui:WaitForChild("Templates")
 local rodCardTemplate = templatesFolder:WaitForChild("RodCardTemplate")
 local floaterCardTemplate = templatesFolder:WaitForChild("FloaterCardTemplate")
+local lastCardTemplate = templatesFolder:FindFirstChild("LastCardTemplate")
 
 -- Inject Money Display to Header programmatically for ease of layout management
 local moneyAmountLabel = nil
@@ -464,6 +465,13 @@ updateShopDisplay = function()
 		else
 			equippedLabel.Text = "🎈 No Floater Equipped"
 		end
+	end
+	
+	-- Clone LastCardTemplate exactly 1 time to bottom of contentFrame as a spacing/divider
+	if lastCardTemplate then
+		local spacer = lastCardTemplate:Clone()
+		spacer.Visible = true
+		spacer.Parent = contentFrame
 	end
 end
 

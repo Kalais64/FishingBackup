@@ -319,9 +319,14 @@ local function makeSlot(index, accentColor, defaultLabel)
 	local countLabel = button:WaitForChild("CountLabel")
 	local stroke = frame:WaitForChild("UIStroke")
 
+	if numLabel then
+		numLabel.Text = tostring(index)
+	end
+
 	slots[index] = {
 		index = index, frame = frame, button = button, icon = icon,
 		placeholder = placeholder, countLabel = countLabel, stroke = stroke, accent = accentColor,
+		numLabel = numLabel,
 	}
 	return slots[index]
 end

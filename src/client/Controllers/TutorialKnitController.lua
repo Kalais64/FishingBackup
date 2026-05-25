@@ -1466,7 +1466,57 @@ end)
 
 task.spawn(initializeTutorial)
 
-print("[TUTORIAL] Client loaded")
+	-- Auto-minimize when other windows open
+	task.spawn(function()
+		local ManagedUIs = {
+			EquipmentGUI="MainPanel", FishCollectionGUI="MainPanel", EquipmentShopGUI="MainPanel",
+			FishermanShopGUI="MainPanel", InventoryGUI="MainPanel", RedeemGui="MainPanel",
+			Shop="ShopPanel", TradeGUI="TradeOverlay",
+			InventoryGUI_V3="MainPanel", SettingsGUI="MainPanel", BoatShopGUI="MainPanel",
+			BoatSpawnUI="MainPanel", TitleManagerGUI="MainPanel", SeaLobbyGUI="MainPanel",
+			AquariumSystemGUI="AquariumPanel", MonsterAquariumGUI="MonsterAquariumPanel",
+		}
+		
+		local function onAnyWindowOpened()
+			if isTutorialActive and not isInstructionMinimized then
+				print("[TUTORIAL] Window opened, auto-minimizing tutorial instruction")
+				setInstructionMinimized(true)
+			end
+		end
+
+		for guiName, panelName in pairs(ManagedUIs) do
+			task.spawn(function()
+				local gui = playerGui:WaitForChild(guiName, 10)
+				if gui then
+					local panel = gui:WaitForChild(panelName, 5)
+					if panel then
+						panel:GetPropertyChangedSignal("Visible"):Connect(function()
+							if panel.Visible then
+								onAnyWindowOpened()
+							end
+						end)
+					end
+				end
+			end)
+		end
+		
+		-- Music player support
+		local musicGui = playerGui:WaitForChild("MusicPlayer", 10)
+		if musicGui then
+			for _, panelName in ipairs({"MainPanel", "MyLibraryPanel"}) do
+				local panel = musicGui:WaitForChild(panelName, 5)
+				if panel then
+					panel:GetPropertyChangedSignal("Visible"):Connect(function()
+						if panel.Visible then
+							onAnyWindowOpened()
+						end
+					end)
+				end
+			end
+		end
+	end)
+
+	print("[TUTORIAL] Client loaded")
 end
 
 function TutorialKnitController:KnitInit() end

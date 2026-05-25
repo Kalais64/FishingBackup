@@ -1111,10 +1111,13 @@ local function cleanupFishing(skipStopReplication)
 	hideDifficultyBadge()
 
 	-- Restore player movement when fishing is cleaned up
-	if Humanoid and not _G.afkMode then
-		Humanoid.WalkSpeed = 16
-		Humanoid.JumpPower = 50
-		print("[FISHING] Player movement restored in cleanupFishing")
+	local activeChar = Player.Character
+	local activeHum = activeChar and activeChar:FindFirstChildOfClass("Humanoid")
+	if activeHum and not _G.afkMode then
+		activeHum.AutoRotate = true
+		activeHum.WalkSpeed = 16
+		activeHum.JumpPower = 50
+		print("[FISHING] Player movement and AutoRotate restored in cleanupFishing")
 	end
 
 	-- Stop throw camera look-at if active
@@ -1227,10 +1230,13 @@ local function cleanupPullingState()
 	end
 	
 	-- Restore player movement
-	if Humanoid and not _G.afkMode then
-		Humanoid.WalkSpeed = 16
-		Humanoid.JumpPower = 50
-		print("[FISHING] Player movement restored")
+	local activeChar = Player.Character
+	local activeHum = activeChar and activeChar:FindFirstChildOfClass("Humanoid")
+	if activeHum and not _G.afkMode then
+		activeHum.AutoRotate = true
+		activeHum.WalkSpeed = 16
+		activeHum.JumpPower = 50
+		print("[FISHING] Player movement and AutoRotate restored in cleanupPullingState")
 	end
 	
 	-- Disconnect input connection (module-level variable)
@@ -2825,15 +2831,21 @@ local function stopAfkLoop()
 		_G.afkLoopTask = nil
 	end
 	
-	-- Re-enable AutoRotate and restore player movement
-	if not Humanoid or not Humanoid.Parent then
-		Humanoid = Character and Character:FindFirstChildOfClass("Humanoid")
+	-- Re-enable AutoRotate and restore player movement using a fresh active humanoid
+	local activeChar = Player.Character
+	local activeHum = activeChar and activeChar:FindFirstChildOfClass("Humanoid")
+	local activeHrp = activeChar and activeChar:FindFirstChild("HumanoidRootPart")
+	
+	if activeHum then
+		activeHum.AutoRotate = true
+		activeHum.WalkSpeed = 16
+		activeHum.JumpPower = 50
+		print("[AFK] AutoRotate and movement re-enabled on active humanoid")
 	end
-	if Humanoid then
-		Humanoid.AutoRotate = true
-		Humanoid.WalkSpeed = 16
-		Humanoid.JumpPower = 50
-		print("[AFK] AutoRotate and movement re-enabled")
+
+	-- Also restore original rotation if saved
+	if activeHrp and savedPlayerRotation then
+		pcall(restorePlayerRotation)
 	end
 end
 
