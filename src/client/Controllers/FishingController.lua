@@ -3688,7 +3688,7 @@ local function checkAnyUIOpen()
 		"EquipmentShopGUI", "InventoryGUI", "InventoryGUI_V3", 
 		"SettingsGUI", "RedeemGui", 
 		"ShopGUI", "Shop", "MusicPlayer", "TradeGUI",
-		"AquariumSystemGUI", "MonsterAquariumGUI"
+		"AquariumSystemGUI", "MonsterAquariumGUI", "BoatShopGUI", "BoatSpawnUI"
 	}
 	
 	-- Common panel names to check inside those UIs
@@ -3733,6 +3733,8 @@ task.spawn(function()
 		{gui = "TradeGUI", panel = "TradeOverlay"},
 		{gui = "AquariumSystemGUI", panel = "AquariumPanel"},
 		{gui = "MonsterAquariumGUI", panel = "MonsterAquariumPanel"},
+		{gui = "BoatShopGUI", panel = "MainPanel"},
+		{gui = "BoatSpawnUI", panel = "MainPanel"},
 	}
 	for _, entry in ipairs(uiPanelMap) do
 		local gui = playerGuiRef:FindFirstChild(entry.gui)
@@ -3783,6 +3785,8 @@ local function closeAllUIsOnFishCaught()
 		{gui = "MusicPlayer", panel = "MyLibraryPanel"},
 		{gui = "MusicPlayer", panel = "PlaylistPopupPanel"},
 		{gui = "AquariumSystemGUI", panel = "AquariumPanel"},
+		{gui = "BoatShopGUI", panel = "MainPanel"},
+		{gui = "BoatSpawnUI", panel = "MainPanel"},
 		{gui = "MonsterAquariumGUI", panel = "MonsterAquariumPanel"},
 	}
 	
