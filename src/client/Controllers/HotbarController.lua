@@ -260,14 +260,43 @@ end
 
 
 
+local resolveRodConfig -- Forward declaration
+
 local function findRodTool()
+	local targetRodId = equipmentData and equipmentData.EquippedRod
 	local c = player.Character
+	local bp = player:FindFirstChildOfClass("Backpack")
+
+	if targetRodId and targetRodId ~= "" then
+		local cfg = resolveRodConfig(targetRodId)
+		local rodName = cfg and (cfg.DisplayName or cfg.RodId) or targetRodId
+		
+		if c then
+			for _, t in ipairs(c:GetChildren()) do
+				if t:IsA("Tool") and not t:GetAttribute("IsFishTool") then
+					if t.Name == targetRodId or t.Name == rodName or t:GetAttribute("RodId") == targetRodId then
+						return t, true
+					end
+				end
+			end
+		end
+		if bp then
+			for _, t in ipairs(bp:GetChildren()) do
+				if t:IsA("Tool") and not t:GetAttribute("IsFishTool") then
+					if t.Name == targetRodId or t.Name == rodName or t:GetAttribute("RodId") == targetRodId then
+						return t, false
+					end
+				end
+			end
+		end
+	end
+
+	-- Fallback to first non-fish tool if no exact match is found
 	if c then
 		for _, t in ipairs(c:GetChildren()) do
 			if t:IsA("Tool") and not t:GetAttribute("IsFishTool") then return t, true end
 		end
 	end
-	local bp = player:FindFirstChildOfClass("Backpack")
 	if bp then
 		for _, t in ipairs(bp:GetChildren()) do
 			if t:IsA("Tool") and not t:GetAttribute("IsFishTool") then return t, false end
@@ -368,7 +397,7 @@ local function setSlotVisual(slot, opts)
 	slot.countLabel.Text = opts.countText or ""
 end
 
-local function resolveRodConfig(rodId)
+resolveRodConfig = function(rodId)
 	if not rodId then return nil end
 	if RodShopConfig.GetRodById then
 		local cfg = RodShopConfig.GetRodById(rodId)

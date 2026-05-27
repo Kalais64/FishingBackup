@@ -114,9 +114,15 @@ local function autoWeldRodParts(tool)
 end
 
 local function removeRodTools(player)
-	local backpack = player:FindFirstChild("Backpack")
 	local character = player.Character
+	if character then
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		if humanoid then
+			humanoid:UnequipTools()
+		end
+	end
 
+	local backpack = player:FindFirstChild("Backpack")
 	if backpack then
 		for _, tool in ipairs(backpack:GetChildren()) do
 			if tool:IsA("Tool") and not tool:GetAttribute("IsFishTool") then
@@ -126,8 +132,6 @@ local function removeRodTools(player)
 	end
 
 	if character then
-		local humanoid = character:FindFirstChildOfClass("Humanoid")
-		if humanoid then humanoid:UnequipTools() end
 		for _, tool in ipairs(character:GetChildren()) do
 			if tool:IsA("Tool") and not tool:GetAttribute("IsFishTool") then
 				tool:Destroy()
