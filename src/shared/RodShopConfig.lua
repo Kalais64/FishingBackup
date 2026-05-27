@@ -94,6 +94,27 @@ function RodShopConfig.FindRodInFolder(rodsFolder, rodId)
 			addName("FishingRod_" .. base .. " Rod")
 			addName("FishingRod_" .. base .. "_Rod")
 			
+			-- Support new "_FishingRod" / "FishingRod" suffix/prefix formats
+			addName(base .. "_FishingRod")
+			addName(base .. "FishingRod")
+			addName(base .. " FishingRod")
+			addName("FishingRod_" .. base)
+			addName("FishingRod" .. base)
+			addName("FishingRod " .. base)
+
+			-- Support plural 's' for models named like "Wings_FishingRod"
+			local plural = base .. "s"
+			addName(plural)
+			addName(plural .. "Rod")
+			addName(plural .. " Rod")
+			addName(plural .. "_Rod")
+			addName(plural .. "_FishingRod")
+			addName(plural .. "FishingRod")
+			addName(plural .. " FishingRod")
+			addName("FishingRod_" .. plural)
+			addName("FishingRod" .. plural)
+			addName("FishingRod " .. plural)
+
 			local compressed = base:gsub("%s+", "")
 			addName(compressed)
 			addName("FishingRod_" .. compressed)
@@ -112,15 +133,30 @@ function RodShopConfig.FindRodInFolder(rodsFolder, rodId)
 		end
 
 		-- 5. Case-insensitive exact or substring match in the folder's children as a final fallback
-		local lowerFid = rodId:lower():gsub("_", ""):gsub(" ", "")
+		local lowerFid = rodId:lower():gsub("_", ""):gsub(" ", ""):gsub("rod$", "")
+		
+		-- Tier 1: Exact cleaned match (e.g., "candle" == "candle" or "wings" == "wing" + "s")
 		for _, child in ipairs(folder:GetChildren()) do
 			if isValidAsset(child) then
-				local lowerChildName = child.Name:lower():gsub("_", ""):gsub(" ", "")
+				local lowerChildName = child.Name:lower():gsub("_", ""):gsub(" ", ""):gsub("rod$", "")
+				lowerChildName = lowerChildName:gsub("fishing$", "")
+				
 				if lowerChildName == lowerFid 
-					or lowerChildName == lowerFid .. "rod" 
-					or lowerChildName == "fishingrod" .. lowerFid 
-					or lowerChildName == "fishingrod" .. lowerFid .. "rod" 
+					or lowerChildName == lowerFid .. "s"
+					or lowerFid == lowerChildName .. "s"
 				then
+					return child
+				end
+			end
+		end
+
+		-- Tier 2: Substring/Fuzzy match (as a last resort)
+		for _, child in ipairs(folder:GetChildren()) do
+			if isValidAsset(child) then
+				local lowerChildName = child.Name:lower():gsub("_", ""):gsub(" ", ""):gsub("rod$", "")
+				lowerChildName = lowerChildName:gsub("fishing$", "")
+				
+				if lowerChildName:find(lowerFid, 1, true) or lowerFid:find(lowerChildName, 1, true) then
 					return child
 				end
 			end
