@@ -2,7 +2,8 @@
 -- Replaces: BossFishEventServer.server.lua (1072 lines)
 -- Co-op boss fish event with phases: Announce -> Gather -> Cast -> Pull -> Reward
 -- Due to extreme complexity, this is a Knit wrapper with core phase logic
-local RS = game:GetService("ReplicatedStorage")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RS = ReplicatedStorage
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Knit = require(RS:WaitForChild("Packages"):WaitForChild("Knit"))
@@ -133,6 +134,19 @@ end
 function BossFishEventService.Client:PlayerTap(player)
 	if currentState ~= BossFishConfig.States.PULLING then return end
 	local pData = activeParticipants[player]; if not pData then return end
+
+	-- Verifikasi jarak pemain saat menekan/tapping untuk mencegah eksploitasi dari jauh
+	if currentEventPoint then
+		local char = player.Character
+		local hrp = char and char:FindFirstChild("HumanoidRootPart")
+		if not hrp or (hrp.Position - currentEventPoint.Position).Magnitude > BossFishConfig.EventRadius then
+			activeParticipants[player] = nil
+			self.Server.Client.EventEnd:Fire(player, {State = "cleanup"})
+			NotificationServer:Send(player, {Message = "You are too far from the Boss Event!", Type = "error", Duration = 5})
+			return
+		end
+	end
+
 	local now = tick(); if (now - (pData.LastTapTime or 0)) < 0.1 then return end
 	pData.LastTapTime = now
 	local dmg = pData.RodPower * (isRageMode and 0.5 or 1)
@@ -148,6 +162,19 @@ function BossFishEventService.Client:DebugTrigger(player, bossName)
 	if not BossFishConfig.DebugMode then return end
 	if not ServerAdminConfig:IsAdmin(player) then return end
 	if bossName ~= nil and type(bossName) ~= "string" then return end
+
+	if currentState ~= BossFishConfig.States.IDLE then
+		resetEvent(self.Server)
+		task.wait(0.05) -- Jeda singkat agar pembersihan tereplikasi dengan baik ke client
+	end
+
+	if not bossName then
+		local bosses = BossFishConfig.GetBossNames()
+		if #bosses > 0 then
+			bossName = bosses[math.random(#bosses)]
+		end
+	end
+
 	self.Server:TriggerEvent(bossName or "Limadon")
 end
 
@@ -250,6 +277,28 @@ function BossFishEventService:KnitStart()
 				end
 			end
 		elseif currentState == BossFishConfig.States.PULLING then
+			-- Pengecekan jarak berkala untuk semua partisipan aktif
+			for participant, pData in pairs(activeParticipants) do
+				if participant and participant.Parent then
+					local char = participant.Character
+					local hrp = char and char:FindFirstChild("HumanoidRootPart")
+					local tooFar = true
+					if hrp and currentEventPoint then
+						local dist = (hrp.Position - currentEventPoint.Position).Magnitude
+						if dist <= BossFishConfig.EventRadius then
+							tooFar = false
+						end
+					end
+					if tooFar then
+						activeParticipants[participant] = nil
+						self.Client.EventEnd:Fire(participant, {State = "cleanup"})
+						NotificationServer:Send(participant, {Message = "You moved too far from the Boss Event!", Type = "error", Duration = 5})
+					end
+				else
+					activeParticipants[participant] = nil
+				end
+			end
+
 			local bossHP = currentBossConfig.Health or 5000
 			local pullTime = currentBossConfig.PullTime or 30
 			local elapsed = tick() - pullStartTime
@@ -280,10 +329,10 @@ function BossFishEventService:KnitStart()
 				local pos = currentEventPoint.Position
 				
 				-- Replicate the model to ActiveSpawns.Fish_Monster for client access
-				pcall(function()
+				local success, err = pcall(function()
 					local ServerStorage = game:GetService("ServerStorage")
 					local ServerAssets = ServerStorage:FindFirstChild("ServerAssets")
-					local sourceFolder = ServerAssets and ServerAssets:FindFirstChild("Fish_Monster")
+					local sourceFolder = ServerAssets and (ServerAssets:FindFirstChild("Fish_Monster") or ServerAssets:FindFirstChild("FishModels"))
 					local bossTemplate = sourceFolder and sourceFolder:FindFirstChild(currentBossConfig.ModelFolder)
 					if bossTemplate then
 						local activeSpawns = ReplicatedStorage:FindFirstChild("ActiveSpawns")
@@ -303,8 +352,13 @@ function BossFishEventService:KnitStart()
 						if old then old:Destroy() end
 						local clone = bossTemplate:Clone()
 						clone.Parent = fishMonsterFolder
+					else
+						__warn("[BOSS FISH EVENT SERVICE] Source folder or boss template not found for: " .. tostring(currentBossConfig.ModelFolder))
 					end
 				end)
+				if not success then
+					__warn("[BOSS FISH EVENT SERVICE] Error replicating boss model to ReplicatedStorage: " .. tostring(err))
+				end
 
 				for _, p in ipairs(Players:GetPlayers()) do
 					self.Client.EventMonsterAppear:Fire(p, {

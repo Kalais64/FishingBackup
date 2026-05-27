@@ -405,7 +405,7 @@ end
 -- Create Button
 local function createButton(text, color, hoverColor)
 	local button = Instance.new("TextButton")
-	button.Size = UDim2.new(1, 0, 0.1, 0) -- Lebih besar (42px di layar 1080p)
+	button.Size = UDim2.new(1, 0, 0, 42) -- Menggunakan fixed offset untuk menghindari infinite layout resize loop
 	button.BackgroundColor3 = color or COLORS.Button
 	button.BorderSizePixel = 0
 	button.Font = Enum.Font.GothamMedium
@@ -2045,6 +2045,250 @@ local function showGiveFishPopup(targetPlayer)
 	return popup
 end
 
+-- GIVE MONSTER FISH POPUP - Allows admin to give monster event fish to players
+local function showGiveMonsterFishPopup(targetPlayer)
+	-- Load FishConfig
+	local FishConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("FishConfig"))
+	
+	local popup = Instance.new("Frame")
+	AdminWindowManager:ShowSub(popup)
+	popup.Size = UDim2.new(0, 420, 0, 500)
+	popup.Position = UDim2.new(0.5, 0, 0.5, 0)
+	popup.AnchorPoint = Vector2.new(0.5, 0.5)
+	popup.BackgroundColor3 = COLORS.Background
+	popup.BorderSizePixel = 0
+	popup.ZIndex = 100
+	popup.Parent = screenGui
+
+	createCorner(12).Parent = popup
+	createStroke(COLORS.Danger, 2).Parent = popup -- Red outline for monster fish!
+
+	-- DRAGGABLE
+	makeDraggable(popup)
+
+	-- Header
+	local header = Instance.new("Frame")
+	header.Name = "Header"
+	header.Size = UDim2.new(1, 0, 0, 50)
+	header.BackgroundColor3 = Color3.fromRGB(50, 20, 20) -- Dark red header!
+	header.BorderSizePixel = 0
+	header.Parent = popup
+
+	createCorner(12).Parent = header
+
+	local headerBottom = Instance.new("Frame")
+	headerBottom.Size = UDim2.new(1, 0, 0, 15)
+	headerBottom.Position = UDim2.new(0, 0, 1, -15)
+	headerBottom.BackgroundColor3 = Color3.fromRGB(50, 20, 20)
+	headerBottom.BorderSizePixel = 0
+	headerBottom.Parent = header
+
+	-- Title
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.new(1, -50, 1, 0)
+	title.Position = UDim2.new(0, 15, 0, 0)
+	title.BackgroundTransparency = 1
+	title.Font = Enum.Font.GothamBold
+	title.Text = "🦖 Give Monster Fish to " .. targetPlayer.Name
+	title.TextColor3 = COLORS.Text
+	title.TextSize = 15
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	title.Parent = header
+
+	-- Close Button
+	local closeBtn = Instance.new("TextButton")
+	closeBtn.Size = UDim2.new(0, 30, 0, 30)
+	closeBtn.Position = UDim2.new(1, -40, 0, 10)
+	closeBtn.BackgroundColor3 = COLORS.Button
+	closeBtn.BorderSizePixel = 0
+	closeBtn.Text = "✕"
+	closeBtn.Font = Enum.Font.GothamBold
+	closeBtn.TextSize = 18
+	closeBtn.TextColor3 = COLORS.Text
+	closeBtn.Parent = header
+
+	createCorner(6).Parent = closeBtn
+
+	closeBtn.MouseButton1Click:Connect(function()
+		AdminWindowManager:ShowMain()
+	end)
+
+	-- Content Container
+	local contentContainer = Instance.new("Frame")
+	contentContainer.Size = UDim2.new(1, -30, 1, -120)
+	contentContainer.Position = UDim2.new(0, 15, 0, 60)
+	contentContainer.BackgroundTransparency = 1
+	contentContainer.Parent = popup
+
+	-- Fish Selection ScrollingFrame
+	local fishScroll = Instance.new("ScrollingFrame")
+	fishScroll.Size = UDim2.new(1, 0, 1, -60)
+	fishScroll.Position = UDim2.new(0, 0, 0, 0)
+	fishScroll.BackgroundColor3 = COLORS.Panel
+	fishScroll.BorderSizePixel = 0
+	fishScroll.ScrollBarThickness = 4
+	fishScroll.ScrollBarImageColor3 = COLORS.Border
+	fishScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+	fishScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	fishScroll.Parent = contentContainer
+
+	createCorner(8).Parent = fishScroll
+	createPadding(8).Parent = fishScroll
+
+	local fishLayout = Instance.new("UIListLayout")
+	fishLayout.Padding = UDim.new(0, 5)
+	fishLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	fishLayout.Parent = fishScroll
+
+	-- Selected fish tracking
+	local selectedFish = {}
+
+	-- Monster fish data list to populate
+	local monsterFishList = {
+		{ id = "Limadon", name = "Limadon", icon = "🐌", color = Color3.fromRGB(200, 150, 255) },
+		{ id = "Crab", name = "CrabMonster", icon = "🦀", color = Color3.fromRGB(255, 120, 50) },
+		{ id = "Crocodile_Monster", name = "CrocodileMonster", icon = "🐊", color = Color3.fromRGB(80, 160, 60) },
+		{ id = "Tellurop", name = "Tellurrop", icon = "👾", color = Color3.fromRGB(100, 200, 255) },
+		{ id = "Squid_Tentacle", name = "Krakern", icon = "🦑", color = Color3.fromRGB(255, 80, 120) },
+		{ id = "Kentriplokame", name = "Kentriplokame", icon = "🐢", color = Color3.fromRGB(60, 180, 120) },
+		{ id = "Scolokarck", name = "Scolocrack", icon = "🦂", color = Color3.fromRGB(180, 40, 255) },
+	}
+
+	-- Create fish items
+	for index, monsterInfo in ipairs(monsterFishList) do
+		local fishId = monsterInfo.id
+		
+		local fishFrame = Instance.new("Frame")
+		fishFrame.Name = fishId
+		fishFrame.Size = UDim2.new(1, 0, 0, 40)
+		fishFrame.BackgroundColor3 = COLORS.Button
+		fishFrame.BorderSizePixel = 0
+		fishFrame.LayoutOrder = index
+		fishFrame.Parent = fishScroll
+
+		createCorner(6).Parent = fishFrame
+
+		-- Checkbox
+		local checkbox = Instance.new("TextButton")
+		checkbox.Size = UDim2.new(0, 25, 0, 25)
+		checkbox.Position = UDim2.new(0, 8, 0.5, 0)
+		checkbox.AnchorPoint = Vector2.new(0, 0.5)
+		checkbox.BackgroundColor3 = COLORS.Panel
+		checkbox.BorderSizePixel = 0
+		checkbox.Text = ""
+		checkbox.Parent = fishFrame
+
+		createCorner(4).Parent = checkbox
+
+		local checkmark = Instance.new("TextLabel")
+		checkmark.Size = UDim2.new(1, 0, 1, 0)
+		checkmark.BackgroundTransparency = 1
+		checkmark.Font = Enum.Font.GothamBold
+		checkmark.Text = "✓"
+		checkmark.TextColor3 = COLORS.Success
+		checkmark.TextSize = 16
+		checkmark.Visible = false
+		checkmark.Parent = checkbox
+
+		-- Emoji Icon
+		local iconLabel = Instance.new("TextLabel")
+		iconLabel.Size = UDim2.new(0, 30, 1, 0)
+		iconLabel.Position = UDim2.new(0, 40, 0, 0)
+		iconLabel.BackgroundTransparency = 1
+		iconLabel.Font = Enum.Font.GothamBold
+		iconLabel.Text = monsterInfo.icon
+		iconLabel.TextSize = 20
+		iconLabel.Parent = fishFrame
+
+		-- Fish name
+		local nameLabel = Instance.new("TextLabel")
+		nameLabel.Size = UDim2.new(0.5, -45, 1, 0)
+		nameLabel.Position = UDim2.new(0, 75, 0, 0)
+		nameLabel.BackgroundTransparency = 1
+		nameLabel.Font = Enum.Font.GothamBold
+		nameLabel.Text = monsterInfo.name
+		nameLabel.TextColor3 = monsterInfo.color
+		nameLabel.TextSize = 13
+		nameLabel.TextXAlignment = Enum.TextXAlignment.Left
+		nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
+		nameLabel.Parent = fishFrame
+
+		-- Quantity input
+		local qtyBox = Instance.new("TextBox")
+		qtyBox.Size = UDim2.new(0, 50, 0, 25)
+		qtyBox.Position = UDim2.new(1, -60, 0.5, 0)
+		qtyBox.AnchorPoint = Vector2.new(0, 0.5)
+		qtyBox.BackgroundColor3 = COLORS.Panel
+		qtyBox.BorderSizePixel = 0
+		qtyBox.Font = Enum.Font.Gotham
+		qtyBox.PlaceholderText = "1"
+		qtyBox.Text = "1"
+		qtyBox.TextColor3 = COLORS.Text
+		qtyBox.TextSize = 12
+		qtyBox.Parent = fishFrame
+
+		createCorner(4).Parent = qtyBox
+
+		checkbox.MouseButton1Click:Connect(function()
+			if selectedFish[fishId] then
+				selectedFish[fishId] = nil
+				checkmark.Visible = false
+				checkbox.BackgroundColor3 = COLORS.Panel
+			else
+				local qty = tonumber(qtyBox.Text) or 1
+				selectedFish[fishId] = {id = fishId, quantity = qty}
+				checkmark.Visible = true
+				checkbox.BackgroundColor3 = COLORS.Success
+			end
+		end)
+
+		qtyBox.FocusLost:Connect(function()
+			if selectedFish[fishId] then
+				local qty = tonumber(qtyBox.Text) or 1
+				selectedFish[fishId].quantity = qty
+			end
+		end)
+	end
+
+	-- Give Fish Button
+	local giveBtn = createButton("🦖 Give Selected Monster Fish", COLORS.Danger, COLORS.DangerHover)
+	giveBtn.Size = UDim2.new(1, 0, 0, 45)
+	giveBtn.Position = UDim2.new(0, 0, 1, -50)
+	giveBtn.Parent = contentContainer
+
+	giveBtn.MouseButton1Click:Connect(function()
+		-- Build fish list
+		local fishList = {}
+		for fishId, data in pairs(selectedFish) do
+			table.insert(fishList, data)
+		end
+
+		if #fishList == 0 then
+			StarterGui:SetCore("SendNotification", {
+				Title = "❌ No Monster Fish Selected",
+				Text = "Please select at least one monster fish to give",
+				Duration = 3
+			})
+			return
+		end
+
+		-- Show confirmation
+		showConfirmation(
+			"Give Monster Fish",
+			string.format("Give %d monster fish type(s) to %s?", #fishList, targetPlayer.Name),
+			function()
+				if giveFishEvent then
+					giveFishEvent:FireServer(targetPlayer.UserId, fishList)
+					print(string.format("[ADMIN CLIENT] Gave monster fish to %s", targetPlayer.Name))
+				end
+				AdminWindowManager:ShowMain()
+			end
+		)
+	end)
+
+	return popup
+end
+
 
 
 -- Player card index counter for accent colors
@@ -2129,7 +2373,7 @@ local function createPlayerCard(targetPlayer)
 
 	local function updateTitleLabel()
 		-- REQUEST TITLE DARI SERVER via ShopRemotes
-		local titleText = "Pengunjung" -- Default
+		local titleText = "Visitor" -- Default
 		local titleColor = COLORS.TextSecondary
 
 		local shopRemotes = ReplicatedStorage:FindFirstChild("ShopRemotes")
@@ -2167,7 +2411,7 @@ local function createPlayerCard(targetPlayer)
 		end
 
 		-- text
-		if titleText == "Pengunjung" then
+		if titleText == "Visitor" or titleText == "Pengunjung" then
 			titleLabel.Text = ""
 		else
 			titleLabel.Text = titleText
@@ -2407,11 +2651,19 @@ local function createPlayerCard(targetPlayer)
 				end
 			end)
 
+			-- Give Monster Fish Button
+			local giveMonsterFishBtn = createButton("🦖 Give Monster Fish", COLORS.Danger, COLORS.DangerHover)
+			giveMonsterFishBtn.LayoutOrder = 9
+			giveMonsterFishBtn.Parent = actionsFrame
+			giveMonsterFishBtn.MouseButton1Click:Connect(function()
+				if targetPlayer then
+					showGiveMonsterFishPopup(targetPlayer)
+				end
+			end)
 
-			
 		-- Give Items Button (TAMBAHKAN SETELAH setTitleBtn)
 			local giveItemsBtn = createButton("Give Items", COLORS.Success, COLORS.Success)
-			giveItemsBtn.LayoutOrder = 8
+			giveItemsBtn.LayoutOrder = 10
 			giveItemsBtn.Parent = actionsFrame
 
 			giveItemsBtn.MouseButton1Click:Connect(function()
@@ -4267,7 +4519,7 @@ local debugDescText = Instance.new("TextLabel")
 debugDescText.Size = UDim2.new(0.9, 0, 0, 60)
 debugDescText.BackgroundTransparency = 1
 debugDescText.Font = Enum.Font.Gotham
-debugDescText.Text = "Akses panel debugging untuk manajemen base, plot, dan monitoring sistem aquarium secara real-time."
+debugDescText.Text = "Access the debugging panel for base management, plots, and real-time monitoring of the aquarium system."
 debugDescText.TextColor3 = COLORS.TextSecondary
 debugDescText.TextSize = 12
 debugDescText.TextWrapped = true

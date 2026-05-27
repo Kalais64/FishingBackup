@@ -109,7 +109,6 @@ local monsterRoot       = nil
 local monsterAnimator   = nil
 local attackAnimConn    = nil
 local idleMoveConn      = nil
-local bossVfxClone      = nil -- Clone VFX dari workspace.Boss per monster
 
 -- Camera shake
 local shakeIntensity    = 0
@@ -532,11 +531,6 @@ end
 local function destroyMonsterModel()
     if attackAnimConn then attackAnimConn:Disconnect(); attackAnimConn = nil end
     if idleMoveConn then idleMoveConn:Disconnect(); idleMoveConn = nil end
-    -- Destroy VFX clone
-    if bossVfxClone and bossVfxClone.Parent then
-        bossVfxClone:Destroy()
-        bossVfxClone = nil
-    end
     if monsterModel and monsterModel.Parent then
         TweenService:Create(
             monsterModel:FindFirstChildOfClass("Model") or monsterModel,
@@ -633,31 +627,6 @@ local function spawnMonster3D(data)
     end
 
     monsterModel.Parent = Workspace
-
-    -- SPAWN VFX DARI workspace.Boss DI POSISI WATER LEVEL
-    if bossVfxClone and bossVfxClone.Parent then
-        bossVfxClone:Destroy()
-        bossVfxClone = nil
-    end
-    local vfxName = data.VfxName or ""
-    if vfxName ~= "" then
-        local bossFolder = Workspace:FindFirstChild("Boss")
-        if bossFolder then
-            local vfxTemplate = bossFolder:FindFirstChild(vfxName)
-            if vfxTemplate then
-                bossVfxClone = vfxTemplate:Clone()
-                -- Posisi VFX: setara water level (Y = EventPosition.Y) + 2 studs di atasnya
-                local vfxPos = Vector3.new(position.X, position.Y + 2, position.Z)
-                bossVfxClone:PivotTo(CFrame.new(vfxPos))
-                bossVfxClone.Parent = Workspace
-                print("[BOSS EVENT] VFX '".. vfxName .. "'spawned at water level + 2")
-            else
-                warn("[BOSS EVENT] VFX tidak ditemukan di workspace.Boss: ".. vfxName)
-            end
-        else
-            warn("[BOSS EVENT] workspace.Boss folder tidak ditemukan")
-        end
-    end
 
     -- Setup animator for looping animation
     monsterAnimator = monsterModel:FindFirstChildOfClass("AnimationController")

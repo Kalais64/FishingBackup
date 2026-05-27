@@ -184,7 +184,7 @@ local function getDefaultData(userId)
 		TotalFishCaught = 0, -- Total fish ever caught (stat)
 		FishingTutorialStep = 1, -- New-player tutorial progress
 		
-		UnlockedTitles = {"Pemula"}, -- Array of unlocked title names
+		UnlockedTitles = {"Novice"}, -- Array of unlocked title names
 		EquippedTitle = nil, -- Currently equipped title (nil = no title)
 
 		-- Boat System
@@ -192,7 +192,7 @@ local function getDefaultData(userId)
 		EquippedBoat = "Perahu", -- Currently equipped boat id
 
 		-- Title System (UPDATED)
-		Title = "Pemula",
+		Title = "Novice",
 		TitleSource = "fisherman", -- "fisherman", "special", "admin"
 		SpecialTitle = nil, -- Untuk VIP, VVIP, Donatur, Admin, dll
 
@@ -513,7 +513,25 @@ local function validateData(data, userId)
 		data.EquippedBoat = data.OwnedBoats[1] or "Perahu"
 	end
 
-	data.UnlockedTitles = normalizeUniqueArray(data.UnlockedTitles, {"Pemula"})
+	-- Migrate old Indonesian default title "Pemula" to English "Novice"
+	if data.Title == "Pemula" then
+		data.Title = "Novice"
+	end
+	if data.EquippedTitle == "Pemula" then
+		data.EquippedTitle = "Novice"
+	end
+	if type(data.UnlockedTitles) == "table" then
+		local pemulaIndex = table.find(data.UnlockedTitles, "Pemula")
+		if pemulaIndex then
+			data.UnlockedTitles[pemulaIndex] = "Novice"
+		end
+		-- Ensure "Novice" is unlocked
+		if not table.find(data.UnlockedTitles, "Novice") then
+			table.insert(data.UnlockedTitles, 1, "Novice")
+		end
+	end
+
+	data.UnlockedTitles = normalizeUniqueArray(data.UnlockedTitles, {"Novice"})
 	data.RedeemedCodes = normalizeUniqueArray(data.RedeemedCodes, {})
 	data.FavoriteDances = normalizeUniqueArray(data.FavoriteDances, {})
 	data.FavoriteMusic = normalizeUniqueArray(data.FavoriteMusic, {})

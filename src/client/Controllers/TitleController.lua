@@ -972,8 +972,8 @@ local function updateTitleDisplay(character, titleName)
 	end
 
 	if titleData then
-		if titleName == "Pemula" then
-			-- Hide title for Pemula (beginner)
+		if titleName == "Novice" or titleName == "Pemula" then
+			-- Hide title for Novice (beginner)
 			titleLabel.Text = ""
 			titleLabel.Visible = false
 		else

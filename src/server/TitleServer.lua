@@ -55,7 +55,7 @@ end
 
 -- Helper: Get Fisherman Title berdasarkan jumlah ikan yang ditangkap
 local function getFishermanTitle(totalFishCaught)
-	local highestTitle = TitleConfig.FishermanTitles[1] -- Default: Pemula
+	local highestTitle = TitleConfig.FishermanTitles[1] -- Default: Novice
 
 	for _, titleData in ipairs(TitleConfig.FishermanTitles) do
 		if totalFishCaught >= titleData.MinFishCaught then
@@ -100,7 +100,7 @@ function TitleServer:UnlockTitle(player, titleName)
 
 	-- Ensure UnlockedTitles exists
 	if not data.UnlockedTitles then
-		data.UnlockedTitles = {"Pemula"}
+		data.UnlockedTitles = {"Novice"}
 		DataHandler:Set(player, "UnlockedTitles", data.UnlockedTitles)
 	end
 
@@ -149,7 +149,7 @@ function TitleServer:EquipTitle(player, titleName)
 
 	-- Ensure UnlockedTitles exists
 	if not data.UnlockedTitles then
-		data.UnlockedTitles = {"Pemula"}
+		data.UnlockedTitles = {"Novice"}
 	end
 
 	-- Check if title is unlocked
@@ -327,7 +327,7 @@ function TitleServer:DetermineTitle(player)
 
 	if not data then
 		warn(string.format("[TITLE SERVER] No data for %s", player.Name))
-		return "Pengunjung"
+		return "Visitor"
 	end
 
 	-- Return equipped title if exists
@@ -490,7 +490,7 @@ end
 
 function TitleServer:GetTitle(player)
 	if not player or not player.Parent then
-		return "Pengunjung"
+		return "Visitor"
 	end
 
 	return self:DetermineTitle(player)
@@ -529,7 +529,7 @@ function TitleServer:InitializePlayer(player)
 
 	-- Ensure UnlockedTitles exists
 	if not data.UnlockedTitles then
-		data.UnlockedTitles = {"Pemula"}
+		data.UnlockedTitles = {"Novice"}
 		DataHandler:Set(player, "UnlockedTitles", data.UnlockedTitles)
 	end
 
@@ -616,7 +616,7 @@ else
 		end
 
 		-- Use equipped title for access check
-		local playerTitle = data.EquippedTitle or data.Title or "Pengunjung"
+		local playerTitle = data.EquippedTitle or data.Title or "Visitor"
 
 		local allowedTitles = TitleConfig.AccessRules[zoneFolderName]
 		if not allowedTitles then
@@ -666,7 +666,7 @@ else
 
 				pcall(function()
 					NotificationService:Send(player, {
-						Message = string.format("🔒 Akses Ditolak! Butuh title: %s", titleList),
+						Message = string.format("🔒 Access Denied! Requires title: %s", titleList),
 						Type = "error",
 						Duration = 3,
 						Icon = "❌"
