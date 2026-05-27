@@ -173,15 +173,21 @@ local function giveRodTool(player, rodId, equipNow)
 			and ServerAssets.Asset.Rod_Use.Fishing_Rod:FindFirstChild("Rod")
 			
 		if assetRodFolder then
-			rodTemplate = assetRodFolder:FindFirstChild(rodId)
-				or assetRodFolder:FindFirstChild(rodId .. "Rod")
-				or assetRodFolder:FindFirstChild(rodId .. "_FishingRod")
+			if RodShopConfig.FindRodInFolder then
+				rodTemplate = RodShopConfig.FindRodInFolder(assetRodFolder, rodId)
+			end
 			
-			local rodData = getRodData(rodId)
-			if not rodTemplate and rodData and rodData.DisplayName then
-				rodTemplate = assetRodFolder:FindFirstChild(rodData.DisplayName)
-					or assetRodFolder:FindFirstChild(rodData.DisplayName .. "Rod")
-					or assetRodFolder:FindFirstChild(rodData.DisplayName .. "_FishingRod")
+			if not rodTemplate then
+				rodTemplate = assetRodFolder:FindFirstChild(rodId)
+					or assetRodFolder:FindFirstChild(rodId .. "Rod")
+					or assetRodFolder:FindFirstChild(rodId .. "_FishingRod")
+				
+				local rodData = getRodData(rodId)
+				if not rodTemplate and rodData and rodData.DisplayName then
+					rodTemplate = assetRodFolder:FindFirstChild(rodData.DisplayName)
+						or assetRodFolder:FindFirstChild(rodData.DisplayName .. "Rod")
+						or assetRodFolder:FindFirstChild(rodData.DisplayName .. "_FishingRod")
+				end
 			end
 		end
 	end
