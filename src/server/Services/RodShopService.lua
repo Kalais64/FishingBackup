@@ -223,6 +223,15 @@ local function giveRodTool(player, rodId, equipNow)
 	end
 
 	if not rodTemplate then
+		warn(string.format("[ROD SHOP SERVICE] ERROR: Rod template/model not found for ID '%s'!", rodId))
+		warn("[ROD SHOP SERVICE] Searched folders and their contents:")
+		for i, folder in ipairs(possibleFolders) do
+			local childrenNames = {}
+			for _, child in ipairs(folder:GetChildren()) do
+				table.insert(childrenNames, string.format("%s (%s)", child.Name, child.ClassName))
+			end
+			warn(string.format("  Folder %d: %s -> Contents: [%s]", i, folder:GetFullName(), table.concat(childrenNames, ", ")))
+		end
 		return false
 	end
 
