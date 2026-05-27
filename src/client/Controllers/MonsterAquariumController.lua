@@ -167,9 +167,33 @@ if not MonsterAquariumService then
     logErr("MonsterAquariumService not found!")
     -- Continue anyway - proximity prompts don't need remotes
 else
-    MonsterAquariumService.MonsterAquariumUpdated:Connect(function(...)
+    local function getLocalPlayerPlotId()
+        local baseFolder = workspace:FindFirstChild("Base")
+        if not baseFolder then return nil end
+        for _, baseModel in ipairs(baseFolder:GetChildren()) do
+            if baseModel:GetAttribute("OwnerUserId") == player.UserId then
+                return baseModel:GetAttribute("PlotId")
+            end
+        end
+        return nil
+    end
+
+    MonsterAquariumService.MonsterAquariumUpdated:Connect(function(plotId, payload)
+        if not isOpen then return end
+        
+        -- Hanya refresh UI jika ini adalah update data penuh (FullUpdate)
+        if payload and payload.Action ~= "FullUpdate" then
+            return
+        end
+        
+        -- Hanya refresh UI jika plotId yang diperbarui adalah plot milik pemain lokal ini
+        local localPlotId = getLocalPlayerPlotId()
+        if localPlotId and plotId ~= localPlotId then
+            return
+        end
+        
         if refreshUI then
-            refreshUI(...)
+            refreshUI()
         end
     end)
 end
@@ -178,11 +202,27 @@ log("Knit service connected (proximity prompts will setup regardless)")
 
 -- SCREEN GUI
 	local screenGui = playerGui:WaitForChild("MonsterAquariumGUI")
-screenGui.Enabled = true
+	screenGui.Enabled = true
 	local mainPanel = screenGui:WaitForChild("MonsterAquariumPanel")
 	
 	local header = mainPanel:WaitForChild("Header")
 	local closeBtn = header:WaitForChild("CloseBtn")
+	
+	-- Dynamically hide MonsterIcon and shift header labels left
+	local monsterIcon = header:FindFirstChild("MonsterIcon")
+	if monsterIcon then
+		monsterIcon.Visible = false
+	end
+	local headerTitle = header:FindFirstChild("HeaderTitle")
+	if headerTitle then
+		headerTitle.Position = UDim2.new(0.02, 0, 0.133, 0)
+		headerTitle.Size = UDim2.new(0.88, 0, 0.5, 0)
+	end
+	local headerSubLabel = header:FindFirstChild("HeaderSubLabel")
+	if headerSubLabel then
+		headerSubLabel.Position = UDim2.new(0.02, 0, 0.6, 0)
+		headerSubLabel.Size = UDim2.new(0.88, 0, 0.3, 0)
+	end
 	
 	closeBtn.MouseEnter:Connect(function()
 		TweenService:Create(closeBtn, TweenInfo.new(0.2), {BackgroundColor3 = Color3.fromRGB(200, 50, 55)}):Play()
@@ -200,6 +240,18 @@ screenGui.Enabled = true
 	local rightPanel = mainPanel:WaitForChild("AquariumSide")
 	local rightScroll = rightPanel:WaitForChild("AquariumScroll")
 	local rightEmptyLabel = rightPanel:WaitForChild("EmptyLabel")
+	
+	-- Dynamically fix scrolling frame layout constraints to avoid cutoffs
+	if leftScroll:FindFirstChild("UIGridLayout") then
+		local grid = leftScroll.UIGridLayout
+		grid.CellSize = UDim2.new(1, 0, 0, 58)
+		grid.CellPadding = UDim2.new(0, 0, 0, 6)
+	end
+	if rightScroll:FindFirstChild("UIGridLayout") then
+		local grid = rightScroll.UIGridLayout
+		grid.CellSize = UDim2.new(1, 0, 0, 58)
+		grid.CellPadding = UDim2.new(0, 0, 0, 6)
+	end
 
 	-- Tambah padding di scroll frame agar card tidak terpotong di pinggir
 	local function addScrollPadding(scroll)
@@ -320,6 +372,9 @@ local function createFishCard(fishData, parent, isAquariumSide)
 	
 	local nameLabel = card:WaitForChild("NameLabel")
 	nameLabel.Text = fishData.Name or "Unknown"
+	nameLabel.Position = UDim2.new(0, 70, 0, 10)
+	nameLabel.Size = UDim2.new(1, -170, 0, 20)
+	nameLabel.TextYAlignment = Enum.TextYAlignment.Bottom
 	
 	local infoLabel = card:WaitForChild("InfoLabel")
     local count = tonumber(fishData.Count) or 1
@@ -334,6 +389,9 @@ local function createFishCard(fishData, parent, isAquariumSide)
         infoLabel.Text = string.format("Monster  •  x%d", count)
     end
     infoLabel.TextTruncate = Enum.TextTruncate.AtEnd
+	infoLabel.Position = UDim2.new(0, 70, 0, 32)
+	infoLabel.Size = UDim2.new(1, -170, 0, 16)
+	infoLabel.TextYAlignment = Enum.TextYAlignment.Top
 	
 	createFishViewport(card, fishData.FishId)
 	
@@ -367,7 +425,6 @@ local function createFishCard(fishData, parent, isAquariumSide)
             actionBtn.MouseButton1Click:Connect(function()
                 if MonsterAquariumService then
                     MonsterAquariumService:RemoveMonsterFish(fishData.FishId, fishData.InstanceId)
-                    task.delay(0.3, refreshUI)
                 end
             end)
             actionBtn.MouseEnter:Connect(function()
@@ -384,7 +441,6 @@ local function createFishCard(fishData, parent, isAquariumSide)
             actionBtn.MouseButton1Click:Connect(function()
                 if MonsterAquariumService then
                     MonsterAquariumService:AddMonsterFish(fishData.FishId, fishData.InstanceId)
-                    task.delay(0.3, refreshUI)
                 end
             end)
             actionBtn.MouseEnter:Connect(function()
