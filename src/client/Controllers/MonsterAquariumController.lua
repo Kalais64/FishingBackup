@@ -242,6 +242,9 @@ log("Knit service connected (proximity prompts will setup regardless)")
 	local rightEmptyLabel = rightPanel:WaitForChild("EmptyLabel")
 	
 	-- Dynamically fix scrolling frame layout constraints to avoid cutoffs
+	leftScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+	rightScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+
 	if leftScroll:FindFirstChild("UIGridLayout") then
 		local grid = leftScroll.UIGridLayout
 		grid.CellSize = UDim2.new(1, 0, 0, 58)
@@ -255,14 +258,16 @@ log("Knit service connected (proximity prompts will setup regardless)")
 
 	-- Tambah padding di scroll frame agar card tidak terpotong di pinggir
 	local function addScrollPadding(scroll)
-		if not scroll:FindFirstChildOfClass("UIPadding") then
-			local pad = Instance.new("UIPadding")
-			pad.PaddingLeft = UDim.new(0, 6)
-			pad.PaddingRight = UDim.new(0, 6)
-			pad.PaddingTop = UDim.new(0, 6)
-			pad.PaddingBottom = UDim.new(0, 6)
-			pad.Parent = scroll
+		local existing = scroll:FindFirstChildOfClass("UIPadding")
+		if existing then
+			existing:Destroy()
 		end
+		local pad = Instance.new("UIPadding")
+		pad.PaddingLeft = UDim.new(0, 6)
+		pad.PaddingRight = UDim.new(0, 6)
+		pad.PaddingTop = UDim.new(0, 6)
+		pad.PaddingBottom = UDim.new(0, 6)
+		pad.Parent = scroll
 	end
 	addScrollPadding(leftScroll)
 	addScrollPadding(rightScroll)

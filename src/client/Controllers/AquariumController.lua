@@ -381,17 +381,34 @@ local rightEmptyLabel = rightPanel:WaitForChild("EmptyLabel")
 local upgradeBtn   = mainPanel:WaitForChild("UpgradeBtn")
 
 local function addScrollPadding(scroll)
-	if not scroll:FindFirstChildOfClass("UIPadding") then
-		local pad = Instance.new("UIPadding")
-		pad.PaddingLeft = UDim.new(0, 6)
-		pad.PaddingRight = UDim.new(0, 6)
-		pad.PaddingTop = UDim.new(0, 6)
-		pad.PaddingBottom = UDim.new(0, 6)
-		pad.Parent = scroll
+	local existing = scroll:FindFirstChildOfClass("UIPadding")
+	if existing then
+		existing:Destroy()
 	end
+	local pad = Instance.new("UIPadding")
+	pad.PaddingLeft = UDim.new(0, 6)
+	pad.PaddingRight = UDim.new(0, 6)
+	pad.PaddingTop = UDim.new(0, 6)
+	pad.PaddingBottom = UDim.new(0, 6)
+	pad.Parent = scroll
 end
 addScrollPadding(leftScroll)
 addScrollPadding(rightScroll)
+
+-- Dynamically fix scrolling frame layout constraints to avoid cutoffs and circular scale-dependencies
+leftScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+rightScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+
+local leftGrid = leftScroll:FindFirstChildOfClass("UIGridLayout")
+if leftGrid then
+	leftGrid.CellSize = UDim2.new(1, 0, 0, 58)
+	leftGrid.CellPadding = UDim2.new(0, 0, 0, 6)
+end
+
+local rightList = rightScroll:FindFirstChildOfClass("UIListLayout")
+if rightList then
+	rightList.Padding = UDim.new(0, 6)
+end
 
 -- Remove gradient from upgrade button and make text bright white as requested
 local upgradeGrad = upgradeBtn:FindFirstChildOfClass("UIGradient")
@@ -530,6 +547,8 @@ local function createFishCard(fishData, parent, isAquariumSide)
 	-- Clone template instead of dynamically generating
 	local card = fishCardTemplate:Clone()
 	card.Visible = true
+	card.Size = UDim2.new(1, 0, 0, 58)
+	card.AutomaticSize = Enum.AutomaticSize.None
 	card.Parent = parent
 
 	-- Set 2D Icon image directly from config
