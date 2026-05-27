@@ -44,46 +44,99 @@ local MAX_PREVIEW_LIFETIME = 300 -- 5 minutes max lifetime fallback
 local activeFloaters = {} -- { [floaterId] = { refCount = number, model = Instance } }
 local playerActiveFloater = {} -- { [player] = floaterId }
 
--- Helper: Find asset inside ServerAssets folder
+-- Helper: Find asset inside ServerAssets folder or fallback folders
 local function findAssetInServerAssets(assetType, assetId)
-	local current = ServerAssets
-	for part in string.gmatch(assetType, "[^/]+") do
-		current = current and current:FindFirstChild(part)
-	end
-	if not current then
-		warn("[ASSET PREVIEW SERVICE] Category folder not found in ServerAssets:", assetType)
-		return nil
-	end
-	local categoryFolder = current
+	local possibleFolders = {}
 
-	-- 1. Direct search
-	local direct = categoryFolder:FindFirstChild(assetId)
-	if direct then return direct end
+	-- 1. Search in ServerStorage.ServerAssets
+	if ServerAssets then
+		local current = ServerAssets
+		for part in string.gmatch(assetType, "[^/]+") do
+			current = current and current:FindFirstChild(part)
+		end
+		if current then table.insert(possibleFolders, current) end
+	end
 
-	-- 2. Case-insensitive / normalized search
-	local lowerId = assetId:lower():gsub("_", ""):gsub(" ", "")
-	for _, child in ipairs(categoryFolder:GetChildren()) do
-		local lowerChildName = child.Name:lower():gsub("_", ""):gsub(" ", "")
-		if lowerChildName == lowerId or lowerChildName == lowerId .. "rod" or lowerChildName == lowerId .. "boat" then
-			return child
+	-- 2. Search in ReplicatedStorage.FishingRods
+	local replicatedRodsFolder = ReplicatedStorage:FindFirstChild("FishingRods")
+	if replicatedRodsFolder then
+		local current = replicatedRodsFolder
+		for part in string.gmatch(assetType, "[^/]+") do
+			current = current and current:FindFirstChild(part)
+		end
+		if current then table.insert(possibleFolders, current) end
+	end
+
+	-- 3. Search in ReplicatedStorage.Assets.FishingRods
+	local replicatedAssets = ReplicatedStorage:FindFirstChild("Assets")
+	if replicatedAssets then
+		local replicatedRodsFolder2 = replicatedAssets:FindFirstChild("FishingRods")
+		if replicatedRodsFolder2 then
+			local current = replicatedRodsFolder2
+			for part in string.gmatch(assetType, "[^/]+") do
+				current = current and current:FindFirstChild(part)
+			end
+			if current then table.insert(possibleFolders, current) end
 		end
 	end
 
-	-- 3. Recursive search (for subfolders like rarity folders in FishModels)
-	for _, sub in ipairs(categoryFolder:GetChildren()) do
-		if sub:IsA("Folder") or sub:IsA("Model") then
-			local found = sub:FindFirstChild(assetId)
-			if not found then
-				-- Case-insensitive search inside subfolder
-				for _, child in ipairs(sub:GetChildren()) do
-					local lowerChildName = child.Name:lower():gsub("_", ""):gsub(" ", "")
-					if lowerChildName == lowerId then
-						found = child
-						break
+	-- 4. Search in workspace.FishingRods
+	local wsRodsFolder = workspace:FindFirstChild("FishingRods")
+	if wsRodsFolder then
+		local current = wsRodsFolder
+		for part in string.gmatch(assetType, "[^/]+") do
+			current = current and current:FindFirstChild(part)
+		end
+		if current then table.insert(possibleFolders, current) end
+	end
+
+	-- 5. If assetType is Rods, also check fallback ServerAssets.Asset.Rod_Use...
+	if assetType == "Rods" and ServerAssets then
+		local assetRodFolder = ServerAssets:FindFirstChild("Asset")
+			and ServerAssets.Asset:FindFirstChild("Rod_Use")
+			and ServerAssets.Asset.Rod_Use:FindFirstChild("Fishing_Rod")
+			and ServerAssets.Asset.Rod_Use.Fishing_Rod:FindFirstChild("Rod")
+		if assetRodFolder then
+			table.insert(possibleFolders, assetRodFolder)
+		end
+	end
+
+	if #possibleFolders == 0 then
+		warn("[ASSET PREVIEW SERVICE] Category folder not found for:", assetType)
+		return nil
+	end
+
+	local lowerId = assetId:lower():gsub("_", ""):gsub(" ", "")
+
+	for _, folder in ipairs(possibleFolders) do
+		-- 1. Direct search
+		local direct = folder:FindFirstChild(assetId)
+		if direct then return direct end
+
+		-- 2. Case-insensitive / normalized search
+		for _, child in ipairs(folder:GetChildren()) do
+			local lowerChildName = child.Name:lower():gsub("_", ""):gsub(" ", "")
+			if lowerChildName == lowerId or lowerChildName == lowerId .. "rod" or lowerChildName == lowerId .. "boat" then
+				return child
+			end
+		end
+
+		-- 3. Recursive search (for subfolders)
+		for _, sub in ipairs(folder:GetChildren()) do
+			if sub:IsA("Folder") or sub:IsA("Model") then
+				local found = sub:FindFirstChild(assetId)
+				if not found then
+					-- Case-insensitive search inside subfolder
+					for _, child in ipairs(sub:GetChildren()) do
+						local lowerChildName = child.Name:lower():gsub("_", ""):gsub(" ", "")
+						if lowerChildName == lowerId then
+							found = child
+							break
+						end
 					end
 				end
+				if found then return found end
 			end
-			if found then return found end
 		end
 	end
 

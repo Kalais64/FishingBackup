@@ -84,6 +84,7 @@ local function getHeightAboveGround(hrp)
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = { hrp.Parent }
+	params.IgnoreWater = false -- Treat water surface as ground to avoid deep sea swimming false positives
 	local result = workspace:Raycast(rayOrigin, rayDirection, params)
 	if result then
 		return SpatialRules.GetDistance(rayOrigin, result.Position)
@@ -147,6 +148,16 @@ function AntiCheatService:IsPlayerFlagged(player)
 	return false
 end
 
+-- Reset snapshoot posisi player (misalnya dipanggil sehabis teleportasi / spawn kapal)
+function AntiCheatService:ResetPositionTrack(player)
+	local data = playerData[player]
+	if data then
+		data.lastPos = nil
+		data.lastSampleTime = nil
+		data.flyTicks = 0
+	end
+end
+
 -- ─────────────────────────────────────────────────────────────────────────────
 -- LIFECYCLE
 -- ─────────────────────────────────────────────────────────────────────────────
@@ -184,7 +195,17 @@ function AntiCheatService:KnitStart()
 				if data.lastPos and data.lastSampleTime then
 					local dt = now - data.lastSampleTime
 					if dt > 0 then
-						local speed = SpatialRules.CalculateSpeed(currPos, data.lastPos, dt)
+						-- Gunakan horizontal-only speed check (XZ plane) untuk menghindari false positive saat jatuh/terjun bebas
+						local speed = SpatialRules.GetHorizontalDistance(currPos, data.lastPos) / dt
+						
+						if speed > MAX_VEHICLE_SPEED_CAP then
+							-- Terdeteksi pergerakan super instant (teleportasi sah atau lag spike parah)
+							-- Kita reset lastPos tanpa menambah strike
+							data.lastPos        = currPos
+							data.lastSampleTime = now
+							continue
+						end
+
 						local inVehicle = isInVehicle(player)
 						local speedLimit = inVehicle and getVehicleSpeedLimit(player) or MAX_GROUND_SPEED
 						if speed > speedLimit then
@@ -196,15 +217,25 @@ function AntiCheatService:KnitStart()
 
 				-- Fly hack check: deteksi ketinggian berlebihan di atas ground
 				if not isInVehicle(player) then
-					local height = getHeightAboveGround(hrp)
-					if height > FLY_HEIGHT_THRESHOLD then
-						data.flyTicks = (data.flyTicks or 0) + 1
-						if data.flyTicks >= FLY_TICK_LIMIT then
-							addStrike(player, string.format("fly_hack (%.0f studs above ground)", height))
+					local humanoid = char:FindFirstChildOfClass("Humanoid")
+					local isSwimming = false
+					if humanoid then
+						isSwimming = (humanoid:GetState() == Enum.HumanoidStateType.Swimming) or (humanoid.FloorMaterial == Enum.Material.Water)
+					end
+
+					if isSwimming then
+						data.flyTicks = 0
+					else
+						local height = getHeightAboveGround(hrp)
+						if height > FLY_HEIGHT_THRESHOLD then
+							data.flyTicks = (data.flyTicks or 0) + 1
+							if data.flyTicks >= FLY_TICK_LIMIT then
+								addStrike(player, string.format("fly_hack (%.0f studs above ground)", height))
+								data.flyTicks = 0
+							end
+						else
 							data.flyTicks = 0
 						end
-					else
-						data.flyTicks = 0
 					end
 				end
 

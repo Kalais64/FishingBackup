@@ -554,7 +554,7 @@ end
 
 local function clearContent()
 	for _, child in ipairs(contentFrame:GetChildren()) do
-		if child:IsA("Frame") then
+		if child:IsA("GuiObject") then
 			child:Destroy()
 		end
 	end

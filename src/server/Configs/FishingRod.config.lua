@@ -790,7 +790,7 @@ function FishingRodConfig.GetRodLuck(rodName)
 	local rodConfig = FishingRodConfig.Rods[rodName]
 	if rodConfig then
 		if rodConfig.LuckBonus then return rodConfig.LuckBonus end
-		return FishingRodConfig.RodLuckByRarity[rodConfig.Rarity] or 0
+		return (rodConfig.Rarity and FishingRodConfig.RodLuckByRarity and FishingRodConfig.RodLuckByRarity[rodConfig.Rarity]) or 0
 	end
 	return 0
 end

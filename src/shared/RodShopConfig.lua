@@ -38,73 +38,94 @@ function RodShopConfig.GetDefaultFloaterId()
     return FishingRodConfig.DefaultFloater or "Floater_Doll"
 end
 
+-- SMART SEARCH: Find rod in folder by rodId (handles legacy format, space, underscores, Tool vs Model)
 function RodShopConfig.FindRodInFolder(rodsFolder, rodId)
-    if not rodsFolder then return nil end
+	if not rodsFolder then return nil end
 
-    -- Normalize search target
-    local lowerId = rodId:lower():gsub("_", ""):gsub(" ", "")
-    
-    -- Helper to check if a child is a valid template (can be Tool or Model)
-    local function isValidTemplate(child)
-        return child and (child:IsA("Tool") or child:IsA("Model"))
-    end
+	local function isValidAsset(child)
+		return child and (child:IsA("Tool") or child:IsA("Model"))
+	end
 
-    -- 1. Try direct match first (exact)
-    local rod = rodsFolder:FindFirstChild(rodId)
-    if rod and isValidTemplate(rod) then
-        return rod
-    end
+	-- 1. Try direct match first
+	local rod = rodsFolder:FindFirstChild(rodId)
+	if isValidAsset(rod) then
+		return rod
+	end
 
-    -- 2. Try display name direct match
-    local rodConfig = RodShopConfig.GetRodById(rodId)
-    if rodConfig and rodConfig.DisplayName then
-        rod = rodsFolder:FindFirstChild(rodConfig.DisplayName)
-        if rod and isValidTemplate(rod) then
-            return rod
-        end
-    end
+	-- 2. Build base names to test
+	local baseNames = { rodId }
+	
+	local cleanId = rodId:gsub("^FishingRod_", ""):gsub("Rod$", ""):gsub("rod$", "")
+	if cleanId ~= rodId and cleanId ~= "" then
+		table.insert(baseNames, cleanId)
+	end
 
-    -- 3. Case-insensitive / normalized search of all children
-    for _, child in ipairs(rodsFolder:GetChildren()) do
-        if isValidTemplate(child) then
-            local lowerChildName = child.Name:lower():gsub("_", ""):gsub(" ", "")
-            
-            -- Generate variations for target lowerId
-            -- If rodId contains "FishingRod_" or similar, check clean base name
-            local cleanLowerId = lowerId
-            if lowerId:find("^fishingrod") then
-                cleanLowerId = lowerId:gsub("^fishingrod", ""):gsub("^[^%w]+", "")
-            end
-            
-            -- Clean up the child name from prefix
-            local cleanLowerChildName = lowerChildName
-            if lowerChildName:find("^fishingrod") then
-                cleanLowerChildName = lowerChildName:gsub("^fishingrod", ""):gsub("^[^%w]+", "")
-            end
+	local rodConfig = RodShopConfig.GetRodById(rodId)
+	if rodConfig and rodConfig.DisplayName then
+		local displayName = rodConfig.DisplayName
+		table.insert(baseNames, displayName)
+		
+		local cleanDisplay = displayName:gsub("Rod$", ""):gsub("rod$", ""):gsub("%s+$", "")
+		if cleanDisplay ~= displayName and cleanDisplay ~= "" then
+			table.insert(baseNames, cleanDisplay)
+		end
+	end
 
-            -- Strip "rod" suffix from both for a base comparison
-            local baseLowerId = cleanLowerId
-            if cleanLowerId:match("rod$") then
-                baseLowerId = cleanLowerId:gsub("rod$", "")
-            end
+	-- 3. Generate all name permutations
+	local nameMap = {}
+	local possibleNames = {}
 
-            local baseLowerChildName = cleanLowerChildName
-            if cleanLowerChildName:match("rod$") then
-                baseLowerChildName = cleanLowerChildName:gsub("rod$", "")
-            end
+	local function addName(name)
+		if not name or name == "" then return end
+		if not nameMap[name] then
+			nameMap[name] = true
+			table.insert(possibleNames, name)
+		end
+	end
 
-            if cleanLowerChildName == cleanLowerId 
-                or cleanLowerChildName == cleanLowerId .. "rod"
-                or cleanLowerChildName .. "rod" == cleanLowerId
-                or baseLowerChildName == baseLowerId
-                or lowerChildName == lowerId
-            then
-                return child
-            end
-        end
-    end
+	for _, base in ipairs(baseNames) do
+		addName(base)
+		addName(base .. "Rod")
+		addName(base .. " Rod")
+		addName(base .. "_Rod")
+		addName("FishingRod_" .. base)
+		addName("FishingRod_" .. base .. "Rod")
+		addName("FishingRod_" .. base .. " Rod")
+		addName("FishingRod_" .. base .. "_Rod")
+		
+		local compressed = base:gsub("%s+", "")
+		addName(compressed)
+		addName("FishingRod_" .. compressed)
+		
+		local underscored = base:gsub("%s+", "_")
+		addName(underscored)
+		addName("FishingRod_" .. underscored)
+	end
 
-    return nil
+	-- 4. Try each possible name in order of generation
+	for _, name in ipairs(possibleNames) do
+		rod = rodsFolder:FindFirstChild(name)
+		if isValidAsset(rod) then
+			return rod
+		end
+	end
+
+	-- 5. Case-insensitive exact or substring match in the folder's children as a final fallback
+	local lowerFid = rodId:lower():gsub("_", ""):gsub(" ", "")
+	for _, child in ipairs(rodsFolder:GetChildren()) do
+		if isValidAsset(child) then
+			local lowerChildName = child.Name:lower():gsub("_", ""):gsub(" ", "")
+			if lowerChildName == lowerFid 
+				or lowerChildName == lowerFid .. "rod" 
+				or lowerChildName == "fishingrod" .. lowerFid 
+				or lowerChildName == "fishingrod" .. lowerFid .. "rod" 
+			then
+				return child
+			end
+		end
+	end
+
+	return nil
 end
 
 return RodShopConfig

@@ -79,6 +79,7 @@ local equipmentData = {
 }
 
 local updateDisplay -- Forward declaration
+local buttonConnections = {}
 
 -- Colors (SAME AS SHOP / INVENTORY STYLE)
 local COLORS = {
@@ -165,17 +166,127 @@ local lastCardTemplate = templatesFolder:FindFirstChild("LastCardTemplate")
 
 
 
+local function setupRodViewport(container, rodId)
+	local thumbnail = container:FindFirstChild("Thumbnail") or container:FindFirstChild("Icon") or container:FindFirstChild("FishImage")
+	if thumbnail then
+		thumbnail.Visible = false
+	end
+
+	local oldVpf = container:FindFirstChild("RodViewport")
+	if oldVpf then
+		oldVpf:Destroy()
+	end
+
+	local vpf = Instance.new("ViewportFrame")
+	vpf.Name = "RodViewport"
+	vpf.Size = UDim2.new(1, 0, 1, 0)
+	vpf.Position = UDim2.new(0, 0, 0, 0)
+	vpf.BackgroundTransparency = 1
+	vpf.ZIndex = (thumbnail and thumbnail.ZIndex) or 10
+	vpf.Parent = container
+
+	task.spawn(function()
+		local AssetPreviewService = Knit.GetService("AssetPreviewService")
+		if not AssetPreviewService then return end
+
+		local previewModel = AssetPreviewService:RequestPreview("Rods", rodId)
+		if not previewModel then return end
+
+		if not vpf or not vpf.Parent then
+			AssetPreviewService:ReleasePreview(rodId)
+			return
+		end
+
+		local modelClone = previewModel:Clone()
+		
+		task.spawn(function()
+			AssetPreviewService:ReleasePreview(rodId)
+		end)
+
+		for _, part in ipairs(modelClone:GetDescendants()) do
+			if part:IsA("BasePart") then
+				part.Anchored = true
+				part.CanCollide = false
+				part.CanTouch = false
+				part.CanQuery = false
+			end
+		end
+
+		local tiltRotation = CFrame.Angles(math.rad(15), math.rad(-45), math.rad(45))
+		
+		local currentCF, size = modelClone:GetBoundingBox()
+		modelClone:PivotTo(tiltRotation * (currentCF - currentCF.Position))
+		
+		local newCF, newSize = modelClone:GetBoundingBox()
+		local maxDim = math.max(newSize.X, newSize.Y, newSize.Z)
+
+		local camera = Instance.new("Camera")
+		camera.CameraType = Enum.CameraType.Scriptable
+		camera.FieldOfView = 35
+		
+		local fov = camera.FieldOfView
+		local distance = (maxDim / 2) / math.tan(math.rad(fov / 2))
+		
+		camera.CFrame = CFrame.new(newCF.Position + Vector3.new(0, 0, distance * 1.15), newCF.Position)
+		camera.Parent = vpf
+		vpf.CurrentCamera = camera
+		
+		modelClone.Parent = vpf
+
+		local lightPart = Instance.new("Part")
+		lightPart.Size = Vector3.new(0.1, 0.1, 0.1)
+		lightPart.Transparency = 1
+		lightPart.CanCollide = false
+		lightPart.CanTouch = false
+		lightPart.CanQuery = false
+		lightPart.Anchored = true
+		lightPart.CFrame = camera.CFrame * CFrame.new(maxDim, maxDim, 0)
+		lightPart.Parent = vpf
+
+		local light = Instance.new("PointLight")
+		light.Color = Color3.fromRGB(255, 255, 255)
+		light.Brightness = 2.8
+		light.Range = maxDim * 5
+		light.Parent = lightPart
+
+		local fillLightPart = Instance.new("Part")
+		fillLightPart.Size = Vector3.new(0.1, 0.1, 0.1)
+		fillLightPart.Transparency = 1
+		fillLightPart.CanCollide = false
+		fillLightPart.CanTouch = false
+		fillLightPart.CanQuery = false
+		fillLightPart.Anchored = true
+		fillLightPart.CFrame = camera.CFrame * CFrame.new(-maxDim, -maxDim, 0)
+		fillLightPart.Parent = vpf
+
+		local fillLight = Instance.new("PointLight")
+		fillLight.Color = Color3.fromRGB(150, 200, 255)
+		fillLight.Brightness = 1.2
+		fillLight.Range = maxDim * 5
+		fillLight.Parent = fillLightPart
+
+		vpf.Ambient = Color3.fromRGB(140, 140, 140)
+	end)
+end
+
 -- ITEM CARD CREATION (ADAPTIVE)
 
-local function createRodCard(rodId, isEquipped)
+local function createRodCard(rodId, isEquipped, index)
 	local rodConfig = RodShopConfig.GetRodById(rodId)
 	if not rodConfig then return nil end
 	
 	local isActuallyHeld = isRodHeld(rodId)
 	
-	local card = rodCardTemplate:Clone()
+	local cardName = "RodCard_" .. rodId
+	local card = contentFrame:FindFirstChild(cardName)
+	local isNew = false
+	if not card then
+		card = rodCardTemplate:Clone()
+		card.Name = cardName
+		isNew = true
+	end
 	card.Visible = true
-	card.Name = "RodCard_" .. rodId
+	card.LayoutOrder = index or 0
 	
 	local bottom = card:FindFirstChild("BottomContainer") or card
 	local imgContainer = card:FindFirstChild("ImageContainer") or card
@@ -188,9 +299,28 @@ local function createRodCard(rodId, isEquipped)
 	local luckyBadge = bottom:FindFirstChild("LuckyBadge") or bottom:FindFirstChild("LuckBadge") or card:FindFirstChild("LuckBadge")
 	local actionButton = bottom:FindFirstChild("ActionButton") or card:FindFirstChild("ActionButton")
 	
-	if thumbnail then
-		thumbnail.Image = rodConfig.Thumbnail or ""
+	local rawRodCfg = FishingRodConfig.Rods[rodId]
+	local hasImage = rawRodCfg and rawRodCfg.ImageID and rawRodCfg.ImageID ~= ""
+
+	local hasViewport = imgContainer and imgContainer:FindFirstChild("RodViewport")
+	if isNew or (not hasViewport and not hasImage) then
+		if imgContainer then
+			local oldVpf = imgContainer:FindFirstChild("RodViewport")
+			if oldVpf then oldVpf:Destroy() end
+		end
+
+		if hasImage then
+			if thumbnail then
+				thumbnail.Visible = true
+				thumbnail.Image = rodConfig.Thumbnail or ""
+			end
+		else
+			if imgContainer then
+				setupRodViewport(imgContainer, rodId)
+			end
+		end
 	end
+
 	if equippedBadge then
 		equippedBadge.Visible = isActuallyHeld
 	end
@@ -218,7 +348,7 @@ local function createRodCard(rodId, isEquipped)
 	end
 	
 	-- Luck Badge
-	local rodLuck = rodConfig.LuckBonus or FishingRodConfig.RodLuckByRarity[rodConfig.Rarity] or 0
+	local rodLuck = rodConfig.LuckBonus or (rodConfig.Rarity and FishingRodConfig.RodLuckByRarity and FishingRodConfig.RodLuckByRarity[rodConfig.Rarity]) or 0
 	
 	if luckyBadge then
 		local luckLabel = luckyBadge:FindFirstChild("LuckLabel") or luckyBadge:FindFirstChild("LuckyLabel")
@@ -233,7 +363,12 @@ local function createRodCard(rodId, isEquipped)
 			buttonLabel.Text = isActuallyHeld and "Unequip" or "Equip"
 		end
 		
-		actionButton.MouseButton1Click:Connect(function()
+		if buttonConnections[actionButton] then
+			buttonConnections[actionButton]:Disconnect()
+			buttonConnections[actionButton] = nil
+		end
+
+		buttonConnections[actionButton] = actionButton.MouseButton1Click:Connect(function()
 			if isActuallyHeld then
 				-- Optimistic local update
 				equipmentData.EquippedRod = ""
@@ -252,13 +387,20 @@ local function createRodCard(rodId, isEquipped)
 	return card
 end
 
-local function createFloaterCard(floaterId, isEquipped)
+local function createFloaterCard(floaterId, isEquipped, index)
 	local floaterConfig = RodShopConfig.GetFloaterById(floaterId)
 	if not floaterConfig then return nil end
 	
-	local card = floaterCardTemplate:Clone()
+	local cardName = "FloaterCard_" .. floaterId
+	local card = contentFrame:FindFirstChild(cardName)
+	local isNew = false
+	if not card then
+		card = floaterCardTemplate:Clone()
+		card.Name = cardName
+		isNew = true
+	end
 	card.Visible = true
-	card.Name = "FloaterCard_" .. floaterId
+	card.LayoutOrder = index or 0
 	
 	local bottom = card:FindFirstChild("BottomContainer") or card
 	local imgContainer = card:FindFirstChild("ImageContainer") or card
@@ -270,7 +412,7 @@ local function createFloaterCard(floaterId, isEquipped)
 	local luckyBadge = bottom:FindFirstChild("LuckyBadge") or bottom:FindFirstChild("LuckBadge") or card:FindFirstChild("LuckBadge")
 	local actionButton = bottom:FindFirstChild("ActionButton") or card:FindFirstChild("ActionButton")
 	
-	if thumbnail then
+	if isNew and thumbnail then
 		thumbnail.Image = floaterConfig.Thumbnail or ""
 	end
 	if equippedBadge then
@@ -300,12 +442,21 @@ local function createFloaterCard(floaterId, isEquipped)
 			if buttonLabel then
 				buttonLabel.Text = "Equipped"
 			end
+			if buttonConnections[actionButton] then
+				buttonConnections[actionButton]:Disconnect()
+				buttonConnections[actionButton] = nil
+			end
 		else
 			if buttonLabel then
 				buttonLabel.Text = "Equip"
 			end
 			
-			actionButton.MouseButton1Click:Connect(function()
+			if buttonConnections[actionButton] then
+				buttonConnections[actionButton]:Disconnect()
+				buttonConnections[actionButton] = nil
+			end
+
+			buttonConnections[actionButton] = actionButton.MouseButton1Click:Connect(function()
 				-- Optimistic local update
 				equipmentData.EquippedFloater = floaterId
 				updateDisplay()
@@ -320,21 +471,16 @@ end
 
 -- DATA FUNCTIONS
 
-local function clearContent()
-	for _, child in ipairs(contentFrame:GetChildren()) do
-		if child:IsA("Frame") then
-			child:Destroy()
-		end
-	end
-end
-
 updateDisplay = function()
-	clearContent()
+	local activeCardNames = {}
 	
 	if currentTab == "Rods" then
-		for _, rodId in ipairs(equipmentData.OwnedRods or {}) do
+		for idx, rodId in ipairs(equipmentData.OwnedRods or {}) do
 			local isEquipped = (equipmentData.EquippedRod == rodId)
-			createRodCard(rodId, isEquipped)
+			local card = createRodCard(rodId, isEquipped, idx)
+			if card then
+				activeCardNames[card.Name] = true
+			end
 		end
 		
 		-- equipped info
@@ -347,15 +493,18 @@ updateDisplay = function()
 			else
 				formattedCapacity = string.format("%.0f kg", rodPower)
 			end
-			local rodLuck = equippedRodConfig.LuckBonus or FishingRodConfig.RodLuckByRarity[equippedRodConfig.Rarity] or 0
+			local rodLuck = equippedRodConfig.LuckBonus or (equippedRodConfig.Rarity and FishingRodConfig.RodLuckByRarity and FishingRodConfig.RodLuckByRarity[equippedRodConfig.Rarity]) or 0
 			equippedLabel.Text = string.format("🎣 Equipped Rod: %s (⚖️ %s | 🍀 +%d%%)", equippedRodConfig.DisplayName, formattedCapacity, rodLuck)
 		else
 			equippedLabel.Text = "🎣 No Rod Equipped"
 		end
 	else
-		for _, floaterId in ipairs(equipmentData.OwnedFloaters or {}) do
+		for idx, floaterId in ipairs(equipmentData.OwnedFloaters or {}) do
 			local isEquipped = (equipmentData.EquippedFloater == floaterId)
-			createFloaterCard(floaterId, isEquipped)
+			local card = createFloaterCard(floaterId, isEquipped, idx)
+			if card then
+				activeCardNames[card.Name] = true
+			end
 		end
 		
 		-- equipped info
@@ -368,11 +517,25 @@ updateDisplay = function()
 		end
 	end
 
+	-- Destroy any card in contentFrame that was NOT reused in this update
+	for _, child in ipairs(contentFrame:GetChildren()) do
+		if child:IsA("GuiObject") and child.Name ~= "LastCardTemplate" then
+			if not activeCardNames[child.Name] then
+				child:Destroy()
+			end
+		end
+	end
+
 	-- Clone LastCardTemplate exactly 1 time to bottom of contentFrame as a spacing/divider
-	if lastCardTemplate then
-		local spacer = lastCardTemplate:Clone()
+	local spacer = contentFrame:FindFirstChild("LastCardSpacer")
+	if not spacer and lastCardTemplate then
+		spacer = lastCardTemplate:Clone()
+		spacer.Name = "LastCardSpacer"
 		spacer.Visible = true
 		spacer.Parent = contentFrame
+	end
+	if spacer then
+		spacer.LayoutOrder = 999999 -- Always at the very end
 	end
 end
 

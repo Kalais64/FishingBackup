@@ -70,6 +70,7 @@ local equipmentChangedEvent = remoteFolder:WaitForChild("EquipmentChanged", 5)
 -- State
 local currentTab = "Rods"
 local shopData = nil
+local buttonConnections = {}
 
 -- Colors for dynamic elements (house style matching EquipmentGUI)
 local COLORS = {
@@ -179,26 +180,152 @@ local function findRodTool(rodId)
 	return nil
 end
 
+local function setupRodViewport(container, rodId)
+	local thumbnail = container:FindFirstChild("Thumbnail") or container:FindFirstChild("Icon") or container:FindFirstChild("FishImage")
+	if thumbnail then
+		thumbnail.Visible = false
+	end
+
+	local oldVpf = container:FindFirstChild("RodViewport")
+	if oldVpf then
+		oldVpf:Destroy()
+	end
+
+	local vpf = Instance.new("ViewportFrame")
+	vpf.Name = "RodViewport"
+	vpf.Size = UDim2.new(1, 0, 1, 0)
+	vpf.Position = UDim2.new(0, 0, 0, 0)
+	vpf.BackgroundTransparency = 1
+	vpf.ZIndex = (thumbnail and thumbnail.ZIndex) or 10
+	vpf.Parent = container
+
+	task.spawn(function()
+		local AssetPreviewService = Knit.GetService("AssetPreviewService")
+		if not AssetPreviewService then return end
+
+		local previewModel = AssetPreviewService:RequestPreview("Rods", rodId)
+		if not previewModel then return end
+
+		if not vpf or not vpf.Parent then
+			AssetPreviewService:ReleasePreview(rodId)
+			return
+		end
+
+		local modelClone = previewModel:Clone()
+		
+		task.spawn(function()
+			AssetPreviewService:ReleasePreview(rodId)
+		end)
+
+		for _, part in ipairs(modelClone:GetDescendants()) do
+			if part:IsA("BasePart") then
+				part.Anchored = true
+				part.CanCollide = false
+				part.CanTouch = false
+				part.CanQuery = false
+			end
+		end
+
+		local tiltRotation = CFrame.Angles(math.rad(15), math.rad(-45), math.rad(45))
+		
+		local currentCF, size = modelClone:GetBoundingBox()
+		modelClone:PivotTo(tiltRotation * (currentCF - currentCF.Position))
+		
+		local newCF, newSize = modelClone:GetBoundingBox()
+		local maxDim = math.max(newSize.X, newSize.Y, newSize.Z)
+
+		local camera = Instance.new("Camera")
+		camera.CameraType = Enum.CameraType.Scriptable
+		camera.FieldOfView = 35
+		
+		local fov = camera.FieldOfView
+		local distance = (maxDim / 2) / math.tan(math.rad(fov / 2))
+		
+		camera.CFrame = CFrame.new(newCF.Position + Vector3.new(0, 0, distance * 1.15), newCF.Position)
+		camera.Parent = vpf
+		vpf.CurrentCamera = camera
+		
+		modelClone.Parent = vpf
+
+		local lightPart = Instance.new("Part")
+		lightPart.Size = Vector3.new(0.1, 0.1, 0.1)
+		lightPart.Transparency = 1
+		lightPart.CanCollide = false
+		lightPart.CanTouch = false
+		lightPart.CanQuery = false
+		lightPart.Anchored = true
+		lightPart.CFrame = camera.CFrame * CFrame.new(maxDim, maxDim, 0)
+		lightPart.Parent = vpf
+
+		local light = Instance.new("PointLight")
+		light.Color = Color3.fromRGB(255, 255, 255)
+		light.Brightness = 2.8
+		light.Range = maxDim * 5
+		light.Parent = lightPart
+
+		local fillLightPart = Instance.new("Part")
+		fillLightPart.Size = Vector3.new(0.1, 0.1, 0.1)
+		fillLightPart.Transparency = 1
+		fillLightPart.CanCollide = false
+		fillLightPart.CanTouch = false
+		fillLightPart.CanQuery = false
+		fillLightPart.Anchored = true
+		fillLightPart.CFrame = camera.CFrame * CFrame.new(-maxDim, -maxDim, 0)
+		fillLightPart.Parent = vpf
+
+		local fillLight = Instance.new("PointLight")
+		fillLight.Color = Color3.fromRGB(150, 200, 255)
+		fillLight.Brightness = 1.2
+		fillLight.Range = maxDim * 5
+		fillLight.Parent = fillLightPart
+
+		vpf.Ambient = Color3.fromRGB(140, 140, 140)
+	end)
+end
+
 -- ITEM CREATION (USING TEMPLATES)
 
 local function createRodItem(rodData, isOwned, isEquipped, index)
 	local isActuallyHeld = isRodHeld(rodData.RodId)
 	local rarityColor = getRarityColor(rodData.Rarity)
 
-	local rodCard = rodCardTemplate:Clone()
-	rodCard.Name = "RodCard_" .. rodData.RodId
+	local cardName = "RodCard_" .. rodData.RodId
+	local rodCard = contentFrame:FindFirstChild(cardName)
+	local isNew = false
+	if not rodCard then
+		rodCard = rodCardTemplate:Clone()
+		rodCard.Name = cardName
+		isNew = true
+	end
 	rodCard.Visible = true
 	rodCard.LayoutOrder = index or 0
-	rodCard.Parent = contentFrame
 
 	local imgContainer = rodCard:FindFirstChild("ImageContainer")
 	local bottom = rodCard:FindFirstChild("BottomContainer")
 
-	-- Use 2D thumbnail
-	local thumbnail = imgContainer and imgContainer:FindFirstChild("Thumbnail")
-	if thumbnail then
-		thumbnail.Visible = true
-		thumbnail.Image = rodData.Thumbnail or ""
+	local rodId = rodData.RodId
+	local rawRodCfg = FishingRodConfig.Rods[rodId]
+	local hasImage = rawRodCfg and rawRodCfg.ImageID and rawRodCfg.ImageID ~= ""
+
+	-- Only setup the viewport if the card is newly created or missing the viewport/thumbnail
+	local hasViewport = imgContainer and imgContainer:FindFirstChild("RodViewport")
+	if isNew or (not hasViewport and not hasImage) then
+		local thumbnail = imgContainer and imgContainer:FindFirstChild("Thumbnail")
+		if imgContainer then
+			local oldVpf = imgContainer:FindFirstChild("RodViewport")
+			if oldVpf then oldVpf:Destroy() end
+		end
+
+		if hasImage then
+			if thumbnail then
+				thumbnail.Visible = true
+				thumbnail.Image = rodData.Thumbnail or ""
+			end
+		else
+			if imgContainer then
+				setupRodViewport(imgContainer, rodId)
+			end
+		end
 	end
 
 	local equippedBadge = imgContainer and imgContainer:FindFirstChild("EquippedBadge")
@@ -246,7 +373,7 @@ local function createRodItem(rodData, isOwned, isEquipped, index)
 	if luckBadge then
 		local luckLabel = luckBadge:FindFirstChild("LuckLabel") or luckBadge:FindFirstChild("LuckyLabel")
 		if luckLabel then
-			local rodLuck = rodData.LuckBonus or FishingRodConfig.RodLuckByRarity[rodData.Rarity] or 0
+			local rodLuck = rodData.LuckBonus or (rodData.Rarity and FishingRodConfig.RodLuckByRarity and FishingRodConfig.RodLuckByRarity[rodData.Rarity]) or 0
 			luckLabel.Text = "🍀 LUCK +" .. rodLuck .. "%"
 
 			local lkColor = COLORS.Success
@@ -283,8 +410,13 @@ local function createRodItem(rodData, isOwned, isEquipped, index)
 			actionBtn.Text = btnTxt
 		end
 
+		if buttonConnections[actionBtn] then
+			buttonConnections[actionBtn]:Disconnect()
+			buttonConnections[actionBtn] = nil
+		end
+
 		if isOwned then
-			actionBtn.MouseButton1Click:Connect(function()
+			buttonConnections[actionBtn] = actionBtn.MouseButton1Click:Connect(function()
 				if isActuallyHeld then
 					if shopData then
 						shopData.EquippedRod = ""
@@ -300,7 +432,7 @@ local function createRodItem(rodData, isOwned, isEquipped, index)
 				end
 			end)
 		else
-			actionBtn.MouseButton1Click:Connect(function()
+			buttonConnections[actionBtn] = actionBtn.MouseButton1Click:Connect(function()
 				buyRodEvent:FireServer(rodData.RodId)
 				task.wait(0.5)
 				fetchShopData()
@@ -308,23 +440,31 @@ local function createRodItem(rodData, isOwned, isEquipped, index)
 		end
 	end
 
+	rodCard.Parent = contentFrame
 	return rodCard
 end
 
 local function createFloaterItem(floaterData, isOwned, isEquipped, index)
-	local floaterCard = floaterCardTemplate:Clone()
-	floaterCard.Name = "FloaterCard_" .. floaterData.FloaterId
+	local cardName = "FloaterCard_" .. floaterData.FloaterId
+	local floaterCard = contentFrame:FindFirstChild(cardName)
+	local isNew = false
+	if not floaterCard then
+		floaterCard = floaterCardTemplate:Clone()
+		floaterCard.Name = cardName
+		isNew = true
+	end
 	floaterCard.Visible = true
 	floaterCard.LayoutOrder = index or 0
-	floaterCard.Parent = contentFrame
 	
 	local rarityColor = getRarityColor(floaterData.Rarity)
 	local imgContainer = floaterCard:FindFirstChild("ImageContainer")
 	local bottom = floaterCard:FindFirstChild("BottomContainer")
 
-	local thumbnailImage = imgContainer and (imgContainer:FindFirstChild("Thumbnail") or imgContainer:FindFirstChild("ThumbnailImage"))
-	if thumbnailImage then
-		thumbnailImage.Image = floaterData.Thumbnail or ""
+	if isNew then
+		local thumbnailImage = imgContainer and (imgContainer:FindFirstChild("Thumbnail") or imgContainer:FindFirstChild("ThumbnailImage"))
+		if thumbnailImage then
+			thumbnailImage.Image = floaterData.Thumbnail or ""
+		end
 	end
 	
 	local equippedBadge = imgContainer and imgContainer:FindFirstChild("EquippedBadge")
@@ -390,10 +530,15 @@ local function createFloaterItem(floaterData, isOwned, isEquipped, index)
 			end
 		end
 		
+		if buttonConnections[actionButton] then
+			buttonConnections[actionButton]:Disconnect()
+			buttonConnections[actionButton] = nil
+		end
+
 		if isEquipped then
 			-- No click handler
 		elseif isOwned then
-			actionButton.MouseButton1Click:Connect(function()
+			buttonConnections[actionButton] = actionButton.MouseButton1Click:Connect(function()
 				if shopData then
 					shopData.EquippedFloater = floaterData.FloaterId
 					updateShopDisplay()
@@ -401,7 +546,7 @@ local function createFloaterItem(floaterData, isOwned, isEquipped, index)
 				equipFloaterEvent:FireServer(floaterData.FloaterId)
 			end)
 		else
-			actionButton.MouseButton1Click:Connect(function()
+			buttonConnections[actionButton] = actionButton.MouseButton1Click:Connect(function()
 				buyFloaterEvent:FireServer(floaterData.FloaterId)
 				task.wait(0.5)
 				fetchShopData()
@@ -409,6 +554,7 @@ local function createFloaterItem(floaterData, isOwned, isEquipped, index)
 		end
 	end
 	
+	floaterCard.Parent = contentFrame
 	return floaterCard
 end
 
@@ -421,18 +567,16 @@ updateShopDisplay = function()
 		moneyAmountLabel.Text = formatMoney(shopData.Money or 0)
 	end
 	
-	-- Clear existing cards
-	for _, child in ipairs(contentFrame:GetChildren()) do
-		if child:IsA("Frame") then
-			child:Destroy()
-		end
-	end
+	local activeCardNames = {}
 	
 	if currentTab == "Rods" then
 		for idx, rodData in ipairs(RodShopConfig.Rods) do
 			local isOwned = table.find(shopData.OwnedRods or {}, rodData.RodId) ~= nil
 			local isEquipped = shopData.EquippedRod == rodData.RodId
-			createRodItem(rodData, isOwned, isEquipped, idx)
+			local card = createRodItem(rodData, isOwned, isEquipped, idx)
+			if card then
+				activeCardNames[card.Name] = true
+			end
 		end
 		
 		-- Equipped info
@@ -445,7 +589,7 @@ updateShopDisplay = function()
 			else
 				formattedCapacity = string.format("%.0f kg", rodPower)
 			end
-			local rodLuck = equippedRodConfig.LuckBonus or FishingRodConfig.RodLuckByRarity[equippedRodConfig.Rarity] or 0
+			local rodLuck = equippedRodConfig.LuckBonus or (equippedRodConfig.Rarity and FishingRodConfig.RodLuckByRarity and FishingRodConfig.RodLuckByRarity[equippedRodConfig.Rarity]) or 0
 			equippedLabel.Text = string.format("🎣 Equipped Rod: %s (⚖️ %s | 🍀 +%d%%)", equippedRodConfig.DisplayName, formattedCapacity, rodLuck)
 		else
 			equippedLabel.Text = "🎣 No Rod Equipped"
@@ -454,7 +598,10 @@ updateShopDisplay = function()
 		for idx, floaterData in ipairs(RodShopConfig.Floaters) do
 			local isOwned = table.find(shopData.OwnedFloaters or {}, floaterData.FloaterId) ~= nil
 			local isEquipped = shopData.EquippedFloater == floaterData.FloaterId
-			createFloaterItem(floaterData, isOwned, isEquipped, idx)
+			local card = createFloaterItem(floaterData, isOwned, isEquipped, idx)
+			if card then
+				activeCardNames[card.Name] = true
+			end
 		end
 		
 		-- Equipped info
@@ -466,12 +613,26 @@ updateShopDisplay = function()
 			equippedLabel.Text = "🎈 No Floater Equipped"
 		end
 	end
+
+	-- Destroy any card in contentFrame that was NOT reused in this update
+	for _, child in ipairs(contentFrame:GetChildren()) do
+		if child:IsA("GuiObject") and child.Name ~= "LastCardTemplate" then
+			if not activeCardNames[child.Name] then
+				child:Destroy()
+			end
+		end
+	end
 	
 	-- Clone LastCardTemplate exactly 1 time to bottom of contentFrame as a spacing/divider
-	if lastCardTemplate then
-		local spacer = lastCardTemplate:Clone()
+	local spacer = contentFrame:FindFirstChild("LastCardSpacer")
+	if not spacer and lastCardTemplate then
+		spacer = lastCardTemplate:Clone()
+		spacer.Name = "LastCardSpacer"
 		spacer.Visible = true
 		spacer.Parent = contentFrame
+	end
+	if spacer then
+		spacer.LayoutOrder = 999999 -- Always at the very end
 	end
 end
 

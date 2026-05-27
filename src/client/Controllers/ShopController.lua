@@ -464,7 +464,7 @@ if aurasSlot then
 	aurasSlot.Parent = playerGui
 end
 for _, child in ipairs(aurasScroll:GetChildren()) do
-	if child:IsA("Frame") and child ~= aurasSlot then
+	if child:IsA("GuiObject") and child ~= aurasSlot then
 		child:Destroy()
 	end
 end
@@ -555,7 +555,7 @@ if toolSlot then
 	toolSlot.Parent = playerGui
 end
 for _, child in ipairs(toolsScroll:GetChildren()) do
-	if child:IsA("Frame") and child ~= toolSlot then
+	if child:IsA("GuiObject") and child ~= toolSlot then
 		child:Destroy()
 	end
 end
@@ -594,7 +594,7 @@ if gamepassSlot then
 	gamepassSlot.Parent = playerGui
 end
 for _, child in ipairs(gamepassScroll:GetChildren()) do
-	if child:IsA("Frame") and child ~= gamepassSlot then
+	if child:IsA("GuiObject") and child ~= gamepassSlot then
 		child:Destroy()
 	end
 end
@@ -641,7 +641,7 @@ if moneySlot then
 	moneySlot.Parent = playerGui
 end
 for _, child in ipairs(moneyScroll:GetChildren()) do
-	if child:IsA("Frame") and child ~= moneySlot then
+	if child:IsA("GuiObject") and child ~= moneySlot then
 		child:Destroy()
 	end
 end
@@ -885,7 +885,7 @@ end
 updateAurasList = function()
 	-- Clear existing
 	for _, child in ipairs(aurasScroll:GetChildren()) do
-		if child:IsA("Frame") and child ~= aurasEmptyLabel then
+		if child:IsA("GuiObject") and child ~= aurasEmptyLabel then
 			child:Destroy()
 		end
 	end
@@ -936,7 +936,7 @@ end
 updateToolsList = function()
 	-- Clear existing
 	for _, child in ipairs(toolsScroll:GetChildren()) do
-		if child:IsA("Frame") and child ~= toolsEmptyLabel then
+		if child:IsA("GuiObject") and child ~= toolsEmptyLabel then
 			child:Destroy()
 		end
 	end
@@ -986,7 +986,7 @@ end
 updateGamepassesList = function()
 	-- Clear existing
 	for _, child in ipairs(gamepassScroll:GetChildren()) do
-		if child:IsA("Frame") and child ~= gamepassEmptyLabel then
+		if child:IsA("GuiObject") and child ~= gamepassEmptyLabel then
 			child:Destroy()
 		end
 	end
@@ -1030,7 +1030,7 @@ end
 updateMoneyPacksList = function()
 	-- Clear existing
 	for _, child in ipairs(moneyScroll:GetChildren()) do
-		if child:IsA("Frame") then
+		if child:IsA("GuiObject") then
 			child:Destroy()
 		end
 	end
@@ -1271,7 +1271,7 @@ end
 updateRodsList = function()
 	-- Clear existing cards
 	for _, child in ipairs(rodsScroll:GetChildren()) do
-		if child:IsA("Frame") and child.Name ~= "RodsEmpty" then
+		if child:IsA("GuiObject") and child.Name ~= "RodsEmpty" then
 			child:Destroy()
 		end
 	end

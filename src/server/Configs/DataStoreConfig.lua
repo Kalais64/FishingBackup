@@ -19,7 +19,7 @@ DataStoreConfig.UseMockDataStoreInStudio = false
 -- Individual versions (untuk fine-grained control)
 -- Jika ingin reset satu tipe saja tanpa mempengaruhi yang lain
 DataStoreConfig.Versions = {
-	PlayerData = 3,           -- Player save data version
+	PlayerData = 4,           -- Player save data version
 	LeaderboardFishCaught = 1,
 	LeaderboardDonation = 1,
 	LeaderboardPlaytime = 1,

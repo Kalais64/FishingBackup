@@ -327,19 +327,19 @@ end
 
 updateInventory = function()
 	for _, child in ipairs(allScroll:GetChildren()) do
-		if child:IsA("Frame") then
+		if child:IsA("GuiObject") then
 			child:Destroy()
 		end
 	end
 
 	for _, child in ipairs(aurasScroll:GetChildren()) do
-		if child:IsA("Frame") then
+		if child:IsA("GuiObject") then
 			child:Destroy()
 		end
 	end
 
 	for _, child in ipairs(toolsScroll:GetChildren()) do
-		if child:IsA("Frame") then
+		if child:IsA("GuiObject") then
 			child:Destroy()
 		end
 	end
@@ -590,14 +590,14 @@ end
 updateFishingTab = function()
 	-- Clear rods scroll
 	for _, child in ipairs(rodsScroll:GetChildren()) do
-		if child:IsA("Frame") then
+		if child:IsA("GuiObject") then
 			child:Destroy()
 		end
 	end
 	
 	-- Clear floaters scroll
 	for _, child in ipairs(floatersScroll:GetChildren()) do
-		if child:IsA("Frame") then
+		if child:IsA("GuiObject") then
 			child:Destroy()
 		end
 	end

@@ -29,6 +29,7 @@ local warn = debugWarn
 local DataHandler = require(script.Parent.Parent:WaitForChild("DataHandler"))
 local NotificationServer = require(script.Parent.Parent:WaitForChild("NotificationServer"))
 local RodShopConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("RodShopConfig"))
+local FishingRodConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("FishingRod.config"))
 
 local RodShopService = Knit.CreateService({
 	Name = "RodShopService",
@@ -113,6 +114,18 @@ local function autoWeldRodParts(tool)
 	end
 end
 
+local function isFishingRod(tool)
+	if not tool:IsA("Tool") then return false end
+	if FishingRodConfig.Rods[tool.Name] ~= nil then return true end
+	-- Fallback check for DisplayName or Name
+	for rodId, rodData in pairs(FishingRodConfig.Rods) do
+		if rodData.DisplayName == tool.Name or rodData.Name == tool.Name then
+			return true
+		end
+	end
+	return false
+end
+
 local function removeRodTools(player)
 	local character = player.Character
 	if character then
@@ -125,7 +138,7 @@ local function removeRodTools(player)
 	local backpack = player:FindFirstChild("Backpack")
 	if backpack then
 		for _, tool in ipairs(backpack:GetChildren()) do
-			if tool:IsA("Tool") and not tool:GetAttribute("IsFishTool") then
+			if isFishingRod(tool) then
 				tool:Destroy()
 			end
 		end
@@ -133,7 +146,7 @@ local function removeRodTools(player)
 
 	if character then
 		for _, tool in ipairs(character:GetChildren()) do
-			if tool:IsA("Tool") and not tool:GetAttribute("IsFishTool") then
+			if isFishingRod(tool) then
 				tool:Destroy()
 			end
 		end
@@ -143,52 +156,69 @@ end
 local function giveRodTool(player, rodId, equipNow)
 	local ServerStorage = game:GetService("ServerStorage")
 	local ServerAssets = ServerStorage:FindFirstChild("ServerAssets")
-	local rodsFolder = ServerAssets and ServerAssets:FindFirstChild("Rods")
+
+	-- Compile all possible folders containing rod models/tools
+	local possibleFolders = {}
+
+	-- 1. ServerStorage.ServerAssets.Rods
+	if ServerAssets then
+		local sf = ServerAssets:FindFirstChild("Rods")
+		if sf then table.insert(possibleFolders, sf) end
+	end
+
+	-- 2. ReplicatedStorage.FishingRods.Rods
+	local replicatedRodsFolder = ReplicatedStorage:FindFirstChild("FishingRods")
+	if replicatedRodsFolder then
+		local sf = replicatedRodsFolder:FindFirstChild("Rods")
+		if sf then table.insert(possibleFolders, sf) end
+	end
+
+	-- 3. ReplicatedStorage.Assets.FishingRods.Rods
+	local replicatedAssets = ReplicatedStorage:FindFirstChild("Assets")
+	if replicatedAssets then
+		local replicatedRodsFolder2 = replicatedAssets:FindFirstChild("FishingRods")
+		if replicatedRodsFolder2 then
+			local sf = replicatedRodsFolder2:FindFirstChild("Rods")
+			if sf then table.insert(possibleFolders, sf) end
+		end
+	end
+
+	-- 4. workspace.FishingRods.Rods
+	local wsRodsFolder = workspace:FindFirstChild("FishingRods")
+	if wsRodsFolder then
+		local sf = wsRodsFolder:FindFirstChild("Rods")
+		if sf then table.insert(possibleFolders, sf) end
+	end
+
+	-- 5. Fallback asset folder in ServerStorage
+	local assetRodFolder = ServerAssets
+		and ServerAssets:FindFirstChild("Asset")
+		and ServerAssets.Asset:FindFirstChild("Rod_Use")
+		and ServerAssets.Asset.Rod_Use:FindFirstChild("Fishing_Rod")
+		and ServerAssets.Asset.Rod_Use.Fishing_Rod:FindFirstChild("Rod")
+	if assetRodFolder then
+		table.insert(possibleFolders, assetRodFolder)
+	end
 
 	local backpack = player:FindFirstChild("Backpack")
 	if not backpack then return false end
 
 	removeRodTools(player)
 
-	-- Search standard folder
 	local rodTemplate = nil
-	if rodsFolder then
+	for _, folder in ipairs(possibleFolders) do
 		if RodShopConfig.FindRodInFolder then
-			rodTemplate = RodShopConfig.FindRodInFolder(rodsFolder, rodId)
+			rodTemplate = RodShopConfig.FindRodInFolder(folder, rodId)
 		end
-		rodTemplate = rodTemplate or rodsFolder:FindFirstChild(rodId)
-		
+		rodTemplate = rodTemplate or folder:FindFirstChild(rodId)
+
 		local rodData = getRodData(rodId)
 		if not rodTemplate and rodData and rodData.DisplayName then
-			rodTemplate = rodsFolder:FindFirstChild(rodData.DisplayName)
+			rodTemplate = folder:FindFirstChild(rodData.DisplayName)
 		end
-	end
 
-	-- Try fallback asset folder if not found
-	if not rodTemplate then
-		local assetRodFolder = ServerAssets
-			and ServerAssets:FindFirstChild("Asset")
-			and ServerAssets.Asset:FindFirstChild("Rod_Use")
-			and ServerAssets.Asset.Rod_Use:FindFirstChild("Fishing_Rod")
-			and ServerAssets.Asset.Rod_Use.Fishing_Rod:FindFirstChild("Rod")
-			
-		if assetRodFolder then
-			if RodShopConfig.FindRodInFolder then
-				rodTemplate = RodShopConfig.FindRodInFolder(assetRodFolder, rodId)
-			end
-			
-			if not rodTemplate then
-				rodTemplate = assetRodFolder:FindFirstChild(rodId)
-					or assetRodFolder:FindFirstChild(rodId .. "Rod")
-					or assetRodFolder:FindFirstChild(rodId .. "_FishingRod")
-				
-				local rodData = getRodData(rodId)
-				if not rodTemplate and rodData and rodData.DisplayName then
-					rodTemplate = assetRodFolder:FindFirstChild(rodData.DisplayName)
-						or assetRodFolder:FindFirstChild(rodData.DisplayName .. "Rod")
-						or assetRodFolder:FindFirstChild(rodData.DisplayName .. "_FishingRod")
-				end
-			end
+		if rodTemplate then
+			break
 		end
 	end
 
@@ -229,6 +259,7 @@ local function giveRodTool(player, rodId, equipNow)
 		newRod:Destroy()
 		newRod = tool
 	else
+		newRod.Name = rodId
 		local handle = newRod:FindFirstChild("Handle")
 		if not handle then
 			handle = newRod:FindFirstChildWhichIsA("BasePart", true)

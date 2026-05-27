@@ -61,6 +61,7 @@ local modulesFolder = ReplicatedStorage:WaitForChild("Modules", 10)
 local RodShopConfig = require(modulesFolder:WaitForChild("RodShopConfig"))
 local FishConfig    = require(modulesFolder:WaitForChild("FishConfig"))
 local FishInventorySerializer = require(modulesFolder:WaitForChild("FishInventorySerializer"))
+local FishingRodConfig = require(modulesFolder:WaitForChild("FishingRod.config"))
 
 local rodShopRemotes   = ReplicatedStorage:WaitForChild("RodShopRemotes", 15)
 local inventoryRemotes = ReplicatedStorage:FindFirstChild("InventoryRemotes")
@@ -365,11 +366,110 @@ for i = FISH_SLOT_START, SLOT_COUNT do
 	makeSlot(i, COLORS.FishAccent, "—")
 end
 
+local function setupRodViewport(container, rodId)
+	local thumbnail = container:FindFirstChild("Thumbnail") or container:FindFirstChild("Icon") or container:FindFirstChild("FishImage")
+	if thumbnail then
+		thumbnail.Visible = false
+	end
+
+	local oldVpf = container:FindFirstChild("RodViewport")
+	if oldVpf then
+		oldVpf:Destroy()
+	end
+
+	local vpf = Instance.new("ViewportFrame")
+	vpf.Name = "RodViewport"
+	vpf.Size = UDim2.new(1, 0, 1, 0)
+	vpf.Position = UDim2.new(0, 0, 0, 0)
+	vpf.BackgroundTransparency = 1
+	vpf.ZIndex = (thumbnail and thumbnail.ZIndex) or 10
+	vpf.Parent = container
+
+	local AssetPreviewService = Knit.GetService("AssetPreviewService")
+	if not AssetPreviewService then return end
+
+	local previewModel = AssetPreviewService:RequestPreview("Rods", rodId)
+	if not previewModel then return end
+
+	local modelClone = previewModel:Clone()
+	
+	task.spawn(function()
+		AssetPreviewService:ReleasePreview(rodId)
+	end)
+
+	for _, part in ipairs(modelClone:GetDescendants()) do
+		if part:IsA("BasePart") then
+			part.Anchored = true
+			part.CanCollide = false
+			part.CanTouch = false
+			part.CanQuery = false
+		end
+	end
+
+	local tiltRotation = CFrame.Angles(math.rad(15), math.rad(-45), math.rad(45))
+	
+	local currentCF, size = modelClone:GetBoundingBox()
+	modelClone:PivotTo(tiltRotation * (currentCF - currentCF.Position))
+	
+	local newCF, newSize = modelClone:GetBoundingBox()
+	local maxDim = math.max(newSize.X, newSize.Y, newSize.Z)
+
+	local camera = Instance.new("Camera")
+	camera.CameraType = Enum.CameraType.Scriptable
+	camera.FieldOfView = 35
+	
+	local fov = camera.FieldOfView
+	local distance = (maxDim / 2) / math.tan(math.rad(fov / 2))
+	
+	camera.CFrame = CFrame.new(newCF.Position + Vector3.new(0, 0, distance * 1.15), newCF.Position)
+	camera.Parent = vpf
+	vpf.CurrentCamera = camera
+	
+	modelClone.Parent = vpf
+
+	local lightPart = Instance.new("Part")
+	lightPart.Size = Vector3.new(0.1, 0.1, 0.1)
+	lightPart.Transparency = 1
+	lightPart.CanCollide = false
+	lightPart.CanTouch = false
+	lightPart.CanQuery = false
+	lightPart.Anchored = true
+	lightPart.CFrame = camera.CFrame * CFrame.new(maxDim, maxDim, 0)
+	lightPart.Parent = vpf
+
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromRGB(255, 255, 255)
+	light.Brightness = 2.8
+	light.Range = maxDim * 5
+	light.Parent = lightPart
+
+	local fillLightPart = Instance.new("Part")
+	fillLightPart.Size = Vector3.new(0.1, 0.1, 0.1)
+	fillLightPart.Transparency = 1
+	fillLightPart.CanCollide = false
+	fillLightPart.CanTouch = false
+	fillLightPart.CanQuery = false
+	fillLightPart.Anchored = true
+	fillLightPart.CFrame = camera.CFrame * CFrame.new(-maxDim, -maxDim, 0)
+	fillLightPart.Parent = vpf
+
+	local fillLight = Instance.new("PointLight")
+	fillLight.Color = Color3.fromRGB(150, 200, 255)
+	fillLight.Brightness = 1.2
+	fillLight.Range = maxDim * 5
+	fillLight.Parent = fillLightPart
+
+	vpf.Ambient = Color3.fromRGB(140, 140, 140)
+end
+
 -- SLOT VISUAL
 local function setSlotVisual(slot, opts)
 	-- Clean up any stale ViewportFrame
 	local oldVp = slot.button:FindFirstChild("FishViewport")
 	if oldVp then oldVp:Destroy() end
+
+	local oldVp2 = slot.button:FindFirstChild("RodViewport")
+	if oldVp2 then oldVp2:Destroy() end
 
 	local imgUrl = opts.image
 	if opts.fishId and (not imgUrl or imgUrl == "") then
@@ -413,12 +513,33 @@ local function updateRodSlot()
 	local rodTool, isHeld = findRodTool()
 	local rodId = rodTool and rodTool.Name or equipmentData.EquippedRod
 	local cfg = resolveRodConfig(rodId)
-	setSlotVisual(slots[1], {
-		image = cfg and cfg.Thumbnail or "",
-		strokeColor = cfg and rarityColor(cfg.Rarity) or COLORS.RodAccent,
-		held = isHeld,
-		placeholder = "ROD",
-	})
+
+	local button = slots[1].button
+	local oldVp = button:FindFirstChild("RodViewport")
+	if oldVp then oldVp:Destroy() end
+
+	local hasImage = false
+	if rodId and rodId ~= "" then
+		local rawRodCfg = FishingRodConfig.Rods[rodId]
+		hasImage = rawRodCfg and rawRodCfg.ImageID and rawRodCfg.ImageID ~= ""
+	end
+
+	if rodId and rodId ~= "" and not hasImage then
+		setSlotVisual(slots[1], {
+			image = "",
+			strokeColor = cfg and rarityColor(cfg.Rarity) or COLORS.RodAccent,
+			held = isHeld,
+			placeholder = "ROD",
+		})
+		setupRodViewport(button, rodId)
+	else
+		setSlotVisual(slots[1], {
+			image = cfg and cfg.Thumbnail or "",
+			strokeColor = cfg and rarityColor(cfg.Rarity) or COLORS.RodAccent,
+			held = isHeld,
+			placeholder = "ROD",
+		})
+	end
 end
 
 local function updateFishSlot(index)
