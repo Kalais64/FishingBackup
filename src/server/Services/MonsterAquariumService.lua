@@ -118,7 +118,22 @@ local function getPlayerPlotId(player)
 	return data and data.HousingPlotId
 end
 
+local function getBossConfigByFishId(fishId)
+	if not BossFishConfig or not BossFishConfig.Bosses then return nil end
+	for name, config in pairs(BossFishConfig.Bosses) do
+		if (config.Rewards and config.Rewards.FishId == fishId) or name == fishId then
+			return config
+		end
+	end
+	return nil
+end
+
 local function findMonsterTemplate(fishId)
+	local bossConfig = getBossConfigByFishId(fishId)
+	if bossConfig and bossConfig.ModelFolder then
+		fishId = bossConfig.ModelFolder
+	end
+
 	if not fishMonsterFolder then return nil end
 
 	-- Direct match
@@ -198,7 +213,7 @@ local function spawnShowcaseModel(plotId, fishId)
 	local model = template:Clone()
 	model.Name = "MonsterShowcase_" .. fishId
 
-	local bossConfig = BossFishConfig.Bosses[fishId]
+	local bossConfig = getBossConfigByFishId(fishId)
 	local modelScale = bossConfig and bossConfig.ModelScale or 1.0
 	local showcaseScale = modelScale * 0.6
 
@@ -223,12 +238,14 @@ local function spawnShowcaseModel(plotId, fishId)
 	end
 
 	local targetCF = boundingBox.CFrame
+	local aquariumYOffset = bossConfig and bossConfig.AquariumYOffset or 0
+	if aquariumYOffset ~= 0 then
+		targetCF = targetCF * CFrame.new(0, aquariumYOffset, 0)
+	end
 	local ok, modelCF, modelSize = pcall(function() return model:GetBoundingBox() end)
 	if ok and modelCF then
-		local currentPivot = model:GetPivot()
-		local offset = currentPivot:Inverse() * modelCF
-		local targetPivotCF = targetCF * offset:Inverse()
-		model:PivotTo(targetPivotCF)
+		model.WorldPivot = modelCF
+		model:PivotTo(targetCF)
 	else
 		if model.PrimaryPart then
 			model:PivotTo(targetCF)

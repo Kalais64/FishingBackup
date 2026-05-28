@@ -5,6 +5,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 local Players = game:GetService("Players")
 
+local modulesFolder = ReplicatedStorage:WaitForChild("Modules", 10)
+local BossFishConfig = modulesFolder and require(modulesFolder:WaitForChild("BossFishConfig"))
+
 local Knit = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Knit"))
 local Janitor = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Janitor"))
 
@@ -46,6 +49,17 @@ local playerActiveFloater = {} -- { [player] = floaterId }
 
 -- Helper: Find asset inside ServerAssets folder or fallback folders
 local function findAssetInServerAssets(assetType, assetId)
+	if BossFishConfig and BossFishConfig.Bosses then
+		for _, bossData in pairs(BossFishConfig.Bosses) do
+			if (bossData.Rewards and bossData.Rewards.FishId == assetId) or bossData.Name == assetId then
+				if bossData.ModelFolder then
+					assetId = bossData.ModelFolder
+					break
+				end
+			end
+		end
+	end
+
 	local possibleFolders = {}
 
 	-- 1. Search in ServerStorage.ServerAssets

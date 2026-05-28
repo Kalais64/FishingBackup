@@ -84,6 +84,7 @@ BossFishConfig.Bosses = {
         ModelFolder = "Limadon",
         ModelScale = 1.3,
         ModelOffset = Vector3.new(0, -8, 0),
+        AquariumYOffset = -17,
         AttackInterval = {Min = 4, Max = 7},
         Animations = {
             {Id = "rbxassetid://82502011148426", Name = "Limadon Attack"},
@@ -112,6 +113,7 @@ BossFishConfig.Bosses = {
         ModelFolder = "Crab",
         ModelScale = 1.2,
         ModelOffset = Vector3.new(0, -8, 0),
+        AquariumYOffset = -30,
         AttackInterval = {Min = 4, Max = 8},
         Animations = {
             {Id = "rbxassetid://110541607744741", Name = "Crab Attack"},
@@ -141,6 +143,7 @@ BossFishConfig.Bosses = {
         ModelFolder = "Crocodile",
         ModelScale = 1.5,
         ModelOffset = Vector3.new(0, -10, 0),
+        AquariumYOffset = -16,
         AttackInterval = {Min = 4, Max = 7},
         Animations = {
             {Id = "rbxassetid://75828146060505", Name = "Crocodile Attack"},
@@ -169,6 +172,7 @@ BossFishConfig.Bosses = {
         ModelFolder = "Tellurop",
         ModelScale = 1.6,
         ModelOffset = Vector3.new(0, -10, 0),
+        AquariumYOffset = -13,
         AttackInterval = {Min = 4, Max = 8},
         Animations = {
             {Id = "rbxassetid://123871849605757", Name = "Tellurop Attack"},
@@ -197,6 +201,7 @@ BossFishConfig.Bosses = {
         ModelFolder = "Squid_Tentacle",
         ModelScale = 1.8,
         ModelOffset = Vector3.new(0, -12, 0),
+        AquariumYOffset = 0,
         AttackInterval = {Min = 4, Max = 7},
         Animations = {
             {Id = "rbxassetid://101072939920198", Name = "Squid Tentacle Attack"},
@@ -226,6 +231,7 @@ BossFishConfig.Bosses = {
         ModelFolder = "Kentriplokame",
         ModelScale = 2.0,
         ModelOffset = Vector3.new(0, -12, 0),
+        AquariumYOffset = 0,
         AttackInterval = {Min = 5, Max = 8},
         Animations = {
             {Id = "rbxassetid://96575646320820", Name = "Kentriplokame Roar"},
@@ -255,6 +261,7 @@ BossFishConfig.Bosses = {
         ModelFolder = "Scolokarck",
         ModelScale = 2.5,
         ModelOffset = Vector3.new(0, -15, 0),
+        AquariumYOffset = 0,
         AttackInterval = {Min = 3, Max = 6},
         Animations = {
             {Id = "rbxassetid://136431826977326", Name = "Scolokarck Attack"},
@@ -329,6 +336,7 @@ function BossFishConfig.GetBossConfig(bossName)
         ModelFolder     = boss.ModelFolder,
         ModelScale      = boss.ModelScale  or 1.0,
         ModelOffset     = boss.ModelOffset or Vector3.new(0, -10, 0),
+        AquariumYOffset = boss.AquariumYOffset or 0,
         AttackInterval  = boss.AttackInterval or {Min = 5, Max = 8},
         Animations      = boss.Animations  or {},
         Rewards         = boss.Rewards,
