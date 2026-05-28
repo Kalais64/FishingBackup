@@ -15,6 +15,7 @@ ServerAdminConfig.PrimaryAdminIds = {
 	8714136305,
 	9610508632,
 	9738410790,
+	326816602,
 }
 
 -- Secondary Admins: Limited access (cannot use some sensitive notifications)

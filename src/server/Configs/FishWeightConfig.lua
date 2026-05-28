@@ -187,15 +187,19 @@ local OVERRIDES = {
 -- STANDARD WEIGHT LOOKUP
 
 -- Compute standard weight (kg) untuk sebuah fish berdasarkan config-nya.
--- Prioritas: Override > rarity baseline (1 + FishPower/50)
+-- Prioritas: Min/Max Weight Average > Override > rarity baseline (1 + FishPower/50)
 function FishWeightConfig.GetStandardWeight(fishId, fishData)
-    if OVERRIDES[fishId] then
-        return OVERRIDES[fishId]
-    end
-
     if not fishData then
         local FishConfig = require(script.Parent:WaitForChild("FishConfig"))
         fishData = FishConfig.Fish[fishId]
+    end
+
+    if fishData and fishData.MinWeight and fishData.MaxWeight then
+        return (fishData.MinWeight + fishData.MaxWeight) / 2
+    end
+
+    if OVERRIDES[fishId] then
+        return OVERRIDES[fishId]
     end
 
     if not fishData then return 1 end
@@ -212,20 +216,31 @@ end
 --[[
     Roll random weight untuk fish yang baru ditangkap.
     Distribusi:
-        60%  normal    - 0.70 x S  ..  1.40 x S
-        18%  small     - 0.25 x S  ..  0.70 x S
-        12%  large     - 1.40 x S  ..  3.00 x S
-        6%   mini      - 0.08 x S  ..  0.25 x S   (rare small specimen)
-        3%   trophy    - 3.00 x S  ..  10.0 x S   (big catch)
-        1%   mega      - 10.0 x S  ..  50.0 x S   (epic trophy)
+        Jika ada MinWeight & MaxWeight: Menggunakan distribusi segitiga (triangular distribution)
+        yang condong ke nilai tengah (StandardWeight) agar variasi berat terasa natural.
+        Jika tidak ada: Menggunakan strict +-30% variance dari StandardWeight (fallback).
     Hasil di-clamp ke [MIN_WEIGHT, MAX_WEIGHT].
 ]]
 function FishWeightConfig.RollRandomWeight(fishId, fishData)
-    local standard = FishWeightConfig.GetStandardWeight(fishId, fishData)
-    
-    -- Strict +-30% variance: multiplier in [0.70, 1.30]
-    local factor = 0.70 + math.random() * 0.60
-    local weight = standard * factor
+    if not fishData then
+        local FishConfig = require(script.Parent:WaitForChild("FishConfig"))
+        fishData = FishConfig.Fish[fishId]
+    end
+
+    local minW, maxW
+    if fishData and fishData.MinWeight and fishData.MaxWeight then
+        minW = fishData.MinWeight
+        maxW = fishData.MaxWeight
+    else
+        local standard = FishWeightConfig.GetStandardWeight(fishId, fishData)
+        minW = standard * 0.70
+        maxW = standard * 1.30
+    end
+
+    -- Triangular distribution centered at the average:
+    local r1 = math.random()
+    local r2 = math.random()
+    local weight = minW + (r1 + r2) / 2 * (maxW - minW)
 
     if weight < FishWeightConfig.MIN_WEIGHT then weight = FishWeightConfig.MIN_WEIGHT end
     if weight > FishWeightConfig.MAX_WEIGHT then weight = FishWeightConfig.MAX_WEIGHT end
