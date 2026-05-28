@@ -1916,7 +1916,7 @@ local function startBobbing()
 
 	-- Timer auto-pull random (only if in water) - Scaled by LureSpeed (smaller LureSpeed value = faster)
 	local lureSpeedVal = currentConfig and (currentConfig.LureSpeed or currentConfig.BobSpeed) or 2.5
-	bobbingState.PullAutoTimer = math.random(5, 10) * (lureSpeedVal / 2.5)
+	bobbingState.PullAutoTimer = math.random(4, 8) * (lureSpeedVal / 2.5)
 	bobbingState.PullTimerElapsed = 0
 	bobbingState.PullingStarted = false
 	bobbingState.FishBiteRequested = false -- Power System: sudah request ke server?
