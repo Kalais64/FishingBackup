@@ -332,7 +332,7 @@ local function createRodCard(rodId, isEquipped, index)
 		rarityLabel.Text = rodConfig.Rarity:upper()
 	end
 	
-	local rodPower = rodConfig.WeightCapacity or rodConfig.Power or 0
+	local rodPower = rodConfig.MaxKg or rodConfig.WeightCapacity or rodConfig.Power or 0
 	local formattedCapacity = tostring(rodPower)
 	if rodPower >= 1000 then
 		formattedCapacity = string.format("%.1f t", rodPower / 1000)
@@ -348,7 +348,7 @@ local function createRodCard(rodId, isEquipped, index)
 	end
 	
 	-- Luck Badge
-	local rodLuck = rodConfig.LuckBonus or (rodConfig.Rarity and FishingRodConfig.RodLuckByRarity and FishingRodConfig.RodLuckByRarity[rodConfig.Rarity]) or 0
+	local rodLuck = rodConfig.Luck or rodConfig.LuckBonus or (rodConfig.Rarity and FishingRodConfig.RodLuckByRarity and FishingRodConfig.RodLuckByRarity[rodConfig.Rarity]) or 0
 	
 	if luckyBadge then
 		local luckLabel = luckyBadge:FindFirstChild("LuckLabel") or luckyBadge:FindFirstChild("LuckyLabel")
@@ -427,7 +427,7 @@ local function createFloaterCard(floaterId, isEquipped, index)
 	end
 	
 	-- Luck Badge
-	local floaterLuck = floaterConfig.LuckBonus or 0
+	local floaterLuck = floaterConfig.Luck or floaterConfig.LuckBonus or 0
 	
 	if luckyBadge then
 		local luckLabel = luckyBadge:FindFirstChild("LuckLabel") or luckyBadge:FindFirstChild("LuckyLabel")
@@ -486,14 +486,14 @@ updateDisplay = function()
 		-- equipped info
 		local equippedRodConfig = RodShopConfig.GetRodById(equipmentData.EquippedRod)
 		if equippedRodConfig then
-			local rodPower = equippedRodConfig.WeightCapacity or equippedRodConfig.Power or 0
+			local rodPower = equippedRodConfig.MaxKg or equippedRodConfig.WeightCapacity or equippedRodConfig.Power or 0
 			local formattedCapacity = tostring(rodPower)
 			if rodPower >= 1000 then
 				formattedCapacity = string.format("%.1f t", rodPower / 1000)
 			else
 				formattedCapacity = string.format("%.0f kg", rodPower)
 			end
-			local rodLuck = equippedRodConfig.LuckBonus or (equippedRodConfig.Rarity and FishingRodConfig.RodLuckByRarity and FishingRodConfig.RodLuckByRarity[equippedRodConfig.Rarity]) or 0
+			local rodLuck = equippedRodConfig.Luck or equippedRodConfig.LuckBonus or (equippedRodConfig.Rarity and FishingRodConfig.RodLuckByRarity and FishingRodConfig.RodLuckByRarity[equippedRodConfig.Rarity]) or 0
 			equippedLabel.Text = string.format("🎣 Equipped Rod: %s (⚖️ %s | 🍀 +%d%%)", equippedRodConfig.DisplayName, formattedCapacity, rodLuck)
 		else
 			equippedLabel.Text = "🎣 No Rod Equipped"
@@ -510,7 +510,7 @@ updateDisplay = function()
 		-- equipped info
 		local equippedFloaterConfig = RodShopConfig.GetFloaterById(equipmentData.EquippedFloater)
 		if equippedFloaterConfig then
-			local floaterLuck = equippedFloaterConfig.LuckBonus or 0
+			local floaterLuck = equippedFloaterConfig.Luck or equippedFloaterConfig.LuckBonus or 0
 			equippedLabel.Text = string.format("🎈 Equipped Floater: %s (🍀 +%d%%)", equippedFloaterConfig.DisplayName, floaterLuck)
 		else
 			equippedLabel.Text = "🎈 No Floater Equipped"

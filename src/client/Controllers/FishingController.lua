@@ -1914,8 +1914,9 @@ local function startBobbing()
 		print("[FISHING] Floater di atas air - fishing dimulai!")
 	end
 
-	-- Timer auto-pull random (only if in water)
-	bobbingState.PullAutoTimer = math.random(5, 10)
+	-- Timer auto-pull random (only if in water) - Scaled by LureSpeed (smaller LureSpeed value = faster)
+	local lureSpeedVal = currentConfig and (currentConfig.LureSpeed or currentConfig.BobSpeed) or 2.5
+	bobbingState.PullAutoTimer = math.random(5, 10) * (lureSpeedVal / 2.5)
 	bobbingState.PullTimerElapsed = 0
 	bobbingState.PullingStarted = false
 	bobbingState.FishBiteRequested = false -- Power System: sudah request ke server?
@@ -2041,7 +2042,8 @@ local function startBobbing()
 		end
 
 		bobTime = bobTime + dt
-		local bobOffset = math.sin(bobTime * (math.pi / currentConfig.BobSpeed)) * currentConfig.BobHeight
+		local bobSpeedVal = currentConfig and (currentConfig.LureSpeed or currentConfig.BobSpeed) or 2.5
+		local bobOffset = math.sin(bobTime * (math.pi / bobSpeedVal)) * (currentConfig and currentConfig.BobHeight or 0.4)
 		local newPos = basePos + Vector3.new(0, bobOffset, 0)
 
 		if currentFloater:IsA("Model") and currentFloater.PrimaryPart then

@@ -368,9 +368,12 @@ local function requestFishBite(player, floaterPosition)
 		return { isImpossible = true, reason = "no_fish_available" }
 	end
 
+	local data = DataHandler:GetData(player)
+	local equippedRod = data and (data.EquippedRod or FishingRodConfig.DefaultRod or "WoodRod") or "WoodRod"
+	local rodConfig = FishingRodConfig.Rods and FishingRodConfig.Rods[equippedRod]
 	local rodPower = getRodPowerForPlayer(player)
 	local fishPower = PowerSystem and PowerSystem.GetFishPower and PowerSystem.GetFishPower(fishData, fishId) or (fishData.FishPower or 1)
-	local settings = PowerSystem and PowerSystem.GetDifficultySettings and PowerSystem.GetDifficultySettings(rodPower, fishPower) or {
+	local settings = PowerSystem and PowerSystem.GetDifficultySettings and PowerSystem.GetDifficultySettings(rodPower, fishPower, rodConfig) or {
 		isImpossible = false,
 		isAutoCatch = false,
 		tier = "NORMAL",

@@ -64,7 +64,20 @@ for rodId, rodData in pairs(FishingRodConfig.Rods) do
 		ImageID = imageId, -- Alias for systems that use ImageID directly
 		Rarity = rodData.Rarity or "Basic",
 		Power = rodData.Power or 1,
-		LuckBonus = rodData.LuckBonus or (rodData.Rarity and FishingRodConfig.RodLuckByRarity and FishingRodConfig.RodLuckByRarity[rodData.Rarity]) or 0,
+		
+		-- User-friendly rod stats & legacy support
+		Luck = rodData.Luck or rodData.LuckBonus or (rodData.Rarity and FishingRodConfig.RodLuckByRarity and FishingRodConfig.RodLuckByRarity[rodData.Rarity]) or 0,
+		LuckBonus = rodData.Luck or rodData.LuckBonus or (rodData.Rarity and FishingRodConfig.RodLuckByRarity and FishingRodConfig.RodLuckByRarity[rodData.Rarity]) or 0,
+		
+		MaxKg = rodData.MaxKg or rodData.WeightCapacity or 5,
+		WeightCapacity = rodData.MaxKg or rodData.WeightCapacity or 5,
+		
+		LureSpeed = rodData.LureSpeed or rodData.BobSpeed or 1.0,
+		BobSpeed = rodData.LureSpeed or rodData.BobSpeed or 2.5,
+		
+		ReelSpeed = rodData.ReelSpeed or 1.0,
+		UnlockLevel = rodData.UnlockLevel or 1,
+		
 		IsPremium = rodData.IsPremium or false,
 		ProductId = rodData.ProductId,
 	})
@@ -198,6 +211,12 @@ RodShopConfig.Floaters = {
 		IsPremium = false
 	},
 }
+
+-- Post-process floaters to ensure both Luck and LuckBonus exist
+for _, floater in ipairs(RodShopConfig.Floaters or {}) do
+	floater.Luck = floater.Luck or floater.LuckBonus or 0
+	floater.LuckBonus = floater.Luck or floater.LuckBonus or 0
+end
 
 -- HELPER FUNCTIONS
 

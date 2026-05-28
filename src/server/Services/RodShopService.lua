@@ -352,6 +352,14 @@ function RodShopService:BuyRod(player, rodId)
 		return false
 	end
 
+	-- Enforce Level Unlock Check
+	local unlockLevel = rodData.UnlockLevel or 1
+	local playerLevel = data.Level or (data.TotalFishCaught and math.floor(data.TotalFishCaught / 5) + 1) or 1
+	if playerLevel < unlockLevel then
+		sendNotification(player, string.format("Level %d Required to buy this rod! (Your Level: %d)", unlockLevel, playerLevel), "error")
+		return false
+	end
+
 	if not data.OwnedRods then
 		DataHandler:Set(player, "OwnedRods", { "WoodRod" })
 	end

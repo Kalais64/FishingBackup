@@ -105,9 +105,12 @@ end
 
 -- Hitung settings minigame berdasarkan Power Ratio
 -- Returns: table { progressPerTap, decayRate, timeLimit, isImpossible, isAutoCatch }
-function PowerSystem.GetDifficultySettings(rodPower, fishPower)
+function PowerSystem.GetDifficultySettings(rodPower, fishPower, rodConfig)
     local ratio = PowerSystem.GetPowerRatio(rodPower, fishPower)
     local tier  = PowerSystem.GetDifficultyTier(ratio)
+
+    -- Extract ReelSpeed multiplier (default to 1.0)
+    local reelSpeedMultiplier = (rodConfig and (rodConfig.ReelSpeed or rodConfig.reelSpeed)) or 1.0
 
     -- IMPOSSIBLE: tetap bisa dicoba tapi sangat susah (pro level)
     if tier == PowerSystem.DifficultyTier.IMPOSSIBLE then
@@ -116,8 +119,8 @@ function PowerSystem.GetDifficultySettings(rodPower, fishPower)
             isAutoCatch    = false,
             tier           = tier,
             ratio          = ratio,
-            progressPerTap = 0.005,   -- 200 tap untuk menang (sangat susah)
-            decayRate      = 0.5,     -- Turun sangat cepat
+            progressPerTap = 0.005 * reelSpeedMultiplier,   -- 200 tap untuk menang (sangat susah)
+            decayRate      = math.max(0.01, 0.5 / reelSpeedMultiplier),     -- Turun sangat cepat
             timeLimit      = 6,       -- Waktu sempit
         }
     end
@@ -129,7 +132,7 @@ function PowerSystem.GetDifficultySettings(rodPower, fishPower)
             isAutoCatch    = false,
             tier           = tier,
             ratio          = ratio,
-            progressPerTap = 0.12,   -- ~5 tap dari progress awal 0.4 ke 1.0
+            progressPerTap = 0.12 * reelSpeedMultiplier,   -- ~5 tap dari progress awal 0.4 ke 1.0
             decayRate      = 0.0,    -- Tidak ada decay
             timeLimit      = 15,     -- Waktu sangat longgar
         }
@@ -140,11 +143,11 @@ function PowerSystem.GetDifficultySettings(rodPower, fishPower)
 
     -- Progress per tap scale
     local progressPerTap = PowerSystem.BASE_PROGRESS_PER_TAP * (clampedRatio / 1.5)
-    progressPerTap = math.clamp(progressPerTap, 0.015, 0.4)
+    progressPerTap = math.clamp(progressPerTap, 0.015, 0.4) * reelSpeedMultiplier
 
     -- Decay rate scale
     local decayRate = PowerSystem.BASE_DECAY_RATE / (clampedRatio / 1.5)
-    decayRate = math.clamp(decayRate, 0.03, 0.35)
+    decayRate = math.clamp(decayRate, 0.03, 0.35) / reelSpeedMultiplier
 
     -- Time limit scale
     local timeLimit = PowerSystem.BASE_TIME_LIMIT * (clampedRatio * 0.8)
@@ -181,7 +184,7 @@ local cachedFishWeightConfig = nil
 -- Ambil Pull Power dari rod config (dengan fallback aman)
 function PowerSystem.GetRodPower(rodConfig)
     if not rodConfig then return 5 end
-    return rodConfig.WeightCapacity or rodConfig.Power or 5
+    return rodConfig.MaxKg or rodConfig.WeightCapacity or rodConfig.Power or 5
 end
 
 -- Ambil FishPower dari fish data (dengan fallback aman)
