@@ -132,6 +132,7 @@ local baitLinePart = nil
 local isPulling = false
 local isBossCasted = false
 local pullConnection = nil
+local throwConnection = nil
 local pullingInputConn = nil -- Track input connection during pulling for proper cleanup
 local pullingTouchTapConn = nil
 local bobbingState = {
@@ -1138,6 +1139,10 @@ local function cleanupFishing(skipStopReplication)
 		pullConnection:Disconnect()
 		pullConnection = nil
 	end
+	if throwConnection then
+		throwConnection:Disconnect()
+		throwConnection = nil
+	end
 	isPulling = false
 
 	-- Destroy fishing line (beam/attachments/middle points)
@@ -1255,6 +1260,11 @@ local function cleanupPullingState()
 		beamUpdateConnection = nil
 	end
 	
+	if pullConnection then
+		pullConnection:Disconnect()
+		pullConnection = nil
+	end
+	
 	-- Reset state flags
 	isPulling = false
 	isFishing = false
@@ -1368,6 +1378,11 @@ end
 
 local function retrieveFloater()
 	isRetrieving = true -- START LOCK
+
+	if throwConnection then
+		throwConnection:Disconnect()
+		throwConnection = nil
+	end
 
 	if not currentFloater or not edgePart then
 		cleanupFishing()
@@ -1723,6 +1738,13 @@ local function startPulling()
 	end)
 
 	pullConnection = RunService.Heartbeat:Connect(function(dt)
+		if not currentConfig or not isPulling then
+			if pullConnection then
+				pullConnection:Disconnect()
+				pullConnection = nil
+			end
+			return
+		end
 		if not currentFloater then
 			if pullConnection then
 				pullConnection:Disconnect()
@@ -2165,6 +2187,11 @@ local function throwFloater(throwPower, overrideTargetPos)
 		task.wait(0.3)
 	end
 
+	-- Check if we were cancelled/unequipped during wait
+	if not currentConfig or not isThrowing then
+		return
+	end
+
 	-- CALCULATE THROW DISTANCE BASED ON POWER
 	-- throwPower: 0 = MIN_THROW_DISTANCE, 1 = MaxThrowDistance
 	local maxDist = currentConfig.MaxThrowDistance
@@ -2334,8 +2361,15 @@ local function throwFloater(throwPower, overrideTargetPos)
 	local throwDuration = 1.5
 	local elapsed = 0
 
-	local throwConnection
 	throwConnection = RunService.Heartbeat:Connect(function(dt)
+		if not currentConfig or not isThrowing then
+			if throwConnection then
+				throwConnection:Disconnect()
+				throwConnection = nil
+			end
+			return
+		end
+
 		elapsed = elapsed + dt
 		local alpha = math.min(elapsed / throwDuration, 1)
 

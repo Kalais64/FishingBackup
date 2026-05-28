@@ -612,7 +612,7 @@ local function animateShowcaseModel(model, plotId)
     local root = model.PrimaryPart or model:FindFirstChildOfClass("BasePart")
     if not root then return end
 
-    local baseCFrame = root.CFrame
+    local baseCFrame = model:GetPivot()
     local startTime = tick()
     
     local state = {
@@ -694,11 +694,7 @@ local function animateShowcaseModel(model, plotId)
             * CFrame.new(0, bobY, 0)
             * CFrame.Angles(tiltX, rotY, tiltZ)
 
-        if model.PrimaryPart then
-            model:SetPrimaryPartCFrame(targetCFrame)
-        else
-            root.CFrame = targetCFrame
-        end
+        model:PivotTo(targetCFrame)
     end)
 
     -- OPTIMISASI #3: STREAMING CLEANUP (Memory Leak Prevention)

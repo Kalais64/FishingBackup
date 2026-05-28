@@ -211,19 +211,30 @@ local function spawnShowcaseModel(plotId, fishId)
 		end
 	end)
 
+	pcall(function()
+		model:ScaleTo(showcaseScale)
+	end)
+
 	for _, desc in ipairs(model:GetDescendants()) do
 		if desc:IsA("BasePart") then
-			desc.Size = desc.Size * showcaseScale
 			desc.Anchored = true
 			desc.CanCollide = false
 		end
 	end
 
-	local centerPos = boundingBox.CFrame.Position
-	if model.PrimaryPart then
-		model:PivotTo(CFrame.new(centerPos))
-	elseif model:FindFirstChildOfClass("BasePart") then
-		model:FindFirstChildOfClass("BasePart").CFrame = CFrame.new(centerPos)
+	local targetCF = boundingBox.CFrame
+	local ok, modelCF, modelSize = pcall(function() return model:GetBoundingBox() end)
+	if ok and modelCF then
+		local currentPivot = model:GetPivot()
+		local offset = currentPivot:Inverse() * modelCF
+		local targetPivotCF = targetCF * offset:Inverse()
+		model:PivotTo(targetPivotCF)
+	else
+		if model.PrimaryPart then
+			model:PivotTo(targetCF)
+		elseif model:FindFirstChildOfClass("BasePart") then
+			model:FindFirstChildOfClass("BasePart").CFrame = targetCF
+		end
 	end
 
 	model:SetAttribute("FishId", fishId)
