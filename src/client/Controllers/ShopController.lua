@@ -1251,16 +1251,24 @@ local function createRodCard(rodData, isOwned, isEquipped)
 			end)
 		end
 	else
-		card.PriceLabel.Text = formatMoney(rodData.Price or 0)
-		card.PriceLabel.TextColor3 = COLORS.Success
-		
-		card.BuyButton.Text = "Purchase"
-		card.BuyButton.BackgroundColor3 = COLORS.Success
-		card.BuyButton.TextColor3 = COLORS.Text
-		
-		card.BuyButton.MouseButton1Click:Connect(function()
-			buyRodRemote:FireServer(rodData.RodId)
-		end)
+		local isLocked = rodData.AcquisitionType and rodData.AcquisitionType ~= "Coins"
+		if isLocked then
+			card.PriceLabel.Text = ""
+			card.BuyButton.Text = rodData.AcquisitionType:upper()
+			card.BuyButton.BackgroundColor3 = Color3.fromRGB(50, 50, 55)
+			card.BuyButton.TextColor3 = Color3.fromRGB(150, 150, 150)
+		else
+			card.PriceLabel.Text = formatMoney(rodData.Price or 0)
+			card.PriceLabel.TextColor3 = COLORS.Success
+			
+			card.BuyButton.Text = "Purchase"
+			card.BuyButton.BackgroundColor3 = COLORS.Success
+			card.BuyButton.TextColor3 = COLORS.Text
+			
+			card.BuyButton.MouseButton1Click:Connect(function()
+				buyRodRemote:FireServer(rodData.RodId)
+			end)
+		end
 	end
 	
 	card.Parent = rodsScroll

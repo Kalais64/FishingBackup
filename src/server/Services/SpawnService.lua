@@ -43,7 +43,7 @@ local CHAR_SETTLE_WAIT = 0.8
 local SPAWN_Y_OFFSET = 3.5
 
 -- Anti-cheat: speed & teleport enforcement
-local NORMAL_WALKSPEED = 16
+local NORMAL_WALKSPEED = 22
 local MAX_STUDS_PER_SECOND = 80  -- max legit horizontal speed (16 ws + boat buffer)
 local SPEED_CHECK_INTERVAL = 2   -- seconds between position samples
 local playerPositions = {}        -- { [userId] = Vector3 }

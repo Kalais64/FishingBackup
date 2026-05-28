@@ -80,6 +80,7 @@ for rodId, rodData in pairs(FishingRodConfig.Rods) do
 		
 		IsPremium = rodData.IsPremium or false,
 		ProductId = rodData.ProductId,
+		AcquisitionType = rodData.AcquisitionType,
 	})
 end
 

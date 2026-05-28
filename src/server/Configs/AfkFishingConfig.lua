@@ -26,13 +26,13 @@ local DEBUG_ENABLED = false -- Set to true to enable config load logging
 -- tapi 25% lebih rendah dibanding player aktif di Area4.
 
 AfkFishingConfig.RarityMultipliers = {
-	Common = 1.25,      -- +25% lebih sering muncul (kompensasi)
-	Uncommon = 1.10,    -- +10% lebih sering muncul
-	Rare = 0.75,        -- 25% lebih jarang
-	Epic = 0.75,        -- 25% lebih jarang
-	Legendary = 0.75,   -- 25% lebih jarang
-	Mythic = 0.75,      -- 25% lebih jarang
-	Secret = 0.75,      -- 25% lebih jarang
+	Common = 0.55,      -- 55% dari peluang aktif (Sesuai GDD)
+	Uncommon = 0.42,    -- 42% dari peluang aktif (Sesuai GDD)
+	Rare = 0.32,        -- 32% dari peluang aktif (Sesuai GDD)
+	Epic = 0.23,        -- 23% dari peluang aktif (Sesuai GDD)
+	Legendary = 0.16,   -- 16% dari peluang aktif (Sesuai GDD)
+	Mythic = 0.10,      -- 10% dari peluang aktif (Sesuai GDD)
+	Secret = 0.06,      -- 6% dari peluang aktif (Sesuai GDD)
 }
 
 if DEBUG_ENABLED then

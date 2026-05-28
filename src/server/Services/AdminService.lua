@@ -167,7 +167,7 @@ end
 function AdminService.Client:SetSpeed(admin, targetUserId, mult)
 	if not isAdmin(admin.UserId) then return end
 	local t = Players:GetPlayerByUserId(targetUserId); if not t or not t.Character then return end
-	local h = t.Character:FindFirstChild("Humanoid"); if h then h.WalkSpeed = 16*mult end
+	local h = t.Character:FindFirstChild("Humanoid"); if h then h.WalkSpeed = 22*mult end
 end
 
 function AdminService.Client:SetGravity(admin, targetUserId, gravityValue)

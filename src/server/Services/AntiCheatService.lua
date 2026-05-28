@@ -15,7 +15,7 @@ local NotificationServer = require(script.Parent.Parent:WaitForChild("Notificati
 -- KONFIGURASI
 -- ─────────────────────────────────────────────────────────────────────────────
 local SAMPLE_INTERVAL       = 1.0   -- detik antar snapshot posisi
-local MAX_GROUND_SPEED      = 60    -- studs/detik maks tanpa kendaraan (WalkSpeed 16, sprint ~32, buffer lag)
+local MAX_GROUND_SPEED      = 60    -- studs/detik maks tanpa kendaraan (WalkSpeed 22, sprint ~32, buffer lag)
 local MAX_VEHICLE_SPEED_BUF = 1.5   -- multiplier buffer di atas MaxSpeed seat (lag tolerance)
 local MAX_VEHICLE_SPEED_CAP = 250   -- hard-cap kecepatan kendaraan (studs/s)
 local STRIKE_LIMIT          = 3     -- jumlah pelanggaran sebelum player di-flag

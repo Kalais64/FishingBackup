@@ -1115,7 +1115,7 @@ local function cleanupFishing(skipStopReplication)
 	local activeHum = activeChar and activeChar:FindFirstChildOfClass("Humanoid")
 	if activeHum and not _G.afkMode then
 		activeHum.AutoRotate = true
-		activeHum.WalkSpeed = 16
+		activeHum.WalkSpeed = 22
 		activeHum.JumpPower = 50
 		print("[FISHING] Player movement and AutoRotate restored in cleanupFishing")
 	end
@@ -1234,7 +1234,7 @@ local function cleanupPullingState()
 	local activeHum = activeChar and activeChar:FindFirstChildOfClass("Humanoid")
 	if activeHum and not _G.afkMode then
 		activeHum.AutoRotate = true
-		activeHum.WalkSpeed = 16
+		activeHum.WalkSpeed = 22
 		activeHum.JumpPower = 50
 		print("[FISHING] Player movement and AutoRotate restored in cleanupPullingState")
 	end
@@ -2840,7 +2840,7 @@ local function stopAfkLoop()
 	
 	if activeHum then
 		activeHum.AutoRotate = true
-		activeHum.WalkSpeed = 16
+		activeHum.WalkSpeed = 22
 		activeHum.JumpPower = 50
 		print("[AFK] AutoRotate and movement re-enabled on active humanoid")
 	end
@@ -3394,7 +3394,7 @@ local function onToolUnequipped()
 		
 		-- Restore player movement
 		if Humanoid and not _G.afkMode then
-			Humanoid.WalkSpeed = 16 -- Default walk speed
+			Humanoid.WalkSpeed = 22 -- Default walk speed
 			Humanoid.JumpPower = 50 -- Default jump power
 		end
 		
@@ -3420,7 +3420,7 @@ local function onToolUnequipped()
 	
 	-- Restore movement (in case it was frozen)
 	if Humanoid and not _G.afkMode then
-		Humanoid.WalkSpeed = 16
+		Humanoid.WalkSpeed = 22
 		Humanoid.JumpPower = 50
 	end
 end
@@ -3671,7 +3671,7 @@ Player.CharacterAdded:Connect(function(newCharacter)
 	-- Restore player movement on respawn (in case character died while pulling)
 	task.delay(0.5, function()
 		if Humanoid and not _G.afkMode then
-			Humanoid.WalkSpeed = 16
+			Humanoid.WalkSpeed = 22
 			Humanoid.JumpPower = 50
 		end
 	end)

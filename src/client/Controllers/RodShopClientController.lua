@@ -389,25 +389,25 @@ local function createRodItem(rodData, isOwned, isEquipped, index)
 	local actionBtn = bottom and bottom:FindFirstChild("ActionButton")
 	if actionBtn then
 		local abLabel = actionBtn:FindFirstChild("ButtonLabel") or actionBtn:FindFirstChild("TextLabel") or actionBtn
-		local btnBg = isActuallyHeld and COLORS.Danger or COLORS.Accent
+		local isLocked = not isOwned and rodData.AcquisitionType and rodData.AcquisitionType ~= "Coins"
+
+		local btnBg = isLocked and Color3.fromRGB(50, 50, 55) or (isActuallyHeld and COLORS.Danger or COLORS.Accent)
+		local btnTextColor = isLocked and Color3.fromRGB(150, 150, 150) or (COLORS.Text or Color3.fromRGB(255, 255, 255))
 		local btnTxt = isActuallyHeld and "Unequip" or (isOwned and "Equip" or "Buy Now")
 
-		local priceStr
-		if rodData.AcquisitionType and rodData.AcquisitionType ~= "Coins" then
-			priceStr = "🎁 " .. rodData.AcquisitionType:upper()
-		else
-			priceStr = rodData.IsPremium and ("💎 R$ " .. rodData.Price) or ("💰 " .. formatMoney(rodData.Price))
-		end
-		
-		if not isOwned then
-			btnTxt = priceStr
+		if isLocked then
+			btnTxt = rodData.AcquisitionType:upper()
+		elseif not isOwned then
+			btnTxt = rodData.IsPremium and ("💎 R$ " .. rodData.Price) or ("💰 " .. formatMoney(rodData.Price))
 		end
 
 		actionBtn.BackgroundColor3 = btnBg
 		if abLabel:IsA("TextLabel") then
 			abLabel.Text = btnTxt
+			abLabel.TextColor3 = btnTextColor
 		elseif actionBtn:IsA("TextButton") then
 			actionBtn.Text = btnTxt
+			actionBtn.TextColor3 = btnTextColor
 		end
 
 		if buttonConnections[actionBtn] then
@@ -431,6 +431,8 @@ local function createRodItem(rodData, isOwned, isEquipped, index)
 					equipRodEvent:FireServer(rodData.RodId)
 				end
 			end)
+		elseif isLocked then
+			-- Locked! Do nothing on click
 		else
 			buttonConnections[actionBtn] = actionBtn.MouseButton1Click:Connect(function()
 				buyRodEvent:FireServer(rodData.RodId)
