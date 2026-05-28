@@ -90,6 +90,20 @@ end
 
 local function assignPlot(player)
 	if playerPlotMap[player] then return playerPlotMap[player] end
+
+	-- Wait for player data to load first, otherwise we can't save the PlotId in their profile!
+	local data
+	for _ = 1, 30 do
+		if not player.Parent then return nil end
+		data = DataHandler:GetData(player)
+		if data then break end
+		task.wait(0.2)
+	end
+	if not data then
+		__warn("[AQUARIUM] Gagal memuat data untuk " .. player.Name .. " sebelum alokasi plot.")
+		return nil
+	end
+
 	for _, pd in ipairs(plotsList) do
 		if not activePlots[pd.Model] then
 			activePlots[pd.Model]=player.UserId; playerPlotMap[player]=pd; userIdPlotMap[player.UserId]=pd
@@ -610,7 +624,7 @@ end
 function AquariumSystemService:KnitInit() initializePlots() end
 
 function AquariumSystemService:KnitStart()
-	self._trove:Add(Players.PlayerAdded:Connect(function(p) task.defer(function() assignPlot(p) end) end))
+	self._trove:Add(Players.PlayerAdded:Connect(function(p) task.spawn(assignPlot, p) end))
 	self._trove:Add(Players.PlayerRemoving:Connect(function(p)
 		local pd = playerPlotMap[p]
 		if pd then

@@ -66,10 +66,26 @@ end
 
 local MONSTER_INTERACT_DISTANCE = 40
 
+local function getPlayerPlotId(player)
+	local bf = workspace:FindFirstChild("Base")
+	if bf then
+		for _, child in ipairs(bf:GetChildren()) do
+			if child:IsA("Model") then
+				local oid = child:GetAttribute("OwnerUserId")
+				if oid and oid == player.UserId then
+					return child:GetAttribute("PlotId") or child.Name
+				end
+			end
+		end
+	end
+
+	local data = DataHandler:GetData(player)
+	return data and data.HousingPlotId
+end
+
 -- Validasi jarak pemain ke plot Monster Showcase mereka
 local function isPlayerNearMonsterProximity(player)
-	local data = DataHandler:GetData(player)
-	local plotId = data and data.HousingPlotId
+	local plotId = getPlayerPlotId(player)
 	if not plotId then return true end -- Graceful degradation
 
 	local spawnFolder = baseFishSpawn or workspace:FindFirstChild("BaseFishSpawn")
@@ -111,11 +127,6 @@ local function getTotalFish(inventory)
 		total += math.max(0, math.floor(tonumber(count) or 0))
 	end
 	return total
-end
-
-local function getPlayerPlotId(player)
-	local data = DataHandler:GetData(player)
-	return data and data.HousingPlotId
 end
 
 local function getBossConfigByFishId(fishId)
