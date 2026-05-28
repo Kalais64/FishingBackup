@@ -132,12 +132,18 @@ function FishInventorySerializer.BuildFishList(fishInventory, fishWeights, fishC
 			end
 
 			local basePrice = fishData.Price or 0
+			local pricePerKg = fishData.PricePerKg
 			local sumPrice = 0
 			local weightsPrices = {}
 			for i = 1, count do
 				local w = syncedWeights[i] or standardWeight
-				local scale = (standardWeight > 0) and (w / standardWeight) or 1
-				local scaledPrice = math.floor(basePrice * scale + 0.5)
+				local scaledPrice
+				if pricePerKg then
+					scaledPrice = math.floor(w * pricePerKg + 0.5)
+				else
+					local scale = (standardWeight > 0) and (w / standardWeight) or 1
+					scaledPrice = math.floor(basePrice * scale + 0.5)
+				end
 				sumPrice = sumPrice + scaledPrice
 				weightsPrices[i] = scaledPrice
 			end

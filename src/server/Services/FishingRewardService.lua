@@ -210,9 +210,31 @@ local function getRodPowerForPlayer(player)
 	return (rodConfig and rodConfig.Power) or 5
 end
 
-local function pickFishAtPosition(position, isAfk)
+local function getLuckForPlayer(player)
+	local data = DataHandler:GetData(player)
+	if not data then return 0 end
+
+	-- 1. Rod Luck
+	local equippedRod = data.EquippedRod or FishingRodConfig.DefaultRod or "WoodRod"
+	local rodData = FishingRodConfig.Rods and FishingRodConfig.Rods[equippedRod]
+	local rodLuck = 0
+	if rodData then
+		rodLuck = rodData.Luck or rodData.LuckBonus or (rodData.Rarity and FishingRodConfig.RodLuckByRarity and FishingRodConfig.RodLuckByRarity[rodData.Rarity]) or 0
+	end
+
+	-- 2. Floater Luck
+	local equippedFloater = data.EquippedFloater or "Floater_Doll"
+	local RodShopConfig = require(RS:WaitForChild("Modules"):WaitForChild("RodShopConfig"))
+	local floaterConfig = RodShopConfig.GetFloaterById(equippedFloater)
+	local floaterLuck = floaterConfig and (floaterConfig.Luck or floaterConfig.LuckBonus) or 0
+
+	-- 3. Total Luck (Rod + Floater)
+	return rodLuck + floaterLuck
+end
+
+local function pickFishAtPosition(position, isAfk, playerLuck)
 	if FishAreaSystem and FishAreaSystem.GetRandomFishInArea then
-		local fishId, fishData, areaName = FishAreaSystem.GetRandomFishInArea(position, isAfk)
+		local fishId, fishData, areaName = FishAreaSystem.GetRandomFishInArea(position, isAfk, playerLuck)
 		if fishId and fishData then
 			return fishId, fishData, areaName
 		end
@@ -363,7 +385,8 @@ local function requestFishBite(player, floaterPosition)
 		end
 	end
 
-	local fishId, fishData = pickFishAtPosition(castMarker.Position, isAfkValid)
+	local playerLuck = getLuckForPlayer(player)
+	local fishId, fishData, areaName = pickFishAtPosition(castMarker.Position, isAfkValid, playerLuck)
 	if not fishId or not fishData then
 		return { isImpossible = true, reason = "no_fish_available" }
 	end

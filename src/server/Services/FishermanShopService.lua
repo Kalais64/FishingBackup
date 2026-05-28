@@ -148,14 +148,19 @@ local function appendSoldFishSummary(soldFish, fishId, countOrRemoved)
 	end
 
 	local basePrice = fishData.Price or 0
+	local pricePerKg = fishData.PricePerKg
 	local standardWeight = FishWeightConfig.GetStandardWeight(fishId, fishData)
 
 	if type(countOrRemoved) == "table" then
 		count = #countOrRemoved
 		for _, record in ipairs(countOrRemoved) do
 			local w = record.Weight or standardWeight
-			local scale = (standardWeight > 0) and (w / standardWeight) or 1
-			earned = earned + math.floor(basePrice * scale + 0.5)
+			if pricePerKg then
+				earned = earned + math.floor(w * pricePerKg + 0.5)
+			else
+				local scale = (standardWeight > 0) and (w / standardWeight) or 1
+				earned = earned + math.floor(basePrice * scale + 0.5)
+			end
 		end
 	else
 		count = countOrRemoved or 0
@@ -272,12 +277,17 @@ function FishermanShopService:SellFish(player, fishId, quantity, instanceId)
 	end
 
 	local basePrice = fishData.Price or 0
+	local pricePerKg = fishData.PricePerKg
 	local standardWeight = FishWeightConfig.GetStandardWeight(fishId, fishData)
 	local earned = 0
 	for _, record in ipairs(removed) do
 		local w = record.Weight or standardWeight
-		local scale = (standardWeight > 0) and (w / standardWeight) or 1
-		earned = earned + math.floor(basePrice * scale + 0.5)
+		if pricePerKg then
+			earned = earned + math.floor(w * pricePerKg + 0.5)
+		else
+			local scale = (standardWeight > 0) and (w / standardWeight) or 1
+			earned = earned + math.floor(basePrice * scale + 0.5)
+		end
 	end
 
 	DataHandler:Increment(player, "Money", earned)

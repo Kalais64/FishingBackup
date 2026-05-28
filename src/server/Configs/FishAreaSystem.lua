@@ -237,9 +237,14 @@ end
 -- Main function: Get random fish considering area modifiers and AFK status
 -- @param position: Vector3 position of the floater
 -- @param isAfk: boolean, true if player is in AFK mode (server-detected or client-reported)
-function FishAreaSystem.GetRandomFishInArea(position, isAfk)
+-- @param playerLuck: number, player luck bonus percentage (e.g. 50 for +50% luck)
+function FishAreaSystem.GetRandomFishInArea(position, isAfk, playerLuck)
 	local FishConfig = getFishConfig()
 	local FishAreaConfig = getFishAreaConfig()
+	local AfkFishingConfig = getAfkFishingConfig()
+	
+	playerLuck = playerLuck or 0
+	local luckMultiplier = 1 + (playerLuck / 100)
 	
 	-- Detect if position is in special area
 	local areaName = nil
@@ -247,105 +252,114 @@ function FishAreaSystem.GetRandomFishInArea(position, isAfk)
 		areaName = FishAreaSystem.GetAreaAtPosition(position)
 	end
 	
-	-- Get modified rarity weights (with AFK multipliers if applicable)
-	local modifiedWeights = getModifiedRarityWeights(areaName, isAfk)
-	
-	-- Calculate total weight
-	local totalWeight = 0
-	for _, weight in pairs(modifiedWeights) do
-		totalWeight = totalWeight + weight
-	end
-	
-	-- Random selection for rarity
-	local random = math.random() * totalWeight
-	local currentWeight = 0
-	local selectedRarity = "Common"
-	
-	for rarity, weight in pairs(modifiedWeights) do
-		currentWeight = currentWeight + weight
-		if random <= currentWeight then
-			selectedRarity = rarity
-			break
+	-- Build a set of locations in this area for fast lookup
+	local areaLocations = {}
+	local areaConfig = nil
+	if areaName then
+		areaConfig = FishAreaConfig.GetAreaConfig(areaName)
+		local locs = FishAreaConfig.GetLocationsInArea(areaName)
+		for _, loc in ipairs(locs) do
+			areaLocations[loc] = true
 		end
 	end
 	
-	-- Get fish pool with bonuses applied
-	local fishPool, poolWeight = getFishPoolWithBonuses(selectedRarity, areaName)
+	local fishPool = {}
+	local totalWeight = 0
+	
+	-- Evaluate all configured fish (except monsters which are only from events)
+	for fishId, fishData in pairs(FishConfig.Fish) do
+		if fishData.Rarity ~= "Monster" then
+			local location = fishData.Location or "Anywhere"
+			local canSpawnHere = false
+			
+			if not FishAreaConfig.LOCATION_RESTRICTION_ENABLED then
+				-- Location restriction is disabled: all fish can spawn anywhere
+				canSpawnHere = true
+			elseif location == "Anywhere" then
+				-- "Anywhere" fish can spawn anywhere
+				canSpawnHere = true
+			elseif areaName and areaLocations[location] then
+				-- Fish matches one of the area's allowed locations
+				canSpawnHere = true
+			end
+			
+			if canSpawnHere then
+				-- 1. Base weight is mathematically inverse to Odds (1 in X)
+				local baseOdds = fishData.BaseOdds or 1000
+				if baseOdds <= 0 then baseOdds = 1 end
+				local weight = 1 / baseOdds
+				
+				-- 2. Apply Luck Multiplier (Rare to Secret rarity)
+				if fishData.Rarity ~= "Common" and fishData.Rarity ~= "Uncommon" then
+					weight = weight * luckMultiplier
+				end
+				
+				-- 3. Apply Area Multipliers
+				if areaName and areaConfig and areaConfig.RarityMultipliers then
+					local areaMul = areaConfig.RarityMultipliers[fishData.Rarity] or 1.0
+					weight = weight * areaMul
+				end
+				
+				-- 4. Apply AFK Multipliers
+				if isAfk and AfkFishingConfig and AfkFishingConfig.RarityMultipliers then
+					local afkMul = AfkFishingConfig.RarityMultipliers[fishData.Rarity] or 1.0
+					weight = weight * afkMul
+				end
+				
+				-- 5. Apply Area Specific Chance Bonus (preserves spatial area compatibility)
+				if areaName and areaConfig and areaConfig.FishChanceBonus then
+					local areaBonus = areaConfig.FishChanceBonus[fishId] or 0
+					if areaBonus > 0 then
+						-- A bonus of +15 multiplies weight by 2.5x (1 + 1.5)
+						weight = weight * (1 + (areaBonus / 10))
+					end
+				end
+				
+				table.insert(fishPool, {
+					fishId = fishId,
+					fishData = fishData,
+					weight = weight
+				})
+				totalWeight = totalWeight + weight
+			end
+		end
+	end
 	
 	-- FALLBACK LOGIC
-	-- RULE: If NOT in any specific area (Open Waters), you can ONLY get "Anywhere" fish
-		-- Fallback Open Waters ke pool umum
-	-- NOTE: Fallback ini hanya relevan jika LOCATION_RESTRICTION_ENABLED = true.
-	-- Jika false, pool tidak akan pernah kosong karena semua ikan diizinkan.
-	
-	if #fishPool == 0 then
-		if areaName == nil or not FishAreaConfig.LOCATION_RESTRICTION_ENABLED then
-			-- In Open Waters (atau restriction dinonaktifkan): ambil semua ikan rarity ini
-			for fishId, fishData in pairs(FishConfig.Fish) do
-				if fishData.Rarity == selectedRarity then
-					table.insert(fishPool, { fishId = fishId, weight = 1 })
-					poolWeight = poolWeight + 1
-				end
-			end
-			-- Jika masih kosong (tidak ada ikan rarity ini), ambil semua "Anywhere"
-			if #fishPool == 0 then
-				for fishId, fishData in pairs(FishConfig.Fish) do
-					if (fishData.Location or "Anywhere") == "Anywhere" then
-						table.insert(fishPool, { fishId = fishId, weight = 1 })
-						poolWeight = poolWeight + 1
-					end
-				end
-			end
-		else
-			-- In specific area but no fish of that rarity in this area
-			-- Build area locations set for fallback check
-			local areaLocs = {}
-			local FishAreaConfig = getFishAreaConfig()
-			for _, loc in ipairs(FishAreaConfig.GetLocationsInArea(areaName)) do
-				areaLocs[loc] = true
-			end
-			
-			-- Try to get any fish of that rarity that can spawn here
-			for fishId, fishData in pairs(FishConfig.Fish) do
-				local loc = fishData.Location or "Anywhere"
-				if fishData.Rarity == selectedRarity and (loc == "Anywhere" or areaLocs[loc]) then
-					table.insert(fishPool, { fishId = fishId, weight = 1 })
-					poolWeight = poolWeight + 1
-				end
-			end
-			
-			-- If still empty, get any Anywhere fish (fallback to common/uncommon)
-			if #fishPool == 0 then
-				for fishId, fishData in pairs(FishConfig.Fish) do
-					if (fishData.Location or "Anywhere") == "Anywhere" then
-						table.insert(fishPool, { fishId = fishId, weight = 1 })
-						poolWeight = poolWeight + 1
-					end
-				end
+	if totalWeight <= 0 or #fishPool == 0 then
+		-- Ultimate fallback: gather all "Anywhere" Common fish
+		fishPool = {}
+		totalWeight = 0
+		for fishId, fishData in pairs(FishConfig.Fish) do
+			if fishData.Rarity == "Common" and (fishData.Location or "Anywhere") == "Anywhere" then
+				local baseOdds = fishData.BaseOdds or 2
+				local weight = 1 / baseOdds
+				table.insert(fishPool, { fishId = fishId, fishData = fishData, weight = weight })
+				totalWeight = totalWeight + weight
 			end
 		end
 	end
 	
-	-- Still empty? Use first fish (ultimate fallback)
-	if #fishPool == 0 then
+	-- If still empty (should be impossible), return first fish
+	if totalWeight <= 0 or #fishPool == 0 then
 		local firstFish = next(FishConfig.Fish)
 		return firstFish, FishConfig.Fish[firstFish], areaName
 	end
 	
-	-- Weighted random selection from pool
-	local poolRandom = math.random() * poolWeight
+	-- Weighted random selection
+	local poolRandom = math.random() * totalWeight
 	local poolCurrent = 0
-	local selectedFishId = fishPool[1].fishId
+	local selectedEntry = fishPool[1]
 	
-	for _, fishEntry in ipairs(fishPool) do
-		poolCurrent = poolCurrent + fishEntry.weight
+	for _, entry in ipairs(fishPool) do
+		poolCurrent = poolCurrent + entry.weight
 		if poolRandom <= poolCurrent then
-			selectedFishId = fishEntry.fishId
+			selectedEntry = entry
 			break
 		end
 	end
 	
-	return selectedFishId, FishConfig.Fish[selectedFishId], areaName
+	return selectedEntry.fishId, selectedEntry.fishData, areaName
 end
 
 -- UTILITY FUNCTIONS
