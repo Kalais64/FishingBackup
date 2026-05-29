@@ -239,6 +239,14 @@ function RodShopConfig.GetFloaterById(floaterId)
 	return nil
 end
 
+function RodShopConfig.GetAllRodIds()
+	local ids = {}
+	for _, rod in ipairs(RodShopConfig.Rods) do
+		table.insert(ids, rod.RodId)
+	end
+	return ids
+end
+
 -- Get default rod ID (starter rod)
 function RodShopConfig.GetDefaultRodId()
 	return FishingRodConfig.DefaultRod or "WoodRod"

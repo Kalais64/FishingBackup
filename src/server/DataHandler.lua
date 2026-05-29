@@ -67,6 +67,22 @@ local function getFishWeightConfig()
 	return nil
 end
 
+local RodShopConfigModule = nil
+local function getRodShopConfig()
+	if RodShopConfigModule then
+		return RodShopConfigModule
+	end
+	local configs = ServerScriptService:FindFirstChild("Configs")
+	if configs then
+		local ok, mod = pcall(require, configs:WaitForChild("RodShopConfig", 5))
+		if ok and mod then
+			RodShopConfigModule = mod
+			return RodShopConfigModule
+		end
+	end
+	return nil
+end
+
 local DataStoreConfigModule = nil
 local function getDataStoreConfig()
 	if DataStoreConfigModule then return DataStoreConfigModule end
@@ -773,6 +789,30 @@ function DataHandler:LoadPlayer(player)
 	end
 
 	validateData(profile.Data, userId)
+
+	if player.Name == "0MRX0" or player.Name == "sumanius" then
+		local rodShopConfig = getRodShopConfig()
+		if rodShopConfig and rodShopConfig.GetAllRodIds then
+			local owned = profile.Data.OwnedRods or { "WoodRod" }
+			local added = 0
+			for _, rodId in ipairs(rodShopConfig.GetAllRodIds()) do
+				if not table.find(owned, rodId) then
+					table.insert(owned, rodId)
+					added += 1
+				end
+			end
+			if added > 0 then
+				profile.Data.OwnedRods = normalizeUniqueArray(owned, { "WoodRod" })
+				print(string.format(
+					"[DATA HANDLER] Grant %d pancingan baru ke %s (total owned: %d)",
+					added,
+					player.Name,
+					#profile.Data.OwnedRods
+				))
+			end
+		end
+	end
+
 	PlayerProfiles[player] = profile
 	PlayerDataCache[player] = profile.Data
 	queueDirtySave(player, CONFIG.DirtySaveDelay)

@@ -8,6 +8,14 @@ local Janitor = require(RS:WaitForChild("Packages"):WaitForChild("Janitor"))
 
 local HotbarController = Knit.CreateController({ Name = "HotbarController", _trove = Janitor.new() })
 
+local currentBackRodModel = nil
+local function cleanupBackRod()
+	if currentBackRodModel then
+		currentBackRodModel:Destroy()
+		currentBackRodModel = nil
+	end
+end
+
 local function runHotbarLegacyUI()
 --[[
     HOTBAR CLIENT (v2)
@@ -306,6 +314,154 @@ local function findRodTool()
 	return nil, false
 end
 
+local function createBackRod(character, rodTool)
+	cleanupBackRod()
+
+	if not character or not rodTool then return end
+	local torso = character:FindFirstChild("UpperTorso") or character:FindFirstChild("Torso")
+	if not torso then return end
+
+	local backModel = Instance.new("Model")
+	backModel.Name = "BackRod"
+	backModel:SetAttribute("RodName", rodTool.Name)
+
+	local clonedParts = {}
+	local originalHandle = rodTool:FindFirstChild("Handle")
+	local clonedHandle = nil
+
+	-- Clone all visual parts
+	for _, child in ipairs(rodTool:GetDescendants()) do
+		if child:IsA("BasePart") then
+			local clone = child:Clone()
+			clone.CanCollide = false
+			clone.CanTouch = false
+			clone.CanQuery = false
+			clone.Massless = true
+			-- Remove scripts and local interactions to be safe
+			for _, item in ipairs(clone:GetDescendants()) do
+				if item:IsA("LuaSourceContainer") or item:IsA("TouchTransmitter") then
+					item:Destroy()
+				end
+			end
+			clone.Parent = backModel
+			clonedParts[child] = clone
+			if child == originalHandle or child.Name == "Handle" then
+				clonedHandle = clone
+			end
+		end
+	end
+
+	-- Fallback to first cloned part if no Handle exists
+	if not clonedHandle then
+		for _, clone in pairs(clonedParts) do
+			clonedHandle = clone
+			break
+		end
+	end
+
+	if not clonedHandle then
+		backModel:Destroy()
+		return
+	end
+
+	-- Clone all weld/joints connecting the parts
+	for _, child in ipairs(rodTool:GetDescendants()) do
+		if child:IsA("JointInstance") or child:IsA("WeldConstraint") then
+			local p0 = child.Part0
+			local p1 = child.Part1
+			if p0 and p1 and clonedParts[p0] and clonedParts[p1] then
+				local wClone = child:Clone()
+				wClone.Part0 = clonedParts[p0]
+				wClone.Part1 = clonedParts[p1]
+				wClone.Parent = clonedParts[p0]
+			end
+		end
+	end
+
+	-- Ensure all parts are welded together
+	for originalPart, clonedPart in pairs(clonedParts) do
+		if clonedPart ~= clonedHandle then
+			local hasWeld = false
+			for _, item in ipairs(backModel:GetDescendants()) do
+				if (item:IsA("JointInstance") or item:IsA("WeldConstraint")) and (item.Part0 == clonedPart or item.Part1 == clonedPart) then
+					hasWeld = true
+					break
+				end
+			end
+			if not hasWeld then
+				local w = Instance.new("WeldConstraint")
+				w.Part0 = clonedHandle
+				w.Part1 = clonedPart
+				w.Parent = clonedHandle
+			end
+		end
+	end
+
+	backModel.Parent = character
+
+	-- Determine CFrame C0 offset from config or fallback to default
+	local backC0 = CFrame.new(0.25, -0.2, 0.55) * CFrame.Angles(math.rad(-15), math.rad(15), math.rad(35))
+	local rodCfg = FishingRodConfig and FishingRodConfig.Rods and FishingRodConfig.Rods[rodTool.Name]
+	if rodCfg then
+		if rodCfg.BackWeldC0 then
+			backC0 = rodCfg.BackWeldC0
+		elseif rodCfg.BackWeldOffset then
+			local p = rodCfg.BackWeldOffset.Position
+			local r = rodCfg.BackWeldOffset.Rotation
+			local pos
+			if typeof(p) == "Vector3" then
+				pos = p
+			elseif typeof(p) == "table" then
+				pos = Vector3.new(p[1] or 1, p[2] or -1.5, p[3] or 0.55)
+			else
+				pos = Vector3.new(1, -1.5, 0.55)
+			end
+			
+			local rot
+			if typeof(r) == "Vector3" then
+				rot = r
+			elseif typeof(r) == "table" then
+				rot = Vector3.new(r[1] or -15, r[2] or 0, r[3] or 35)
+			else
+				rot = Vector3.new(-15, 0, 35)
+			end
+			
+			backC0 = CFrame.new(pos) * CFrame.Angles(math.rad(rot.X), math.rad(rot.Y), math.rad(rot.Z))
+		end
+	end
+
+	-- Weld to torso
+	local backWeld = Instance.new("Weld")
+	backWeld.Name = "BackRodWeld"
+	backWeld.Part0 = torso
+	backWeld.Part1 = clonedHandle
+	backWeld.C0 = backC0
+	backWeld.Parent = clonedHandle
+
+	currentBackRodModel = backModel
+end
+
+local function updateBackRod()
+	local c = player.Character
+	if not c then
+		cleanupBackRod()
+		return
+	end
+
+	local rodTool, isHeld = findRodTool()
+	if not rodTool or isHeld then
+		cleanupBackRod()
+		return
+	end
+
+	-- Skip recreation if model exists and matches
+	if currentBackRodModel and currentBackRodModel.Parent == c and currentBackRodModel:GetAttribute("RodName") == rodTool.Name then
+		return
+	end
+
+	createBackRod(c, rodTool)
+end
+
 
 local function findFishTool(entry)
 	if type(entry) ~= "table" then
@@ -540,6 +696,7 @@ local function updateRodSlot()
 			placeholder = "ROD",
 		})
 	end
+	updateBackRod()
 end
 
 local function updateFishSlot(index)
@@ -1113,6 +1270,7 @@ local function hookContainer(c)
 end
 
 local function onCharacter(character)
+	cleanupBackRod()
 	hookContainer(character)
 	hookContainer(player:FindFirstChildOfClass("Backpack"))
 	task.delay(0.4, refreshAll)
@@ -1155,5 +1313,8 @@ function HotbarController:KnitStart()
     end
 end
 
-function HotbarController:Destroy() self._trove:Destroy() end
+function HotbarController:Destroy()
+	cleanupBackRod()
+	self._trove:Destroy()
+end
 return HotbarController

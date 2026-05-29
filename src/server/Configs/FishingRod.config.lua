@@ -92,6 +92,10 @@ FishingRodConfig.Rods = {
 			LightEmission = 0,
 			IsNeon = false,
 		},
+		BackWeldOffset = {
+			Position = Vector3.new(1, -1.5, 0.55),
+			Rotation = Vector3.new(-15, 0, 35),
+		},
 	},
 	["BaconRod"] = {
 		Name = "Bacon Rod",
@@ -116,6 +120,10 @@ FishingRodConfig.Rods = {
 			LightEmission = 0,
 			IsNeon = false,
 		},
+		BackWeldOffset = {
+			Position = Vector3.new(1, -1.5, 0.55),
+			Rotation = Vector3.new(-15, 0, 35),
+		},
 	},
 	["BambooRod"] = {
 		Name = "Bamboo Rod",
@@ -139,6 +147,10 @@ FishingRodConfig.Rods = {
 			Transparency = 0.2,
 			LightEmission = 0,
 			IsNeon = false,
+		},
+		BackWeldOffset = {
+			Position = Vector3.new(1, -1.5, 0.55),
+			Rotation = Vector3.new(-15, 0, 35),
 		},
 	},
 	["BananaRod"] = {
@@ -802,6 +814,11 @@ FishingRodConfig.Rods = {
 			LightEmission = 10,
 			IsNeon = true,
 		},
+
+		BackWeldOffset = {
+			Position = Vector3.new(0, 0, 1.3),
+			Rotation = Vector3.new(-25, 0, 0),
+		},
 	},
 	["Dragon"] = {
 		Name = "Dragon",
@@ -826,6 +843,11 @@ FishingRodConfig.Rods = {
 			LightEmission = 10,
 			IsNeon = true,
 		},
+
+		BackWeldOffset = {
+			Position = Vector3.new(-1, -1.5, 1.3),
+			Rotation = Vector3.new(-4, 0, -35),
+		},
 	},
 	["SharkRod"] = {
 		Name = "Shark Rod",
@@ -849,6 +871,11 @@ FishingRodConfig.Rods = {
 			Transparency = 0.02,
 			LightEmission = 10,
 			IsNeon = true,
+		},
+
+		BackWeldOffset = {
+			Position = Vector3.new(1, -1.5, 1.3),
+			Rotation = Vector3.new(-4, 0, 35),
 		},
 	},
 }
@@ -891,9 +918,17 @@ end
 function FishingRodConfig.GetRodLuck(rodName)
 	local rodConfig = FishingRodConfig.Rods[rodName]
 	if rodConfig then
-		if rodConfig.Luck then return rodConfig.Luck end
-		if rodConfig.LuckBonus then return rodConfig.LuckBonus end
-		return (rodConfig.Rarity and FishingRodConfig.RodLuckByRarity and FishingRodConfig.RodLuckByRarity[rodConfig.Rarity]) or 0
+		if rodConfig.Luck then
+			return rodConfig.Luck
+		end
+		if rodConfig.LuckBonus then
+			return rodConfig.LuckBonus
+		end
+		return (
+			rodConfig.Rarity
+			and FishingRodConfig.RodLuckByRarity
+			and FishingRodConfig.RodLuckByRarity[rodConfig.Rarity]
+		) or 0
 	end
 	return 0
 end
