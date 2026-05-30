@@ -9,6 +9,7 @@ local HIDE_TARGETS = {
 	HUD = true,
 	HotbarGUI = true,
 	BoatDriveHUD = true,
+	SeaGateGUI = true,
 }
 
 local hiddenReasons = {}
