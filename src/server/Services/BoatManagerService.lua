@@ -77,7 +77,7 @@ local function handleBoatMovement(boat)
 				warn(string.format("[BOAT MANAGER] Acceleration: %s | TurnSpeed: %s", tostring(ac), tostring(ts)))
 			end
 			
-			local cappedMs = ms - 2.0
+			local cappedMs = ms
 			local t = ds.Throttle
 			if t==1 then cs=math.min(cs+ac,cappedMs) elseif t==-1 then cs=math.max(cs-ac,-cappedMs/2) else cs=cs*0.95; if math.abs(cs)<0.1 then cs=0 end end
 			local look = ds.CFrame.LookVector
@@ -107,10 +107,36 @@ end
 local function setupBoat(boat)
 	if activeBoats[boat] then return end
 	activeBoats[boat] = "initializing"
+
+	-- Calculate depth of the boat hull below the seat center to set dynamic Y offsets
+	local maxDepthBelowSeat = 0
+	local ds = boat:FindFirstChild("Drive") or boat:FindFirstChildWhichIsA("VehicleSeat", true)
+	if ds then
+		for _, part in ipairs(boat:GetDescendants()) do
+			if part:IsA("BasePart") and part ~= ds and not part:IsDescendantOf(ds) then
+				local partBottom = part.Position.Y - (part.Size.Y / 2)
+				local depth = ds.Position.Y - partBottom
+				if depth > maxDepthBelowSeat then
+					maxDepthBelowSeat = depth
+				end
+			end
+		end
+
+		if maxDepthBelowSeat > 0 then
+			local depthDifference = maxDepthBelowSeat - 1.2
+			local baseOffset = -2.3
+			local calculatedOffset = math.clamp(baseOffset + depthDifference, -6.0, 0.5)
+
+			ds:SetAttribute("EmptyYOffset", calculatedOffset)
+			ds:SetAttribute("OccupiedYOffset", calculatedOffset)
+
+			warn(string.format("[BOAT MANAGER SERVICE] Calculated hull depth below seat for %s: %.2f studs. Dynamic YOffset: %.2f", boat.Name, maxDepthBelowSeat, calculatedOffset))
+		end
+	end
 	
 	for _, c in ipairs(boat:GetDescendants()) do
 		if c:IsA("LuaSourceContainer") then 
-			__warn("[BOAT MANAGER SERVICE] Destroying legacy script: " .. c:GetFullName())
+			warn("[BOAT MANAGER SERVICE] Destroying legacy script: " .. c:GetFullName())
 			c.Enabled=false
 			task.defer(function() if c.Parent then c:Destroy() end end) 
 		elseif c:IsA("BodyVelocity") or c:IsA("BodyGyro") or c:IsA("BodyPosition") or c:IsA("RocketPropulsion") or c:IsA("BodyThrust") or c:IsA("BodyForce") then
@@ -123,12 +149,21 @@ local function setupBoat(boat)
 			local p0 = joint.Part0
 			local p1 = joint.Part1
 			if p0 and not p0:IsDescendantOf(boat) then
-				__warn("[BOAT MANAGER SERVICE] Destroying external weld Part0: " .. joint:GetFullName() .. " connected to " .. p0:GetFullName())
+				warn("[BOAT MANAGER SERVICE] Destroying external weld Part0: " .. joint:GetFullName() .. " connected to " .. p0:GetFullName())
 				joint:Destroy()
 			elseif p1 and not p1:IsDescendantOf(boat) then
-				__warn("[BOAT MANAGER SERVICE] Destroying external weld Part1: " .. joint:GetFullName() .. " connected to " .. p1:GetFullName())
+				warn("[BOAT MANAGER SERVICE] Destroying external weld Part1: " .. joint:GetFullName() .. " connected to " .. p1:GetFullName())
 				joint:Destroy()
 			end
+		end
+	end
+
+	-- Temporarily disable collision to prevent initial flinging/bouncing due to overlap with character/dock
+	local originalCanCollide = {}
+	for _, part in ipairs(boat:GetDescendants()) do
+		if part:IsA("BasePart") then
+			originalCanCollide[part] = part.CanCollide
+			part.CanCollide = false
 		end
 	end
 
@@ -139,11 +174,22 @@ local function setupBoat(boat)
 		local pp = boat.PrimaryPart or boat:FindFirstChildWhichIsA("BasePart")
 		if pp then
 			pp.Anchored = true
-			__warn("[BOAT MANAGER SERVICE] No VehicleSeat found in boat '" .. boat.Name .. "' — primary part anchored to prevent sinking. Add a VehicleSeat named 'Drive' to the boat model.")
+			warn("[BOAT MANAGER SERVICE] No VehicleSeat found in boat '" .. boat.Name .. "' — primary part anchored to prevent sinking. Add a VehicleSeat named 'Drive' to the boat model.")
 		end
 	else
 		handleBoatMovement(boat)
 	end
+
+	-- Restore collision states after a brief delay so the boat has settled in the water
+	task.delay(0.5, function()
+		if boat.Parent then
+			for part, wasCollidable in pairs(originalCanCollide) do
+				if part.Parent then
+					part.CanCollide = wasCollidable
+				end
+			end
+		end
+	end)
 	for _, d in ipairs(boat:GetDescendants()) do if d:IsA("ProximityPrompt") then d.Enabled=false end end
 	boat.AncestryChanged:Connect(function(_, p) if not p and activeBoats[boat] then if typeof(activeBoats[boat])=="RBXScriptConnection" then activeBoats[boat]:Disconnect() end; activeBoats[boat]=nil end end)
 end

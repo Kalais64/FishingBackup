@@ -91,6 +91,27 @@ local despawnBtn = spawnControls:WaitForChild("DespawnBtn")
 
 local contentFrame = mainPanel:WaitForChild("ContentFrame")
 
+-- Helper function to hide the "Equipped: Loading..." text label
+local function hideEquippedLoading()
+	for _, child in ipairs(mainPanel:GetChildren()) do
+		if child:IsA("TextLabel") and (string.find(child.Text:lower(), "equipped") or string.find(child.Text:lower(), "loading")) then
+			child.Visible = false
+		end
+	end
+	for _, child in ipairs(spawnControls:GetChildren()) do
+		if child:IsA("TextLabel") and (string.find(child.Text:lower(), "equipped") or string.find(child.Text:lower(), "loading")) then
+			child.Visible = false
+		end
+	end
+end
+
+-- Call immediately
+hideEquippedLoading()
+
+-- Ensure any dynamically loaded/replicated children are also hidden
+mainPanel.ChildAdded:Connect(hideEquippedLoading)
+spawnControls.ChildAdded:Connect(hideEquippedLoading)
+
 local templatesFolder = screenGui:WaitForChild("Templates")
 local boatCardTemplate = templatesFolder:WaitForChild("BoatCardTemplate")
 
@@ -106,6 +127,8 @@ RefreshBoatList = function()
     for _, child in ipairs(contentFrame:GetChildren()) do
         if child:IsA("Frame") then child:Destroy() end
     end
+
+    hideEquippedLoading()
 
     -- Fetch Data
     if not getBoatDataFunc then return end
@@ -206,6 +229,7 @@ end)
 -- OPEN BOAT UI FUNCTION
 local function openBoatUI()
     mainPanel.Visible = true
+    hideEquippedLoading()
     RefreshBoatList()
 end
 

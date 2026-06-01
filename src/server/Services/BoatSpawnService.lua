@@ -291,7 +291,8 @@ local function findSpawnCFrameNearPlayer(player)
 
 	-- SECURITY: hanya izinkan spawning jika dekat dengan dock spawn point
 	if closestCFrame and closestDistance <= MAX_DOCK_SPAWN_DISTANCE then
-		return closestCFrame * CFrame.new(0, 5, 10)
+		-- Spawn 1.0 studs above spawn point, and 12 studs forward (safely in the water, avoiding high vertical drop)
+		return closestCFrame * CFrame.new(0, 1.0, 12)
 	end
 
 	-- Tidak ada dock terdekat — tolak spawning
@@ -511,41 +512,6 @@ function BoatSpawnService.Client:SpawnBoat(player, boatId)
 		end
 		spawnedBoat.Parent = activeBoatsFolder
 
-		-- Diagnostics: Print part count and positions to console
-		local parts = {}
-		for _, p in ipairs(spawnedBoat:GetDescendants()) do
-			if p:IsA("BasePart") then
-				table.insert(parts, p.Name .. " at " .. tostring(p.Position))
-			end
-		end
-		__warn(string.format("[BOAT SPAWN SERVICE] Spawned %s at %s. Parts count: %d. Positions: [%s]",
-			boatId, tostring(spawnCFrame.Position), #parts, table.concat(parts, ", ")))
-
-		-- Start a real-time diagnostic monitor loop for 20 seconds
-		task.spawn(function()
-			for i = 1, 10 do
-				task.wait(2)
-				if not spawnedBoat or not spawnedBoat.Parent then
-					__warn(string.format("[DIAGNOSTIC] Boat %s was DESTROYED or parented to nil after %d seconds!", boatId, i * 2))
-					break
-				end
-				local seat = spawnedBoat:FindFirstChild("Drive") or spawnedBoat:FindFirstChildWhichIsA("VehicleSeat", true)
-				local pos = seat and seat.Position or spawnedBoat:GetPivot().Position
-				local isAnchored = seat and seat.Anchored or false
-				local partCount = 0
-				local unanchoredCount = 0
-				for _, p in ipairs(spawnedBoat:GetDescendants()) do
-					if p:IsA("BasePart") then
-						partCount += 1
-						if not p.Anchored then
-							unanchoredCount += 1
-						end
-					end
-				end
-				__warn(string.format("[DIAGNOSTIC] Boat %s state at %d seconds: Parent: %s | Position: %s | Seat: %s | Anchored: %s | Parts: %d/%d unanchored",
-					boatId, i * 2, tostring(spawnedBoat.Parent), tostring(pos), seat and seat.Name or "nil", tostring(isAnchored), unanchoredCount, partCount))
-			end
-		end)
 	end)
 
 	if not spawnOk then
