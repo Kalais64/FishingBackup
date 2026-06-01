@@ -30,7 +30,7 @@ local warn = debugWarn
 
 local player = Players.LocalPlayer
 
-local _baseCheck = workspace:FindFirstChild("Base")
+local _baseCheck = workspace:FindFirstChild("Base") or workspace:WaitForChild("Base", 30)
 if not _baseCheck then
 	local BoatDriveController = Knit.CreateController({ Name = "BoatDriveController", _trove = Janitor.new() })
 	function BoatDriveController:KnitInit() end
@@ -116,6 +116,28 @@ function BoatDriveController:KnitStart()
 		elseif not found and isNearOwnBoat then
 			isNearOwnBoat = false; hideTween:Play()
 			hideTween.Completed:Once(function() if not isNearOwnBoat then container.Visible = false end end)
+		end
+	end))
+
+	-- Client-side speed clamping to guarantee velocity magnitude never exceeds MaxSpeed
+	self._trove:Add(RunService.Heartbeat:Connect(function()
+		local char = player.Character
+		if not char then return end
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		if not hum or not hum.Sit then return end
+		local seat = hum.SeatPart
+		if not seat or not seat:IsA("VehicleSeat") then return end
+		
+		local boat = seat.Parent
+		if not boat or boat:GetAttribute("Owner") ~= player.Name then return end
+		
+		local maxSpeed = seat.MaxSpeed
+		if maxSpeed and maxSpeed > 0 then
+			local cappedMaxSpeed = maxSpeed - 2.0
+			local velocity = seat.AssemblyLinearVelocity
+			if velocity.Magnitude > cappedMaxSpeed then
+				seat.AssemblyLinearVelocity = velocity.Unit * cappedMaxSpeed
+			end
 		end
 	end))
 

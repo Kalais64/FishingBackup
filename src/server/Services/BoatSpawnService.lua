@@ -147,8 +147,8 @@ local function applyBoatPhysics(boatModel, boatId)
 	local seat = boatModel:FindFirstChildWhichIsA("VehicleSeat", true)
 	if seat then
 		seat.MaxSpeed = physics.speed
-		seat.Torque = physics.torque
-		seat.TurnSpeed = physics.turnSpeed
+		seat.Torque = 0
+		seat.TurnSpeed = 0
 		
 		-- Set Attributes for the custom physics loop
 		seat:SetAttribute("Acceleration", physics.acceleration)

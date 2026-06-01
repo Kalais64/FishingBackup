@@ -77,9 +77,18 @@ local function handleBoatMovement(boat)
 				warn(string.format("[BOAT MANAGER] Acceleration: %s | TurnSpeed: %s", tostring(ac), tostring(ts)))
 			end
 			
+			local cappedMs = ms - 2.0
 			local t = ds.Throttle
-			if t==1 then cs=math.min(cs+ac,ms) elseif t==-1 then cs=math.max(cs-ac,-ms/2) else cs=cs*0.95; if math.abs(cs)<0.1 then cs=0 end end
-			bv.MaxForce=Vector3.new(math.huge,0,math.huge); bv.Velocity=ds.CFrame.LookVector*cs
+			if t==1 then cs=math.min(cs+ac,cappedMs) elseif t==-1 then cs=math.max(cs-ac,-cappedMs/2) else cs=cs*0.95; if math.abs(cs)<0.1 then cs=0 end end
+			local look = ds.CFrame.LookVector
+			local direction = Vector3.new(look.X, 0, look.Z)
+			if direction.Magnitude > 0 then
+				direction = direction.Unit
+			end
+			local currentVy = ds.AssemblyLinearVelocity.Y
+			local maxHorizontalSpeed = math.sqrt(math.max(0, cappedMs^2 - currentVy^2))
+			local targetSpeed = math.clamp(cs, -maxHorizontalSpeed, maxHorizontalSpeed)
+			bv.MaxForce=Vector3.new(math.huge,0,math.huge); bv.Velocity=direction*targetSpeed
 			local st=ds.Steer; if st~=0 then bg.CFrame=bg.CFrame*CFrame.Angles(0,-st*ts,0) end
 			bp.Position=Vector3.new(ds.Position.X,wly+gs("OccupiedYOffset"),ds.Position.Z)
 		else
@@ -97,8 +106,15 @@ end
 
 local function setupBoat(boat)
 	if activeBoats[boat] then return end
+	activeBoats[boat] = "initializing"
+	
 	for _, c in ipairs(boat:GetDescendants()) do
-		if c:IsA("LuaSourceContainer") and (c.Name=="Drive" or c.Name=="Weld" or c.Name=="qPerfectionWeld") then c.Enabled=false; task.defer(function() if c.Parent then c:Destroy() end end) end
+		if c:IsA("LuaSourceContainer") and (c.Name=="Drive" or c.Name=="Weld" or c.Name=="qPerfectionWeld") then 
+			c.Enabled=false
+			task.defer(function() if c.Parent then c:Destroy() end end) 
+		elseif c:IsA("BodyVelocity") or c:IsA("BodyGyro") or c:IsA("BodyPosition") or c:IsA("RocketPropulsion") or c:IsA("BodyThrust") or c:IsA("BodyForce") then
+			c:Destroy()
+		end
 	end
 	task.wait(0.1); weldModel(boat)
 	-- If no VehicleSeat found, anchor the primary part so the boat doesn't fall through the world

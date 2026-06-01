@@ -6,7 +6,7 @@ SeaLobbyConfig.SYSTEM_VERSION = "0.1.20"
 SeaLobbyConfig.PLACE_1_ID = 130616497834875
 
 -- Sea place used by the existing SeaGateClient.
-SeaLobbyConfig.PLACE_2_ID = 80571000767320
+SeaLobbyConfig.PLACE_2_ID = 90457367396205
 
 SeaLobbyConfig.PLACE_1_MAX_PLAYERS = 10
 SeaLobbyConfig.PLACE_2_MAX_PLAYERS = 50
