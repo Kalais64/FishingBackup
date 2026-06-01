@@ -204,8 +204,8 @@ local function getDefaultData(userId)
 		EquippedTitle = nil, -- Currently equipped title (nil = no title)
 
 		-- Boat System
-		OwnedBoats = {"Perahu"}, -- Default starter boat id
-		EquippedBoat = "Perahu", -- Currently equipped boat id
+		OwnedBoats = {"Boat_Basic"}, -- Default starter boat id
+		EquippedBoat = "Boat_Basic", -- Currently equipped boat id
 
 		-- Title System (UPDATED)
 		Title = "Novice",
@@ -514,19 +514,26 @@ local function validateData(data, userId)
 	data.OwnedGamepasses = normalizeUniqueArray(data.OwnedGamepasses, {})
 	data.OwnedRods = normalizeUniqueArray(data.OwnedRods, {"WoodRod"})
 	data.OwnedFloaters = normalizeUniqueArray(data.OwnedFloaters, {"Floater_Doll"})
-	data.OwnedBoats = normalizeUniqueArray(data.OwnedBoats, {"Perahu"})
+	data.OwnedBoats = normalizeUniqueArray(data.OwnedBoats, {"Boat_Basic"})
 	
 	-- Keep saved boat ids stable even if the Workspace model name changes.
-	local boatIndex = table.find(data.OwnedBoats, "Boat_Basic2")
-	if boatIndex then
-		data.OwnedBoats[boatIndex] = "Perahu"
-		if data.EquippedBoat == "Boat_Basic2" then
-			data.EquippedBoat = "Perahu"
+	local perahuIndex = table.find(data.OwnedBoats, "Perahu")
+	if perahuIndex then
+		data.OwnedBoats[perahuIndex] = "Boat_Basic"
+		if data.EquippedBoat == "Perahu" then
+			data.EquippedBoat = "Boat_Basic"
 		end
 	end
-	data.OwnedBoats = normalizeUniqueArray(data.OwnedBoats, {"Perahu"})
+	local basic2Index = table.find(data.OwnedBoats, "Boat_Basic2")
+	if basic2Index then
+		data.OwnedBoats[basic2Index] = "Boat_Basic"
+		if data.EquippedBoat == "Boat_Basic2" then
+			data.EquippedBoat = "Boat_Basic"
+		end
+	end
+	data.OwnedBoats = normalizeUniqueArray(data.OwnedBoats, {"Boat_Basic"})
 	if not table.find(data.OwnedBoats, data.EquippedBoat) then
-		data.EquippedBoat = data.OwnedBoats[1] or "Perahu"
+		data.EquippedBoat = data.OwnedBoats[1] or "Boat_Basic"
 	end
 
 	-- Migrate old Indonesian default title "Pemula" to English "Novice"

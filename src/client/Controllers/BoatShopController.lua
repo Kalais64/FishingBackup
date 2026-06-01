@@ -170,8 +170,18 @@ RefreshShopList = function()
         local actionBtn = bottom and bottom:FindFirstChild("ActionButton")
         if actionBtn then
             local abLabel = actionBtn:FindFirstChild("ButtonLabel") or actionBtn:FindFirstChild("TextLabel") or actionBtn
-            local btnBg = isOwned and Color3.fromRGB(60, 60, 65) or (canAfford and COLORS.Success or COLORS.Locked)
-            local btnTxt = isOwned and "Owned ✓" or (not boatData.IsAvailable and "Locked" or ("💰 " .. formatMoney(boatData.Price)))
+            local isGamepass = boatData.AcquireMethod and string.find(boatData.AcquireMethod:lower(), "gamepass") ~= nil
+            local btnBg = isOwned and Color3.fromRGB(60, 60, 65) or (isGamepass and COLORS.Accent or (canAfford and COLORS.Success or COLORS.Locked))
+            local btnTxt
+            if isOwned then
+                btnTxt = "Owned ✓"
+            elseif not boatData.IsAvailable then
+                btnTxt = "Locked"
+            elseif isGamepass then
+                btnTxt = "R$ " .. tostring(boatData.Price)
+            else
+                btnTxt = "💰 " .. formatMoney(boatData.Price)
+            end
 
             actionBtn.BackgroundColor3 = btnBg
             if abLabel:IsA("TextLabel") then
@@ -182,6 +192,14 @@ RefreshShopList = function()
 
             if not isOwned and boatData.IsAvailable then
                 actionBtn.MouseButton1Click:Connect(function()
+                    if isGamepass then
+                        game.StarterGui:SetCore("SendNotification", {
+                            Title = "Boat Shop",
+                            Text = "This boat can be purchased via Gamepass!",
+                            Duration = 3,
+                        })
+                        return
+                    end
                     if not canAfford then
                         game.StarterGui:SetCore("SendNotification", {
                             Title = "Boat Shop",

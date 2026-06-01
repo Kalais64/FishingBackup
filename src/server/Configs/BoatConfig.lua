@@ -8,136 +8,102 @@ local BoatConfig = {}
 -- Id is the stable save/UI key. ModelName is the actual Model name under Workspace.Boats.
 BoatConfig.Boats = {
 	{
-		Id = "Perahu",
-		ModelName = "Boat_Basic2",
-		Name = "Boat 1",
-		Price = 0,
-		Speed = 35,
-		Acceleration = 300,
-		TurnSpeed = 0.05,
-		Thumbnail = "rbxassetid://128032358749393",
-		IsAvailable = true
-	},
-	{
 		Id = "Boat_Basic",
 		ModelName = "Boat_Basic",
-		Name = "Boat 2",
-		Price = 500,
+		Name = "Boat Basic",
+		Price = 300,
 		Speed = 70,
 		Acceleration = 300,
 		TurnSpeed = 0.05,
-		Thumbnail = "rbxassetid://137956275330116",
-		IsAvailable = true
-	},
-	{
-		Id = "Perahu3",
-		ModelName = "Perahu3",
-		Name = "Boat 3",
-		Price = 1000,
-		Speed = 80,
-		Acceleration = 300,
-		TurnSpeed = 0.055,
-		Thumbnail = "rbxassetid://113734792013655",
-		IsAvailable = true
-	},
-	{
-		Id = "Perahu4",
-		ModelName = "Perahu4",
-		Name = "Boat 4",
-		Price = 1500,
-		Speed = 85,
-		Acceleration = 300,
-		TurnSpeed = 0.055,
-		Thumbnail = "rbxassetid://126271349780338",
-		IsAvailable = true
-	},
-	{
-		Id = "Boat5",
-		ModelName = "Boat5",
-		Name = "Boat 5",
-		Price = 2000,
-		Speed = 90,
-		Acceleration = 350,
-		TurnSpeed = 0.06,
-		Thumbnail = "rbxassetid://126175785990759",
-		IsAvailable = true
-	},
-	{
-		Id = "Boat_Basic",
-		ModelName = "Boat_Basic",
-		Name = "Boat_Basic",
-		Price = 2500,
-		Speed = 95,
-		Acceleration = 350,
-		TurnSpeed = 0.06,
-		Thumbnail = "rbxassetid://134029962417967",
-		IsAvailable = true
+		Thumbnail = "rbxassetid://83403493302252",
+		IsAvailable = true,
+		Rarity = "Common",
+		UnlockLevel = 1,
+		AcquireMethod = "Coins / Pier NPC"
 	},
 	{
 		Id = "Boat_Dragon",
 		ModelName = "Boat_Dragon",
-		Name = "Boat_Dragon",
-		Price = 4000,
+		Name = "Boat Dragon",
+		Price = 1200000,
 		Speed = 100,
 		Acceleration = 400,
 		TurnSpeed = 0.065,
-		Thumbnail = "rbxassetid://106911702735206",
-		IsAvailable = true
+		Thumbnail = "rbxassetid://109792554098018",
+		IsAvailable = true,
+		Rarity = "Mythic",
+		UnlockLevel = 75,
+		AcquireMethod = "Coins / late island NPC"
 	},
 	{
 		Id = "Boat_Pirates",
 		ModelName = "Boat_Pirates",
-		Name = "Boat_Pirates",
-		Price = 6000,
+		Name = "Boat Pirates",
+		Price = 70000,
 		Speed = 100,
 		Acceleration = 400,
 		TurnSpeed = 0.065,
-		Thumbnail = "rbxassetid://89743829850727",
-		IsAvailable = true
+		Thumbnail = "rbxassetid://123883833987443",
+		IsAvailable = true,
+		Rarity = "Rare",
+		UnlockLevel = 25,
+		AcquireMethod = "Coins / pier NPC"
 	},
 	{
 		Id = "Boat_Space",
 		ModelName = "Boat_Space",
-		Name = "Boat_Space",
-		Price = 8000,
+		Name = "Boat Space",
+		Price = 999,
 		Speed = 100,
 		Acceleration = 400,
 		TurnSpeed = 0.07,
-		Thumbnail = "rbxassetid://120187651147178",
-		IsAvailable = true
+		Thumbnail = "rbxassetid://104882616417431",
+		IsAvailable = true,
+		Rarity = "Exclusive",
+		UnlockLevel = 0,
+		AcquireMethod = "Gamepass / premium"
 	},
 	{
 		Id = "Boat_Tent",
 		ModelName = "Boat_Tent",
-		Name = "Boat_Tent",
-		Price = 10000,
+		Name = "Boat Tent",
+		Price = 1100,
 		Speed = 100,
 		Acceleration = 410,
 		TurnSpeed = 0.07,
-		Thumbnail = "rbxassetid://94241584582488",
-		IsAvailable = true
+		Thumbnail = "rbxassetid://82805048726043",
+		IsAvailable = true,
+		Rarity = "Common",
+		UnlockLevel = 5,
+		AcquireMethod = "Coins / pier NPC"
 	},
 	{
 		Id = "Boat_Tires",
 		ModelName = "Boat_Tires",
-		Name = "Boat_Tires",
-		Price = 12500,
+		Name = "Boat Tires",
+		Price = 180000,
 		Speed = 120,
 		Acceleration = 420,
 		TurnSpeed = 0.075,
-		Thumbnail = "rbxassetid://133166294246178",
-		IsAvailable = true
+		Thumbnail = "rbxassetid://136957973899685",
+		IsAvailable = true,
+		Rarity = "Epic",
+		UnlockLevel = 45,
+		AcquireMethod = "Coins / island NPC"
 	},
 	{
 		Id = "Boat_Tribes",
 		ModelName = "Boat_Tribes",
-		Name = "Boat_Tribes",
-		Price = 15000,
+		Name = "Boat Tribes",
+		Price = 25000,
 		Speed = 125,
 		Acceleration = 440,
 		TurnSpeed = 0.08,
-		Thumbnail = "rbxassetid://93194584078771",
-		IsAvailable = true
+		Thumbnail = "rbxassetid://13793134873533",
+		IsAvailable = true,
+		Rarity = "Uncommon",
+		UnlockLevel = 15,
+		AcquireMethod = "Coins / island NPC"
 	}
 }
 

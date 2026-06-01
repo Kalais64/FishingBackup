@@ -43,17 +43,13 @@ local PROMPT_POINT_NAME = "ProximitySpawnPointBoat"
 local SPAWN_POINT_NAMES = { "SpawnPointBoat", "DockTp", PROMPT_POINT_NAME }
 
 local BOAT_PHYSICS = {
-	Perahu = { speed = 160, torque = 240, turnSpeed = 1.4, friction = 2.0 },
-	Boat_Basic = { speed = 100, torque = 160, turnSpeed = 1.2, friction = 1.8 },
-	Perahu3 = { speed = 110, torque = 170, turnSpeed = 1.2, friction = 1.8 },
-	Perahu4 = { speed = 120, torque = 180, turnSpeed = 1.1, friction = 1.6 },
-	Boat5 = { speed = 130, torque = 190, turnSpeed = 1.1, friction = 1.6 },
-	Boat_Dragon = { speed = 130, torque = 190, turnSpeed = 1.1, friction = 1.6 },
-	Boat_Pirates = { speed = 140, torque = 200, turnSpeed = 1.0, friction = 1.5 },
-	Boat_Space = { speed = 150, torque = 210, turnSpeed = 1.0, friction = 1.5 },
-	Boat_Tent = { speed = 150, torque = 210, turnSpeed = 1.0, friction = 1.5 },
-	Boat_Tires = { speed = 156, torque = 220, turnSpeed = 0.9, friction = 1.4 },
-	Boat_Tribes = { speed = 160, torque = 230, turnSpeed = 0.9, friction = 1.4 },
+	Boat_Basic = { speed = 70, torque = 160, turnSpeed = 1.2, friction = 1.8 },
+	Boat_Dragon = { speed = 100, torque = 190, turnSpeed = 1.1, friction = 1.6 },
+	Boat_Pirates = { speed = 100, torque = 200, turnSpeed = 1.0, friction = 1.5 },
+	Boat_Space = { speed = 100, torque = 210, turnSpeed = 1.0, friction = 1.5 },
+	Boat_Tent = { speed = 100, torque = 210, turnSpeed = 1.0, friction = 1.5 },
+	Boat_Tires = { speed = 120, torque = 220, turnSpeed = 0.9, friction = 1.4 },
+	Boat_Tribes = { speed = 125, torque = 230, turnSpeed = 0.9, friction = 1.4 },
 }
 local DEFAULT_PHYSICS = { speed = 100, torque = 160, turnSpeed = 1.0, friction = 1.5 }
 
@@ -91,7 +87,7 @@ local function getOwnedBoats(data)
 	if type(data) == "table" and type(data.OwnedBoats) == "table" then
 		return data.OwnedBoats
 	end
-	return { "Perahu" }
+	return { "Boat_Basic" }
 end
 
 local function sendNotification(player, message, notificationType)
@@ -122,7 +118,7 @@ local function getBoatDataPayload(player)
 	local activeBoat = getActiveBoat(player)
 	return {
 		OwnedBoats = getOwnedBoats(data),
-		EquippedBoat = data.EquippedBoat or "Perahu",
+		EquippedBoat = data.EquippedBoat or "Boat_Basic",
 		Money = data.Money or 0,
 		ActiveBoatId = activeBoat and activeBoat:GetAttribute("BoatId") or nil,
 	}
@@ -236,13 +232,13 @@ local function findBoatTemplate(boatId)
 	local candidates = getBoatTemplateCandidates(boatId)
 	for _, templateName in ipairs(candidates) do
 		local direct = boatsFolder:FindFirstChild(templateName)
-		if direct and direct:IsA("Model") and not direct:GetAttribute("Owner") then
+		if direct and direct:IsA("Model") and (not direct:IsDescendantOf(workspace) or not direct:GetAttribute("Owner")) then
 			return direct
 		end
 	end
 
 	for _, child in ipairs(boatsFolder:GetChildren()) do
-		if child:IsA("Model") and not child:GetAttribute("Owner") then
+		if child:IsA("Model") and (not child:IsDescendantOf(workspace) or not child:GetAttribute("Owner")) then
 			local templateId = child:GetAttribute("BoatId") or child:GetAttribute("BoatConfigId") or child:GetAttribute("TemplateId")
 			if templateId == boatId then
 				return child
@@ -260,7 +256,7 @@ local function findBoatTemplate(boatId)
 	-- Log available models to help diagnose name mismatches
 	local available = {}
 	for _, child in ipairs(boatsFolder:GetChildren()) do
-		if child:IsA("Model") and not child:GetAttribute("Owner") then
+		if child:IsA("Model") and (not child:IsDescendantOf(workspace) or not child:GetAttribute("Owner")) then
 			table.insert(available, child.Name)
 		end
 	end
@@ -428,6 +424,10 @@ function BoatSpawnService.Client:PurchaseBoat(player, boatId)
 	if type(boatId) ~= "string" then return end
 	local bc = findBoatConfig(boatId); if not bc then return end
 	if bc.IsAvailable == false then sendNotification(player, "Boat is not available yet!", "error"); return end
+	if bc.AcquireMethod and string.find(bc.AcquireMethod:lower(), "gamepass") then
+		sendNotification(player, "This boat must be purchased via Robux/Gamepass!", "error")
+		return
+	end
 
 	local price = bc.Price or 0
 	local money = DataHandler:Get(player, "Money") or 0
