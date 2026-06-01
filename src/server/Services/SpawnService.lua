@@ -49,6 +49,15 @@ local SPEED_CHECK_INTERVAL = 2   -- seconds between position samples
 local playerPositions = {}        -- { [userId] = Vector3 }
 local serverTeleporting = {}      -- { [userId] = true } while server is doing legit teleport
 
+-- Lazy-load AntiCheatService
+local _antiCheat = nil
+local function getAntiCheat()
+	if _antiCheat then return _antiCheat end
+	local ok, svc = pcall(function() return Knit.GetService("AntiCheatService") end)
+	if ok and svc then _antiCheat = svc end
+	return _antiCheat
+end
+
 local hudTeleportCooldowns = {} -- { [userId] = lastTime } rate-limit for HUD teleport
 local HUD_TELEPORT_COOLDOWN = 2 -- seconds between allowed HUD teleports
 local HUD_PLOT_WAIT = 2 -- short grace period so first HUD click can wait for plot ownership
@@ -81,6 +90,7 @@ local function monitorCharacterMovement(player, character)
 		if not player.Parent or player.Character ~= character then break end
 		if serverTeleporting[player.UserId] then
 			playerPositions[player.UserId] = SpatialRules.Flatten(hrp.Position)
+			serverTeleporting[player.UserId] = nil -- Consume the flag safely
 			continue
 		end
 		local newFlat = SpatialRules.Flatten(hrp.Position)
@@ -242,6 +252,12 @@ local function teleportToBase(player)
 	local cf = getBaseCFrame(plotId, plotModel)
 	if not cf then return end
 	
+	-- Reset main anti-cheat position tracking
+	local ac = getAntiCheat()
+	if ac then
+		ac:ResetPositionTrack(player)
+	end
+
 	-- Anti-rubberband: Anchor character briefly during teleportation
 	serverTeleporting[player.UserId] = true
 	hrp.Anchored = true
@@ -253,7 +269,11 @@ local function teleportToBase(player)
 		hrp.Anchored = false
 	end
 	
-	task.delay(0.5, function() serverTeleporting[player.UserId] = nil end)
+	task.delay(5.0, function()
+		if serverTeleporting[player.UserId] then
+			serverTeleporting[player.UserId] = nil
+		end
+	end)
 end
 
 -- HUD teleport: called by TeleportController client buttons (Base / Dock / Shop)
@@ -299,10 +319,20 @@ function SpawnService.Client:RequestHudTeleport(player, destination)
 	end
 	hudTeleportCooldowns[player.UserId] = now
 
+	-- Reset main anti-cheat position tracking
+	local ac = getAntiCheat()
+	if ac then
+		ac:ResetPositionTrack(player)
+	end
+
 	-- Perform server-side teleport with anti-cheat flag set
 	serverTeleporting[player.UserId] = true
 	hrp.CFrame = cf + Vector3.new(0, SPAWN_Y_OFFSET, 0)
-	task.delay(0.5, function() serverTeleporting[player.UserId] = nil end)
+	task.delay(5.0, function()
+		if serverTeleporting[player.UserId] then
+			serverTeleporting[player.UserId] = nil
+		end
+	end)
 	return true
 end
 

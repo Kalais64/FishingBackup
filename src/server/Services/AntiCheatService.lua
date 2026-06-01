@@ -165,10 +165,27 @@ end
 function AntiCheatService:KnitInit() end
 
 function AntiCheatService:KnitStart()
+	local playerConnections = {}
+	local function setupPlayer(player)
+		playerConnections[player] = player.CharacterAdded:Connect(function()
+			self:ResetPositionTrack(player)
+		end)
+	end
+
 	-- Bersihkan data saat player keluar
 	self._trove:Add(Players.PlayerRemoving:Connect(function(player)
 		playerData[player] = nil
+		local conn = playerConnections[player]
+		if conn then
+			conn:Disconnect()
+			playerConnections[player] = nil
+		end
 	end))
+
+	self._trove:Add(Players.PlayerAdded:Connect(setupPlayer))
+	for _, p in ipairs(Players:GetPlayers()) do
+		setupPlayer(p)
+	end
 
 	-- Loop sampling posisi (speed check)
 	local running = true
