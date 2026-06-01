@@ -138,7 +138,7 @@ local function applyBoatPhysics(boatModel, boatId)
 		friction = configuredPhysics.friction,
 		
 		-- Custom physics properties
-		acceleration = boatData and boatData.Acceleration or 2.0,
+		acceleration = (boatData and boatData.Acceleration) and (boatData.Acceleration / 1000) or 2.0,
 		customTurnSpeed = boatData and boatData.TurnSpeed or 0.05,
 	}
 
