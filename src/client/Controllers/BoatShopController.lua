@@ -130,8 +130,17 @@ RefreshShopList = function()
     local currentMoney = playerData.Money or 0
 
     -- badges
+    local ownedCount = 0
+    for _, id in ipairs(owned) do
+        for _, b in ipairs(BoatConfig.Boats) do
+            if b.Id == id then
+                ownedCount += 1
+                break
+            end
+        end
+    end
     moneyBadge.Text = "💰 " .. formatMoney(currentMoney)
-    countBadge.Text = "Owned: " .. #owned .. " / " .. #BoatConfig.Boats
+    countBadge.Text = "Owned: " .. ownedCount .. " / " .. #BoatConfig.Boats
 
     for idx, boatData in ipairs(BoatConfig.Boats) do
         local isOwned = table.find(owned, boatData.Id) ~= nil

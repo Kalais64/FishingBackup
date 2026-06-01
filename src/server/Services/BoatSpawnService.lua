@@ -477,6 +477,29 @@ function BoatSpawnService.Client:SpawnBoat(player, boatId)
 		spawnedBoat:SetAttribute("Owner", player.Name)
 		spawnedBoat:SetAttribute("OwnerUserId", player.UserId)
 		spawnedBoat:SetAttribute("BoatId", boatId)
+
+		-- Tag the boat so BoatManagerService detects it via CollectionService
+		local CollectionService = game:GetService("CollectionService")
+		CollectionService:AddTag(spawnedBoat, "Boat")
+
+		-- Ensure PrimaryPart is set to keep pivot stable and avoid offset spawning
+		if not spawnedBoat.PrimaryPart then
+			local seat = spawnedBoat:FindFirstChildWhichIsA("VehicleSeat", true)
+				or spawnedBoat:FindFirstChild("Drive")
+				or spawnedBoat:FindFirstChild("Body")
+				or spawnedBoat:FindFirstChildWhichIsA("BasePart", true)
+			if seat then
+				spawnedBoat.PrimaryPart = seat
+			end
+		end
+
+		-- Force all parts to be anchored temporarily to prevent physics falling during spawn delay
+		for _, part in ipairs(spawnedBoat:GetDescendants()) do
+			if part:IsA("BasePart") then
+				part.Anchored = true
+			end
+		end
+
 		spawnedBoat:PivotTo(spawnCFrame)
 		
 		-- Parent spawned boat to Workspace.Boats so it physically simulates
@@ -487,6 +510,42 @@ function BoatSpawnService.Client:SpawnBoat(player, boatId)
 			activeBoatsFolder.Parent = Workspace
 		end
 		spawnedBoat.Parent = activeBoatsFolder
+
+		-- Diagnostics: Print part count and positions to console
+		local parts = {}
+		for _, p in ipairs(spawnedBoat:GetDescendants()) do
+			if p:IsA("BasePart") then
+				table.insert(parts, p.Name .. " at " .. tostring(p.Position))
+			end
+		end
+		__warn(string.format("[BOAT SPAWN SERVICE] Spawned %s at %s. Parts count: %d. Positions: [%s]",
+			boatId, tostring(spawnCFrame.Position), #parts, table.concat(parts, ", ")))
+
+		-- Start a real-time diagnostic monitor loop for 20 seconds
+		task.spawn(function()
+			for i = 1, 10 do
+				task.wait(2)
+				if not spawnedBoat or not spawnedBoat.Parent then
+					__warn(string.format("[DIAGNOSTIC] Boat %s was DESTROYED or parented to nil after %d seconds!", boatId, i * 2))
+					break
+				end
+				local seat = spawnedBoat:FindFirstChild("Drive") or spawnedBoat:FindFirstChildWhichIsA("VehicleSeat", true)
+				local pos = seat and seat.Position or spawnedBoat:GetPivot().Position
+				local isAnchored = seat and seat.Anchored or false
+				local partCount = 0
+				local unanchoredCount = 0
+				for _, p in ipairs(spawnedBoat:GetDescendants()) do
+					if p:IsA("BasePart") then
+						partCount += 1
+						if not p.Anchored then
+							unanchoredCount += 1
+						end
+					end
+				end
+				__warn(string.format("[DIAGNOSTIC] Boat %s state at %d seconds: Parent: %s | Position: %s | Seat: %s | Anchored: %s | Parts: %d/%d unanchored",
+					boatId, i * 2, tostring(spawnedBoat.Parent), tostring(pos), seat and seat.Name or "nil", tostring(isAnchored), unanchoredCount, partCount))
+			end
+		end)
 	end)
 
 	if not spawnOk then

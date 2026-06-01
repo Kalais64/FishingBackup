@@ -123,7 +123,15 @@ RefreshBoatList = function()
 
     -- slots badge
     local totalBoats = #BoatConfig.Boats
-    local ownedCount = #owned
+    local ownedCount = 0
+    for _, id in ipairs(owned) do
+        for _, b in ipairs(BoatConfig.Boats) do
+            if b.Id == id then
+                ownedCount += 1
+                break
+            end
+        end
+    end
     slotsBadge.Text = "Owned Boats: " .. ownedCount .. " / " .. totalBoats
 
     -- Display owned boats

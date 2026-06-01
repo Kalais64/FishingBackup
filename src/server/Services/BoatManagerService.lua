@@ -109,13 +109,29 @@ local function setupBoat(boat)
 	activeBoats[boat] = "initializing"
 	
 	for _, c in ipairs(boat:GetDescendants()) do
-		if c:IsA("LuaSourceContainer") and (c.Name=="Drive" or c.Name=="Weld" or c.Name=="qPerfectionWeld") then 
+		if c:IsA("LuaSourceContainer") then 
+			__warn("[BOAT MANAGER SERVICE] Destroying legacy script: " .. c:GetFullName())
 			c.Enabled=false
 			task.defer(function() if c.Parent then c:Destroy() end end) 
 		elseif c:IsA("BodyVelocity") or c:IsA("BodyGyro") or c:IsA("BodyPosition") or c:IsA("RocketPropulsion") or c:IsA("BodyThrust") or c:IsA("BodyForce") then
 			c:Destroy()
 		end
 	end
+	-- Clean up any joints that connect to parts outside the boat (prevents external weld teleportation)
+	for _, joint in ipairs(boat:GetDescendants()) do
+		if joint:IsA("JointInstance") or joint:IsA("WeldConstraint") then
+			local p0 = joint.Part0
+			local p1 = joint.Part1
+			if p0 and not p0:IsDescendantOf(boat) then
+				__warn("[BOAT MANAGER SERVICE] Destroying external weld Part0: " .. joint:GetFullName() .. " connected to " .. p0:GetFullName())
+				joint:Destroy()
+			elseif p1 and not p1:IsDescendantOf(boat) then
+				__warn("[BOAT MANAGER SERVICE] Destroying external weld Part1: " .. joint:GetFullName() .. " connected to " .. p1:GetFullName())
+				joint:Destroy()
+			end
+		end
+	end
+
 	task.wait(0.1); weldModel(boat)
 	-- If no VehicleSeat found, anchor the primary part so the boat doesn't fall through the world
 	local hasSeat = boat:FindFirstChild("Drive") or boat:FindFirstChildWhichIsA("VehicleSeat", true)
