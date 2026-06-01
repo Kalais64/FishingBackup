@@ -54,8 +54,7 @@ function ChatTitleService:KnitInit()
 end
 
 function ChatTitleService:KnitStart()
-	-- When player joins, broadcast their title to all and send all titles to them
-	self._trove:Add(Players.PlayerAdded:Connect(function(player)
+	local function onPlayerAdded(player)
 		task.wait(3)
 
 		-- Send this player's title to all clients
@@ -64,7 +63,15 @@ function ChatTitleService:KnitStart()
 
 		-- Send all other players' titles to this player
 		broadcastAllTitlesToClient(self, player)
-	end))
+	end
+
+	-- Handle players already in game (e.g. first player in studio)
+	for _, player in ipairs(Players:GetPlayers()) do
+		task.spawn(onPlayerAdded, player)
+	end
+
+	-- When player joins, broadcast their title to all and send all titles to them
+	self._trove:Add(Players.PlayerAdded:Connect(onPlayerAdded))
 
 	print("[CHAT TITLE SERVICE] Started")
 end

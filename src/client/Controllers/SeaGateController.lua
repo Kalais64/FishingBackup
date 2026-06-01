@@ -291,98 +291,12 @@ local function doTeleportToSea()
 end
 
 exploreBtn.MouseButton1Click:Connect(function()
-    if isTeleporting then return end
-    isTeleporting = true
-    SeaTeleportTransition.Begin()
-
-    -- Visual feedback: flash biru
-    TweenService:Create(bgFrame, TweenInfo.new(0.1), {
-        BackgroundColor3 = Color3.fromRGB(50, 150, 255),
-        BackgroundTransparency = 0
-    }):Play()
-    titleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-
-    if SEA_PLACE_ID == 0 then
-        SeaTeleportTransition.Cancel()
-        subLabel.Text = "⚠️ Place ID not set!"
-        task.delay(2, function()
-            isTeleporting = false
-            subLabel.Text = "Click to explore the sea →"
-            titleLabel.TextColor3 = Color3.fromRGB(200, 235, 255)
-            onHoverLeave()
-        end)
-        return
+    local SeaLobbyController = Knit.GetController("SeaLobbyController")
+    if SeaLobbyController then
+        SeaLobbyController:Open()
+    else
+        warn("[SEA GATE] SeaLobbyController not found!")
     end
-
-    task.spawn(function()
-        -- STEP 1: Coba spawn boat player
-        local boatRemotes  = ReplicatedStorage:FindFirstChild("BoatRemotes")
-        local getBoatData  = boatRemotes and boatRemotes:FindFirstChild("GetBoatData")
-        local spawnBoatEvt = boatRemotes and boatRemotes:FindFirstChild("SpawnBoat")
-
-        local equippedBoat = nil
-        local boatSpawned  = false
-
-        if getBoatData and spawnBoatEvt then
-            -- Ambil data boat yang sedang dipakai
-            local ok, data = pcall(function() return getBoatData:InvokeServer() end)
-            if ok and data then
-                equippedBoat = data.EquippedBoat
-            end
-
-            if equippedBoat then
-                subLabel.Text = "🚢 Spawning boat..."
-                pcall(function() spawnBoatEvt:FireServer(equippedBoat) end)
-                boatSpawned = true
-                log("Spawning boat: " .. equippedBoat)
-            end
-        end
-
-        -- STEP 2: Tunggu 2 detik agar boat muncul di workspace
-        if boatSpawned then
-            task.wait(2)
-
-            -- STEP 3: Temukan boat dan teleport player ke atasnya
-            subLabel.Text = "🚢 Boarding boat..."
-
-            local boatsFolder = workspace:FindFirstChild("Boats")
-            local boatModel   = boatsFolder and boatsFolder:FindFirstChild(player.Name .. "_Boat")
-
-            if boatModel then
-                -- Cari Part bernama "Boat" di dalam model (bisa nested)
-                local boatPart = boatModel:FindFirstChild("Boat", true)
-
-                if boatPart and boatPart:IsA("BasePart") then
-                    local char = player.Character
-                    local hrp  = char and char:FindFirstChild("HumanoidRootPart")
-                    if hrp then
-                        -- Teleport player ke ATAS part "Boat" + 15 studs drop dari atas
-                        -- CFrame dengan arah yang sama dengan boat (agar menghadap sama)
-                        local boatCF = boatPart.CFrame
-                        hrp.CFrame = boatCF + Vector3.new(0, 15, 0)
-                        log("Player di-teleport ke atas Boat part: " .. boatPart:GetFullName())
-                        task.wait(0.3) -- Beri waktu fisik settle
-                    else
-                        log("HumanoidRootPart tidak ditemukan, skip teleport ke boat")
-                    end
-                else
-                    log("Part 'Boat' tidak ditemukan di model: " .. boatModel.Name)
-                end
-            else
-                log("Boat model tidak ditemukan di workspace.Boats - langsung teleport")
-            end
-        else
-            -- Tidak ada boat, langsung teleport tanpa boat
-            subLabel.Text = "🌀 Traveling to the Sea..."
-            log("Tidak ada boat, langsung teleport.")
-            task.wait(0.3)
-        end
-
-        -- STEP 4: Teleport ke place Sea
-        subLabel.Text = "🌊 Crossing to the Sea..."
-        task.wait(0.2)
-        doTeleportToSea()
-    end)
 end)
 
 -- PROXIMITY CHECK LOOP

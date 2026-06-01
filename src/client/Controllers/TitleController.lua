@@ -540,7 +540,11 @@ local function updateEquippedDisplay()
 		end
 
 		if titleInfo then
-			equippedLabel.Text = string.format("🏷️ Equipped: %s %s", titleInfo.Icon, titleInfo.DisplayName)
+			local displayText = titleInfo.DisplayName
+			if titleInfo.Icon and titleInfo.Icon ~= "" then
+				displayText = titleInfo.Icon .. " " .. titleInfo.DisplayName
+			end
+			equippedLabel.Text = "🏷️ Equipped: " .. displayText
 			equippedLabel.TextColor3 = titleInfo.Color
 		else
 			equippedLabel.Text = "🏷️ Equipped: " .. titleData.EquippedTitle
@@ -662,7 +666,7 @@ local titleManagerButton = nil
 if btnTemplate then
 	local container = btnTemplate:Clone()
 	container.Name = "TitleManagerBtn"
-	container.Visible = false -- hidden temporarily
+	container.Visible = true
 	container.LayoutOrder = 5
 	container.BackgroundTransparency = 1
 	container.Parent = rightFrame
@@ -673,8 +677,12 @@ if btnTemplate then
 	if titleManagerButton then
 		titleManagerButton.Image = "rbxassetid://18929686504"
 		titleManagerButton.BackgroundTransparency = 1
+		titleManagerButton.Visible = true
 	end
-	if textLbl then textLbl.Text = "Titles" end
+	if textLbl then
+		textLbl.Visible = true
+		textLbl.Text = "Titles"
+	end
 end
 
 -- OPEN/CLOSE
@@ -805,7 +813,7 @@ local COLORS = {
 }
 
 -- Distance culling constants
-local MAX_VISIBLE_DISTANCE = 20 -- studs
+local MAX_VISIBLE_DISTANCE = 100 -- studs
 
 -- Create Title Billboard (REDESIGNED v3 - TEXT ONLY, NO BACKGROUND)
 local function createTitleBillboard(character)
@@ -849,7 +857,7 @@ local function createTitleBillboard(character)
 	titleLabel.Name = "TitleLabel"
 	titleLabel.Size = UDim2.new(1, 0, 0, 14)
 	titleLabel.BackgroundTransparency = 1 -- TRANSPARENT
-	titleLabel.Font = Enum.Font.GothamBold
+	titleLabel.Font = Enum.Font.FredokaOne
 	titleLabel.TextSize = 12
 	titleLabel.TextColor3 = Color3.fromRGB(255, 200, 100) -- Default title color (akan di-update)
 	titleLabel.TextStrokeTransparency = 0.3 -- Outline sedikit lebih jelas
@@ -863,7 +871,7 @@ local function createTitleBillboard(character)
 	nameLabel.Name = "NameLabel"
 	nameLabel.Size = UDim2.new(1, 0, 0, 22)
 	nameLabel.BackgroundTransparency = 1 -- TRANSPARENT
-	nameLabel.Font = Enum.Font.GothamBlack
+	nameLabel.Font = Enum.Font.FredokaOne
 	nameLabel.TextSize = 20
 	nameLabel.TextColor3 = Color3.fromRGB(255, 255, 255) -- PUTIH
 	nameLabel.TextStrokeTransparency = 0.5 -- Stroke tidak terlalu tebal
@@ -886,7 +894,7 @@ local function createTitleBillboard(character)
 	fishLabel.Size = UDim2.new(0.48, 0, 1, 0)
 	fishLabel.Position = UDim2.new(0, 0, 0, 0)
 	fishLabel.BackgroundTransparency = 1 -- TRANSPARENT
-	fishLabel.Font = Enum.Font.GothamBold
+	fishLabel.Font = Enum.Font.FredokaOne
 	fishLabel.TextSize = 13
 	fishLabel.TextColor3 = Color3.fromRGB(100, 180, 255) -- Blue color for fish
 	fishLabel.TextStrokeTransparency = 0.5
@@ -901,7 +909,7 @@ local function createTitleBillboard(character)
 	moneyLabel.Size = UDim2.new(0.48, 0, 1, 0)
 	moneyLabel.Position = UDim2.new(0.52, 0, 0, 0)
 	moneyLabel.BackgroundTransparency = 1 -- TRANSPARENT
-	moneyLabel.Font = Enum.Font.GothamBold
+	moneyLabel.Font = Enum.Font.FredokaOne
 	moneyLabel.TextSize = 13
 	moneyLabel.TextColor3 = COLORS.MoneyColor
 	moneyLabel.TextStrokeTransparency = 0.5
@@ -972,16 +980,14 @@ local function updateTitleDisplay(character, titleName)
 	end
 
 	if titleData then
-		if titleName == "Novice" or titleName == "Pemula" then
-			-- Hide title for Novice (beginner)
-			titleLabel.Text = ""
-			titleLabel.Visible = false
-		else
-			-- Show title text with icon and color
-			titleLabel.Text = titleData.Icon .. " " .. titleData.DisplayName
-			titleLabel.TextColor3 = titleData.Color
-			titleLabel.Visible = true
+		-- Show title text (only prepend icon if not empty)
+		local displayText = titleData.DisplayName
+		if titleData.Icon and titleData.Icon ~= "" then
+			displayText = titleData.Icon .. " " .. titleData.DisplayName
 		end
+		titleLabel.Text = displayText
+		titleLabel.TextColor3 = titleData.Color
+		titleLabel.Visible = true
 	else
 		-- Fallback if title not found
 		warn(string.format("[TITLE CLIENT] Unknown title: %s", tostring(titleName)))

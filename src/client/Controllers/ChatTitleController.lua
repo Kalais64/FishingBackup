@@ -148,9 +148,13 @@ function ChatTitleController:KnitStart()
 			local iconText = titleData.Icon or ""
 			local colors = titleData.Colors or {titleData.Color or Color3.fromRGB(255, 255, 255)}
 
-			local tagText = string.format("[%s %s]", iconText, displayName)
-			local gradientTag = gradientText(tagText, colors)
+			local tagText = displayName
+			if iconText and iconText ~= "" then
+				tagText = iconText .. " " .. displayName
+			end
+			tagText = "[" .. tagText .. "]"
 
+			local gradientTag = gradientText(tagText, colors)
 			properties.PrefixText = gradientTag .. " " .. message.PrefixText
 		end
 

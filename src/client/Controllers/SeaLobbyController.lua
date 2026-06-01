@@ -27,30 +27,50 @@ local warn = debugWarn
 
 local SeaLobbyController = Knit.CreateController({ Name = "SeaLobbyController", _trove = Janitor.new() })
 
+local openLobbyWindow, closeLobbyWindow
+
 local function runSeaLobbyLegacyUI()
 local Players = game:GetService("Players")
 local ReplicatedStorage = KnitRemoteBridge.WrapReplicatedStorage(game:GetService("ReplicatedStorage"))
 local TweenService = game:GetService("TweenService")
 local StarterGui = game:GetService("StarterGui")
 
-local Config = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("SeaLobbyConfig"))
-local SeaTeleportTransition = require(game.Players.LocalPlayer:WaitForChild("PlayerScripts"):WaitForChild("SeaTeleportTransition"))
-
-local player = Players.LocalPlayer
-local playerGui = player:WaitForChild("PlayerGui")
-
-local remotesFolder = ReplicatedStorage:WaitForChild(Config.REMOTE_FOLDER, 30)
-if not remotesFolder then
-	warn("[SEA LOBBY CLIENT] Remote folder tidak ditemukan.")
-	return
+local Config
+local modulesFolder = ReplicatedStorage:WaitForChild("Modules", 5)
+local configModule = modulesFolder and modulesFolder:WaitForChild("SeaLobbyConfig", 5)
+if configModule then
+	pcall(function()
+		Config = require(configModule)
+	end)
+end
+if not Config then
+	Config = {
+		SYSTEM_VERSION = "0.1.20",
+		PLACE_2_ID = 90457367396205,
+		IsSeaPlace = function(id) return id == 90457367396205 end,
+		REMOTE_FOLDER = "SeaLobbyRemotes",
+		REMOTE_REQUEST_SEA = "RequestSeaLobby",
+		REMOTE_JOIN_CODE = "JoinSeaByCode",
+		REMOTE_SET_SHARE_CODE = "SetSeaShareCode",
+		REMOTE_RETURN_BASE = "ReturnToBase",
+		REMOTE_CLIENT_NOTIFICATION = "SeaLobbyNotification",
+		REMOTE_GET_INFO = "GetSeaLobbyInfo",
+	}
 end
 
-local requestSeaEvent = remotesFolder:WaitForChild(Config.REMOTE_REQUEST_SEA)
-local joinByCodeEvent = remotesFolder:WaitForChild(Config.REMOTE_JOIN_CODE)
-local setShareCodeEvent = remotesFolder:WaitForChild(Config.REMOTE_SET_SHARE_CODE)
-local returnToBaseEvent = remotesFolder:WaitForChild(Config.REMOTE_RETURN_BASE)
-local clientNotificationEvent = remotesFolder:WaitForChild(Config.REMOTE_CLIENT_NOTIFICATION)
-local getInfoFunction = remotesFolder:WaitForChild(Config.REMOTE_GET_INFO)
+local SeaTeleportTransition
+local playerScripts = game.Players.LocalPlayer:WaitForChild("PlayerScripts", 5)
+local transitionModule = playerScripts and playerScripts:WaitForChild("SeaTeleportTransition", 5)
+if transitionModule then
+	pcall(function()
+		SeaTeleportTransition = require(transitionModule)
+	end)
+end
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui", 5)
+
+local requestSeaEvent, joinByCodeEvent, setShareCodeEvent, returnToBaseEvent, clientNotificationEvent, getInfoFunction
 
 local COLORS = {
 	Background = Color3.fromRGB(16, 22, 30),
@@ -420,6 +440,11 @@ local function applyInfo(info)
 end
 
 local function refreshInfo()
+	if not getInfoFunction then
+		setStatus("Failed to fetch Sea Lobby details (Server offline).", true)
+		return false
+	end
+
 	local ok, info = pcall(function()
 		return getInfoFunction:InvokeServer()
 	end)
@@ -452,6 +477,9 @@ local function closeWindow()
 	overlay.Visible = false
 end
 
+openLobbyWindow = openWindow
+closeLobbyWindow = closeWindow
+
 local function fireWithBusy(action)
 	if busy then
 		setStatus("Please wait for the previous process to complete.", true)
@@ -467,29 +495,47 @@ end
 
 joinSeaButton.MouseButton1Click:Connect(function()
 	fireWithBusy(function()
-		SeaTeleportTransition.Begin()
-		requestSeaEvent:FireServer()
+		if SeaTeleportTransition then
+			SeaTeleportTransition.Begin()
+		end
+		if requestSeaEvent then
+			requestSeaEvent:FireServer()
+		else
+			setStatus("Server offline - Cannot teleport", true)
+		end
 	end)
 end)
 
 returnButton.MouseButton1Click:Connect(function()
 	fireWithBusy(function()
 		setStatus("Requesting return to Base...", false)
-		returnToBaseEvent:FireServer()
+		if returnToBaseEvent then
+			returnToBaseEvent:FireServer()
+		else
+			setStatus("Server offline - Cannot return", true)
+		end
 	end)
 end)
 
 saveShareButton.MouseButton1Click:Connect(function()
 	fireWithBusy(function()
 		setStatus("Saving lobby code...", false)
-		setShareCodeEvent:FireServer(shareInput.Text)
+		if setShareCodeEvent then
+			setShareCodeEvent:FireServer(shareInput.Text)
+		else
+			setStatus("Server offline - Cannot save share code", true)
+		end
 	end)
 end)
 
 joinCodeButton.MouseButton1Click:Connect(function()
 	fireWithBusy(function()
 		setStatus("Saving join target code...", false)
-		joinByCodeEvent:FireServer(joinCodeInput.Text)
+		if joinByCodeEvent then
+			joinByCodeEvent:FireServer(joinCodeInput.Text)
+		else
+			setStatus("Server offline - Cannot save join target", true)
+		end
 	end)
 end)
 
@@ -501,26 +547,7 @@ end)
 closeButton.MouseButton1Click:Connect(closeWindow)
 overlay.MouseButton1Click:Connect(closeWindow)
 
-clientNotificationEvent.OnClientEvent:Connect(function(payload)
-	if type(payload) ~= "table" then
-		return
-	end
-
-	if payload.IsError == true and not Config.IsSeaPlace(game.PlaceId) then
-		SeaTeleportTransition.Cancel()
-	end
-
-	setStatus(payload.Message or "", payload.IsError == true)
-	pcall(function()
-		StarterGui:SetCore("SendNotification", {
-			Title = payload.Title or "Sea Lobby",
-			Text = payload.Message or "",
-			Duration = 4,
-		})
-	end)
-
-	task.delay(0.4, refreshInfo)
-end)
+-- Event listener connected dynamically when remotes are loaded below
 
 local function createFallbackHudButton()
 	local button = Instance.new("TextButton")
@@ -535,6 +562,7 @@ local function createFallbackHudButton()
 	button.TextColor3 = COLORS.Accent
 	button.Font = Enum.Font.GothamBold
 	button.ZIndex = 10
+	button.Visible = true
 	button.Parent = screenGui
 	corner(button, 14)
 	stroke(button, COLORS.Accent, 1.3, 0.15)
@@ -548,47 +576,150 @@ local function createFallbackHudButton()
 	end)
 end
 
+local function createManualHudButton(parentFrame)
+	if parentFrame:FindFirstChild("SeaLobbyButton") then return end
+
+	local container = Instance.new("Frame")
+	container.Name = "SeaLobbyButton"
+	container.Size = UDim2.new(0, 50, 0, 60)
+	container.BackgroundTransparency = 1
+	container.LayoutOrder = 6
+	container.Visible = true
+	container.Parent = parentFrame
+
+	local imageButton = Instance.new("ImageButton")
+	imageButton.Name = "ImageButton"
+	imageButton.Size = UDim2.new(0, 42, 0, 42)
+	imageButton.Position = UDim2.new(0.5, 0, 0, 0)
+	imageButton.AnchorPoint = Vector2.new(0.5, 0)
+	imageButton.BackgroundColor3 = Color3.fromRGB(25, 34, 44)
+	imageButton.BorderSizePixel = 0
+	imageButton.Image = "rbxassetid://115731468843440"
+	imageButton.Visible = true
+	imageButton.Parent = container
+
+	corner(imageButton, 10)
+	stroke(imageButton, COLORS.Accent, 1.3, 0.15)
+
+	local label = Instance.new("TextLabel")
+	label.Name = "TextLabel"
+	label.Size = UDim2.new(1, 0, 0, 14)
+	label.Position = UDim2.new(0, 0, 1, -14)
+	label.BackgroundTransparency = 1
+	label.Text = "Lobby"
+	label.TextSize = 10
+	label.Font = Enum.Font.GothamSemibold
+	label.TextColor3 = Color3.fromRGB(200, 200, 200)
+	label.Visible = true
+	label.Parent = container
+
+	imageButton.MouseButton1Click:Connect(function()
+		if isOpen then
+			closeWindow()
+		else
+			openWindow()
+		end
+	end)
+end
+
 local function createHudButton()
 	local hudGui = playerGui:WaitForChild("HUD", 10)
 	local rightFrame = hudGui and hudGui:FindFirstChild("Right")
-	local template = rightFrame and rightFrame:FindFirstChild("ButtonTemplate")
-
-	if not template then
+	if not rightFrame then
 		createFallbackHudButton()
 		return
 	end
 
-	template.Visible = false
-	local container = template:Clone()
-	container.Name = "SeaLobbyButton"
-	container.Visible = true
-	container.LayoutOrder = 6
-	container.BackgroundTransparency = 1
-	container.Parent = rightFrame
-
-	local imageButton = container:FindFirstChild("ImageButton")
-	local label = container:FindFirstChild("TextLabel")
-
-	if imageButton then
-		imageButton.Image = "rbxassetid://115731468843440"
-		imageButton.BackgroundTransparency = 1
-
-		imageButton.MouseButton1Click:Connect(function()
-			if isOpen then
-				closeWindow()
-			else
-				openWindow()
-			end
-		end)
+	local template = rightFrame:FindFirstChild("ButtonTemplate")
+	if not template then
+		createManualHudButton(rightFrame)
+		return
 	end
 
-	if label then
-		label.Text = "Lobby"
+	local ok, err = pcall(function()
+		template.Visible = false
+		local container = template:Clone()
+		container.Name = "SeaLobbyButton"
+		container.Visible = true
+		container.LayoutOrder = 6
+		container.BackgroundTransparency = 1
+		container.Parent = rightFrame
+
+		local imageButton = container:FindFirstChild("ImageButton")
+		local label = container:FindFirstChild("TextLabel")
+
+		if imageButton then
+			imageButton.Image = "rbxassetid://115731468843440"
+			imageButton.BackgroundTransparency = 1
+			imageButton.Visible = true
+
+			imageButton.MouseButton1Click:Connect(function()
+				if isOpen then
+					closeWindow()
+				else
+					openWindow()
+				end
+			end)
+		else
+			error("ImageButton missing from template")
+		end
+
+		if label then
+			label.Visible = true
+			label.Text = "Lobby"
+		end
+	end)
+
+	if not ok then
+		warn("[SEA LOBBY] Failed to clone template, creating manually: " .. tostring(err))
+		local partial = rightFrame:FindFirstChild("SeaLobbyButton")
+		if partial then partial:Destroy() end
+		createManualHudButton(rightFrame)
 	end
 end
 
-createHudButton()
-refreshInfo()
+-- createHudButton() -- disabled per user request
+
+-- Safely retrieve remotes in background
+task.spawn(function()
+	local remotesFolder = ReplicatedStorage:WaitForChild(Config.REMOTE_FOLDER, 10)
+	if remotesFolder then
+		requestSeaEvent = remotesFolder:WaitForChild(Config.REMOTE_REQUEST_SEA, 5)
+		joinByCodeEvent = remotesFolder:WaitForChild(Config.REMOTE_JOIN_CODE, 5)
+		setShareCodeEvent = remotesFolder:WaitForChild(Config.REMOTE_SET_SHARE_CODE, 5)
+		returnToBaseEvent = remotesFolder:WaitForChild(Config.REMOTE_RETURN_BASE, 5)
+		clientNotificationEvent = remotesFolder:WaitForChild(Config.REMOTE_CLIENT_NOTIFICATION, 5)
+		getInfoFunction = remotesFolder:WaitForChild(Config.REMOTE_GET_INFO, 5)
+
+		-- Connect notification listener if available
+		if clientNotificationEvent then
+			clientNotificationEvent.OnClientEvent:Connect(function(payload)
+				if type(payload) ~= "table" then
+					return
+				end
+
+				if payload.IsError == true and SeaTeleportTransition and not Config.IsSeaPlace(game.PlaceId) then
+					SeaTeleportTransition.Cancel()
+				end
+
+				setStatus(payload.Message or "", payload.IsError == true)
+				pcall(function()
+					StarterGui:SetCore("SendNotification", {
+						Title = payload.Title or "Sea Lobby",
+						Text = payload.Message or "",
+						Duration = 4,
+					})
+				end)
+
+				task.delay(0.4, refreshInfo)
+			end)
+		end
+	else
+		warn("[SEA LOBBY CLIENT] Remote folder not found. Running in offline/disconnected state.")
+	end
+
+	refreshInfo()
+end)
 
 task.spawn(function()
 	while true do
@@ -603,6 +734,18 @@ print("[SEA LOBBY CLIENT] Loaded")
 end
 
 function SeaLobbyController:KnitInit() end
+
+function SeaLobbyController:Open()
+	if openLobbyWindow then
+		openLobbyWindow()
+	end
+end
+
+function SeaLobbyController:Close()
+	if closeLobbyWindow then
+		closeLobbyWindow()
+	end
+end
 
 local function startUiBlock(label, runner)
     task.spawn(function()

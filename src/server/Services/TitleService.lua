@@ -28,6 +28,7 @@ local warn = debugWarn
 local DataHandler = require(script.Parent.Parent:WaitForChild("DataHandler"))
 local NotificationServer = require(script.Parent.Parent:WaitForChild("NotificationServer"))
 local TitleConfig = require(RS:WaitForChild("Modules"):WaitForChild("TitleConfig"))
+local TitleServer = require(script.Parent.Parent:WaitForChild("TitleServer"))
 
 local TitleService = Knit.CreateService({
 	Name = "TitleService",
@@ -37,13 +38,18 @@ local TitleService = Knit.CreateService({
 
 function TitleService.Client:GetTitle(player, targetPlayer)
 	local target = (typeof(targetPlayer) == "Instance" and targetPlayer:IsA("Player")) and targetPlayer or player
-	local data = DataHandler:GetData(target); if not data then return "" end
-	return data.EquippedTitle or ""
+	return TitleServer:GetTitle(target) or ""
 end
 
 function TitleService.Client:GetUnlockedTitles(player)
-	local data = DataHandler:GetData(player); if not data then return {} end
-	return data.UnlockedTitles or {}
+	local data = DataHandler:GetData(player)
+	if not data then
+		return { UnlockedTitles = {}, EquippedTitle = nil }
+	end
+	return {
+		UnlockedTitles = data.UnlockedTitles or {},
+		EquippedTitle = data.EquippedTitle
+	}
 end
 
 function TitleService.Client:EquipTitle(player, titleName)
@@ -63,23 +69,26 @@ function TitleService.Client:EquipTitle(player, titleName)
 	if not hasTitle then return end
 	DataHandler:Set(player, "EquippedTitle", titleName); DataHandler:SavePlayer(player)
 	-- Broadcast to all
-	for _, p in ipairs(Players:GetPlayers()) do
-		if p == player then self.Server.Client.UpdateTitle:Fire(p, player.UserId, titleName)
-		else self.Server.Client.UpdateOtherPlayerTitle:Fire(p, player.UserId, titleName) end
-	end
+	self.Server:BroadcastTitle(player, titleName)
 end
 
 function TitleService.Client:UnequipTitle(player)
 	DataHandler:Set(player, "EquippedTitle", nil); DataHandler:SavePlayer(player)
-	for _, p in ipairs(Players:GetPlayers()) do
-		self.Server.Client.UpdateTitle:Fire(p, player.UserId, "")
-	end
+	self.Server:BroadcastTitle(player, "")
 end
 
--- Server-side API for other services
 function TitleService:BroadcastTitle(player, titleName)
 	for _, p in ipairs(Players:GetPlayers()) do
-		self.Client.BroadcastTitle:Fire(p, player.UserId, titleName)
+		pcall(function()
+			self.Client.BroadcastTitle:Fire(p, player.UserId, titleName)
+		end)
+		pcall(function()
+			if p == player then
+				self.Client.UpdateTitle:Fire(p, titleName or "")
+			else
+				self.Client.UpdateOtherPlayerTitle:Fire(p, player, titleName or "")
+			end
+		end)
 	end
 end
 
@@ -94,13 +103,19 @@ end
 
 function TitleService:KnitInit() end
 function TitleService:KnitStart()
-	-- Initialize titles for existing players
-	self._trove:Add(Players.PlayerAdded:Connect(function(player)
+	local function onPlayerAdded(player)
 		task.wait(3)
 		local data = DataHandler:GetData(player); if not data then return end
-		local title = data.EquippedTitle
+		local title = TitleServer:GetTitle(player)
 		if title and title ~= "" then self:BroadcastTitle(player, title) end
-	end))
+	end
+
+	-- Initialize titles for existing players
+	for _, player in ipairs(Players:GetPlayers()) do
+		task.spawn(onPlayerAdded, player)
+	end
+
+	self._trove:Add(Players.PlayerAdded:Connect(onPlayerAdded))
 	print("[TITLE SERVICE] Started")
 end
 

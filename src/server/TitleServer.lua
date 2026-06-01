@@ -55,7 +55,7 @@ end
 
 -- Helper: Get Fisherman Title berdasarkan jumlah ikan yang ditangkap
 local function getFishermanTitle(totalFishCaught)
-	local highestTitle = TitleConfig.FishermanTitles[1] -- Default: Novice
+	local highestTitle = TitleConfig.FishermanTitles[1] -- Default: Amateur
 
 	for _, titleData in ipairs(TitleConfig.FishermanTitles) do
 		if totalFishCaught >= titleData.MinFishCaught then
@@ -100,7 +100,7 @@ function TitleServer:UnlockTitle(player, titleName)
 
 	-- Ensure UnlockedTitles exists
 	if not data.UnlockedTitles then
-		data.UnlockedTitles = {"Novice"}
+		data.UnlockedTitles = {"Amateur"}
 		DataHandler:Set(player, "UnlockedTitles", data.UnlockedTitles)
 	end
 
@@ -123,11 +123,16 @@ function TitleServer:UnlockTitle(player, titleName)
 
 
 	-- Send notification
+	local displayText = titleData.DisplayName
+	if titleData.Icon and titleData.Icon ~= "" then
+		displayText = titleData.Icon .. " " .. titleData.DisplayName
+	end
+
 	NotificationService:Send(player, {
-		Message = string.format("New Title Unlocked: %s %s", titleData.Icon, titleData.DisplayName),
+		Message = string.format("New Title Unlocked: %s", displayText),
 		Type = "success",
 		Duration = 5,
-		Icon = titleData.Icon
+		Icon = titleData.Icon ~= "" and titleData.Icon or nil
 	})
 
 	return true
@@ -149,7 +154,7 @@ function TitleServer:EquipTitle(player, titleName)
 
 	-- Ensure UnlockedTitles exists
 	if not data.UnlockedTitles then
-		data.UnlockedTitles = {"Novice"}
+		data.UnlockedTitles = {"Amateur"}
 	end
 
 	-- Check if title is unlocked
@@ -185,8 +190,13 @@ function TitleServer:EquipTitle(player, titleName)
 
 	-- Notification
 	local titleData = self:GetTitleData(titleName)
+	local displayText = titleData.DisplayName
+	if titleData.Icon and titleData.Icon ~= "" then
+		displayText = titleData.Icon .. " " .. titleData.DisplayName
+	end
+
 	NotificationService:Send(player, {
-		Message = string.format("Equipped: %s %s", titleData.Icon, titleData.DisplayName),
+		Message = string.format("Equipped: %s", displayText),
 		Type = "success",
 		Duration = 3
 	})
@@ -529,7 +539,7 @@ function TitleServer:InitializePlayer(player)
 
 	-- Ensure UnlockedTitles exists
 	if not data.UnlockedTitles then
-		data.UnlockedTitles = {"Novice"}
+		data.UnlockedTitles = {"Amateur"}
 		DataHandler:Set(player, "UnlockedTitles", data.UnlockedTitles)
 	end
 

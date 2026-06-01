@@ -12,144 +12,144 @@ local TitleConfig = {}
 
 TitleConfig.FishermanTitles = {
 	{
-		Name = "Novice",
-		DisplayName = "NOVICE",
+		Name = "Amateur",
+		DisplayName = "AMATEUR",
 		MinFishCaught = 0,
 		Color = Color3.fromRGB(180, 180, 185),
-		Icon = "👤"
+		Icon = ""
 	},
 	{
 		Name = "Newbie Angler",
 		DisplayName = "NEWBIE ANGLER",
 		MinFishCaught = 100,
 		Color = Color3.fromRGB(200, 200, 200),
-		Icon = "🐟"
+		Icon = ""
 	},
 	{
 		Name = "Apprentice Angler",
 		DisplayName = "APPRENTICE ANGLER",
 		MinFishCaught = 250,
 		Color = Color3.fromRGB(139, 195, 74),
-		Icon = "🎣"
+		Icon = ""
 	},
 	{
 		Name = "Skilled Angler",
 		DisplayName = "SKILLED ANGLER",
 		MinFishCaught = 500,
 		Color = Color3.fromRGB(100, 180, 100),
-		Icon = "🐠"
+		Icon = ""
 	},
 	{
 		Name = "Adept Angler",
 		DisplayName = "ADEPT ANGLER",
 		MinFishCaught = 1000,
 		Color = Color3.fromRGB(33, 150, 243),
-		Icon = "💪"
+		Icon = ""
 	},
 	{
 		Name = "Talented Angler",
 		DisplayName = "TALENTED ANGLER",
 		MinFishCaught = 2000,
 		Color = Color3.fromRGB(64, 196, 255),
-		Icon = "⭐"
+		Icon = ""
 	},
 	{
 		Name = "Expert Angler",
 		DisplayName = "EXPERT ANGLER",
 		MinFishCaught = 3500,
 		Color = Color3.fromRGB(156, 39, 176),
-		Icon = "🏆"
+		Icon = ""
 	},
 	{
 		Name = "Professional Angler",
 		DisplayName = "PROFESSIONAL ANGLER",
 		MinFishCaught = 5000,
 		Color = Color3.fromRGB(103, 58, 183),
-		Icon = "🎖️"
+		Icon = ""
 	},
 	{
 		Name = "Master Angler",
 		DisplayName = "MASTER ANGLER",
 		MinFishCaught = 7500,
 		Color = Color3.fromRGB(255, 152, 0),
-		Icon = "🏅"
+		Icon = ""
 	},
 	{
 		Name = "Grandmaster Angler",
 		DisplayName = "GRANDMASTER ANGLER",
 		MinFishCaught = 10000,
 		Color = Color3.fromRGB(255, 193, 7),
-		Icon = "🥇"
+		Icon = ""
 	},
 	{
 		Name = "Captain Angler",
 		DisplayName = "CAPTAIN ANGLER",
 		MinFishCaught = 15000,
 		Color = Color3.fromRGB(255, 87, 34),
-		Icon = "⚓"
+		Icon = ""
 	},
 	{
 		Name = "Admiral Angler",
 		DisplayName = "ADMIRAL ANGLER",
 		MinFishCaught = 20000,
 		Color = Color3.fromRGB(244, 67, 54),
-		Icon = "🚢"
+		Icon = ""
 	},
 	{
 		Name = "Sea King",
 		DisplayName = "SEA KING",
 		MinFishCaught = 30000,
 		Color = Color3.fromRGB(0, 188, 212),
-		Icon = "🌊"
+		Icon = ""
 	},
 	{
 		Name = "Ocean Overlord",
 		DisplayName = "OCEAN OVERLORD",
 		MinFishCaught = 40000,
 		Color = Color3.fromRGB(0, 150, 136),
-		Icon = "🔱"
+		Icon = ""
 	},
 	{
 		Name = "Sea God",
 		DisplayName = "SEA GOD",
 		MinFishCaught = 50000,
 		Color = Color3.fromRGB(63, 81, 181),
-		Icon = "⚡"
+		Icon = ""
 	},
 	{
 		Name = "Fishing Legend",
 		DisplayName = "FISHING LEGEND",
 		MinFishCaught = 60000,
 		Color = Color3.fromRGB(233, 30, 99),
-		Icon = "🔥"
+		Icon = ""
 	},
 	{
 		Name = "Sea Myth",
 		DisplayName = "SEA MYTH",
 		MinFishCaught = 75000,
 		Color = Color3.fromRGB(156, 39, 176),
-		Icon = "🐉"
+		Icon = ""
 	},
 	{
 		Name = "Immortal Fisherman",
 		DisplayName = "IMMORTAL FISHERMAN",
 		MinFishCaught = 85000,
 		Color = Color3.fromRGB(121, 85, 72),
-		Icon = "♾️"
+		Icon = ""
 	},
 	{
 		Name = "Poseidon",
 		DisplayName = "POSEIDON",
 		MinFishCaught = 95000,
 		Color = Color3.fromRGB(0, 191, 255),
-		Icon = "🌀"
+		Icon = ""
 	},
 	{
 		Name = "The Legend",
 		DisplayName = "THE LEGEND",
 		MinFishCaught = 100000,
 		Color = Color3.fromRGB(255, 215, 0),
-		Icon = "👑"
+		Icon = ""
 	},
 }
 
@@ -161,7 +161,7 @@ TitleConfig.SpecialTitles = {
 	VIP = {
 		DisplayName = "VIP",
 		Color = Color3.fromRGB(255, 215, 0),
-		Icon = "⭐",
+		Icon = "",
 		Priority = 100, -- Higher priority = override fisherman titles
 		GamepassId = 0, -- GANTI DENGAN GAMEPASS ID VIP
 		Givable = true, -- Can be given by admin
@@ -173,7 +173,7 @@ TitleConfig.SpecialTitles = {
 	VVIP = {
 		DisplayName = "VVIP",
 		Color = Color3.fromRGB(138, 43, 226),
-		Icon = "💎",
+		Icon = "",
 		Priority = 200,
 		GamepassId = 0, -- GANTI DENGAN GAMEPASS ID VVIP
 		Givable = true, -- Can be given by admin
@@ -184,14 +184,14 @@ TitleConfig.SpecialTitles = {
 	Donatur = {
 		DisplayName = "DONATOR",
 		Color = Color3.fromRGB(67, 181, 129),
-		Icon = "💰",
+		Icon = "",
 		Priority = 150,
 		Givable = true -- Can be given by admin
 	},
 	Akamsi = {
 		DisplayName = "AKAMSI",
 		Color = Color3.fromRGB(255, 165, 0), -- Orange
-		Icon = "🎯",
+		Icon = "",
 		Priority = 250,
 		Givable = true, -- Can be given by admin
 		Privileges = {
@@ -201,14 +201,14 @@ TitleConfig.SpecialTitles = {
 	SahabatAdmin = {
 		DisplayName = "ADMIN'S FRIEND",
 		Color = Color3.fromRGB(237, 66, 69), -- Merah
-		Icon = "❤️",
+		Icon = "",
 		Priority = 300,
 		Givable = true -- Can be given by admin
 	},
 	Owner = {
 		DisplayName = "OWNER",
 		Color = Color3.fromRGB(237, 66, 69), -- Merah
-		Icon = "👑",
+		Icon = "",
 		Priority = 1000, -- Highest priority
 		Givable = false, -- Cannot be given, owner only
 		Privileges = {
@@ -218,7 +218,7 @@ TitleConfig.SpecialTitles = {
 	Admin = {
 		DisplayName = "ADMIN",
 		Color = Color3.fromRGB(237, 66, 69),
-		Icon = "👑",
+		Icon = "",
 		Priority = 999,
 		Givable = false, -- Cannot be given, admin only
 		Privileges = {
@@ -228,14 +228,14 @@ TitleConfig.SpecialTitles = {
 	["EVOS TEAM"] = {
 		DisplayName = "EVOS TEAM",
 		Color = Color3.fromRGB(255, 0, 0),
-		Icon = "🔥",
+		Icon = "",
 		Priority = 998,
 		Givable = true -- Can be given by admin
 	},
 	Trimatra = {
 		DisplayName = "TRIMATRA",
 		Color = Color3.fromRGB(0, 150, 255),
-		Icon = "🛡️",
+		Icon = "",
 		Priority = 998,
 		Givable = true -- Can be given by admin
 	}
