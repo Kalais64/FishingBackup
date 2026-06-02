@@ -435,7 +435,7 @@ local function runEquipmentSystemLegacyUI()
 
 		if actionButton then
 			local buttonLabel = actionButton:FindFirstChild("ButtonLabel")
-			if isActuallyHeld then
+			if isEquipped then
 				if buttonLabel then
 					buttonLabel.Text = "Equipped"
 				end
