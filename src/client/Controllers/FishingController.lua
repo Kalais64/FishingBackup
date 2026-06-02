@@ -463,6 +463,7 @@ local fishingPullState = {
 	QueuedPullTapCount = 0,
 	PullTapDrainRunning = false,
 	LastHandledPullInputAt = 0,
+	FirstTapDone = false,
 }
 
 local function setAuthoritativePullProgress(newProgress)
@@ -471,6 +472,9 @@ local function setAuthoritativePullProgress(newProgress)
 end
 
 local function getDisplayedPullProgress()
+	if not fishingPullState.FirstTapDone then
+		return fishingPullState.AuthoritativeProgressBase
+	end
 	local elapsedSinceUpdate = math.max(0, tick() - fishingPullState.AuthoritativeProgressAt)
 	return math.clamp(fishingPullState.AuthoritativeProgressBase - (decayRate * elapsedSinceUpdate), 0, maxScale)
 end
@@ -494,6 +498,8 @@ local function sendPullTapInput()
 	local now = tick()
 	if (now - fishingPullState.LastSentPullTapTime) < CLIENT_MIN_TAP_INTERVAL then return false end
 	fishingPullState.LastSentPullTapTime = now
+	
+	fishingPullState.FirstTapDone = true
 	sendFishingSessionAction("tap")
 
 	-- OPTIMISTIC PREDICTION: Langsung tambah progress lokal tanpa tunggu server
@@ -870,6 +876,7 @@ local function startTapPull()
 	isPulling = true
 	startTime = tick()
 	lastTapTime = tick()
+	fishingPullState.FirstTapDone = false
 	fishingPullState.LastSentPullTapTime = 0
 	fishingPullState.AwaitingServerFull = false -- reset untuk sesi baru
 	fishingPullState.QueuedPullTapCount = 0
@@ -1503,6 +1510,8 @@ end
 handleAuthoritativePullResolution = function(payload)
 	if type(payload) ~= "table" then return end
 
+	print("[FISHING] Client received resolution from server. Success:", payload.success, "Reason:", payload.reason, "SessionId:", payload.sessionId)
+
 	setAuthoritativePullProgress(payload.progress or (payload.success and maxScale or 0))
 	if not isPulling then
 		return
@@ -1524,10 +1533,13 @@ if fishingPullRemotes.State then
 
 		if payload.type == "progress" then
 			local authProgress = payload.progress or initialScale
-			-- Jangan turunkan progress lokal selagi optimistic full menunggu server
+			-- Anti-rubberbanding: update only if server progress is higher or if player is inactive (> 0.5s since last tap)
 			if not fishingPullState.AwaitingServerFull then
-				setAuthoritativePullProgress(authProgress)
-				bounceFill(getDisplayedPullProgress())
+				local currentLocal = getDisplayedPullProgress()
+				if authProgress > currentLocal or (tick() - lastTapTime > 0.5) then
+					setAuthoritativePullProgress(authProgress)
+					bounceFill(getDisplayedPullProgress())
+				end
 			elseif authProgress > fishingPullState.AuthoritativeProgressBase then
 				setAuthoritativePullProgress(authProgress)
 			end
@@ -1762,6 +1774,7 @@ local function startPulling()
 		fillBar.Size = UDim2.new(progress, 0, 1, 0)
 
 		if progress <= 0 and not fishingPullState.AwaitingServerFull then
+			warn("[FISHING] Client progress reached 0, cancelling pull. SessionId:", tostring(fishingPullState.ActiveSessionId))
 			if pullConnection then
 				pullConnection:Disconnect()
 				pullConnection = nil
@@ -1809,16 +1822,17 @@ local function startPulling()
 		local floaterPart = currentFloater:IsA("Model") and currentFloater.PrimaryPart or currentFloater
 		local currentPos = floaterPart.Position
 
-		-- Cek jarak horizontal ke player, auto retrieve kalau terlalu jauh
+		-- Cek jarak horizontal ke player, auto retrieve kalau terlalu jauh (Dihapus atas permintaan user)
+		--[[
 		if Character and Character.PrimaryPart and edgePart then
 			local playerPos = Character.PrimaryPart.Position
 			local floaterPos = currentPos
 
 			local horizontalDistance = (Vector3.new(playerPos.X, 0, playerPos.Z) - Vector3.new(floaterPos.X, 0, floaterPos.Z)).Magnitude
-			local maxAllowedDistance = currentConfig.MaxThrowDistance * 1.3
+			local maxAllowedDistance = math.max(currentConfig.MaxThrowDistance * 1.6, currentConfig.MaxThrowDistance + 25)
 
 			if horizontalDistance > maxAllowedDistance then
-				warn("Line snapped during pull! Distance:", math.floor(horizontalDistance))
+				warn("[FISHING] Line snapped during pull! Distance: " .. tostring(math.floor(horizontalDistance)) .. ", MaxAllowed: " .. tostring(math.floor(maxAllowedDistance)))
 
 				-- Use comprehensive cleanup (fixes frozen UI bug)
 				if pullConnection then
@@ -1831,6 +1845,7 @@ local function startPulling()
 				return
 			end
 		end
+		--]]
 
 		-- Gerakan vertikal naik turun (tarikan)
 		local pullWave = math.abs(math.sin(bobTime * verticalPullSpeed)) * maxPullDepth * currentPullIntensity
@@ -1891,7 +1906,7 @@ local function startPulling()
 
 		-- Cek durasi tarik, stop dan proses hasil
 		if elapsedTime >= pullDuration then
-			print("PULL DURATION REACHED - Starting cleanup sequence")
+			warn("[FISHING] Client pull duration reached! ElapsedTime: " .. tostring(elapsedTime) .. ", PullDuration: " .. tostring(pullDuration))
 
 			if pullConnection then
 				pullConnection:Disconnect()
@@ -1961,14 +1976,14 @@ local function startBobbing()
 		-- Get current floater position
 		local currentPos = currentFloater:IsA("Model") and currentFloater.PrimaryPart.Position or currentFloater.Position
 		
-		-- #5: DISTANCE CHECK FIRST (before water check)
-		-- This ensures auto-retrieve works even when floater is not in water
+		-- #5: DISTANCE CHECK FIRST (before water check) (Dihapus atas permintaan user)
+		--[[
 		if Character and Character.PrimaryPart and edgePart then
 			local playerPos = Character.PrimaryPart.Position
 			local floaterPos = currentPos
 
 			local horizontalDistance = (Vector3.new(playerPos.X, 0, playerPos.Z) - Vector3.new(floaterPos.X, 0, floaterPos.Z)).Magnitude
-			local maxAllowedDistance = currentConfig.MaxThrowDistance * 1.3
+			local maxAllowedDistance = math.max(currentConfig.MaxThrowDistance * 1.6, currentConfig.MaxThrowDistance + 25)
 
 			-- AUTO RETRIEVE if too far (regardless of water status)
 			if horizontalDistance > maxAllowedDistance then
@@ -1989,6 +2004,7 @@ local function startBobbing()
 				end
 			end
 		end
+		--]]
 		
 		-- Recheck water status periodically
 		bobbingState.FloaterInWater = isPositionInWater(currentPos)
@@ -2053,13 +2069,15 @@ local function startBobbing()
 		-- Auto Pull Timer aktif selama floating (only if in water)
 		-- Jangan auto-pull ikan biasa kalau lagi mancing boss
 		if not isPulling and isFloating and not bobbingState.PullingStarted and not isBossCasted then
-			bobbingState.PullTimerElapsed = bobbingState.PullTimerElapsed + dt
-			if bobbingState.PullTimerElapsed >= bobbingState.PullAutoTimer then
-				bobbingState.PullingStarted = true
-				isFloating = false
-				print("Auto pulling dimulai (random timer)")
-				startPulling() -- Mulai pulling otomatis
-				return
+			if currentFishBiteData then
+				bobbingState.PullTimerElapsed = bobbingState.PullTimerElapsed + dt
+				if bobbingState.PullTimerElapsed >= bobbingState.PullAutoTimer then
+					bobbingState.PullingStarted = true
+					isFloating = false
+					print("Auto pulling dimulai (random timer)")
+					startPulling() -- Mulai pulling otomatis
+					return
+				end
 			end
 		end
 

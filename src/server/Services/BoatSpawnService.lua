@@ -56,20 +56,30 @@ local DEFAULT_PHYSICS = { speed = 100, torque = 160, turnSpeed = 1.0, friction =
 local activeBoats = {}
 local configuredPrompts = setmetatable({}, { __mode = "k" })
 local watchedPlots = setmetatable({}, { __mode = "k" })
-local boatCooldowns = {} -- { [userId] = { spawn = lastTime, despawn = lastTime } }
-local SPAWN_COOLDOWN = 3
-local DESPAWN_COOLDOWN = 1
+local boatCooldowns = {} -- { [userId] = { timestamp1, timestamp2, ... } }
 local MAX_DOCK_SPAWN_DISTANCE = 60 -- studs max distance to dock spawn point
 
-local function checkBoatCooldown(player, action, interval)
+local function checkBoatCooldown(player)
 	local userId = player and player.UserId
 	if not userId then return false end
+	
 	boatCooldowns[userId] = boatCooldowns[userId] or {}
+	local history = boatCooldowns[userId]
 	local now = os.clock()
-	if boatCooldowns[userId][action] and (now - boatCooldowns[userId][action]) < interval then
+	
+	-- Clean up timestamps older than 5 seconds
+	for i = #history, 1, -1 do
+		if now - history[i] >= 5 then
+			table.remove(history, i)
+		end
+	end
+	
+	-- If player performed 5 or more actions in the last 5 seconds, block further actions
+	if #history >= 5 then
 		return false
 	end
-	boatCooldowns[userId][action] = now
+	
+	table.insert(history, now)
 	return true
 end
 
@@ -619,8 +629,8 @@ local function autoSpawnBoatForPlayer(self, player)
 end
 
 function BoatSpawnService.Client:SpawnBoat(player, boatId)
-	if not checkBoatCooldown(player, "spawn", SPAWN_COOLDOWN) then
-		sendNotification(player, "Please wait before spawning again.", "warning")
+	if not checkBoatCooldown(player) then
+		sendNotification(player, "Too many actions! Please wait before spawning again.", "warning")
 		return
 	end
 	if type(boatId) ~= "string" then return end
@@ -645,7 +655,10 @@ function BoatSpawnService.Client:SpawnBoat(player, boatId)
 end
 
 function BoatSpawnService.Client:DespawnBoat(player)
-	if not checkBoatCooldown(player, "despawn", DESPAWN_COOLDOWN) then return end
+	if not checkBoatCooldown(player) then
+		sendNotification(player, "Too many actions! Please wait before despawning again.", "warning")
+		return
+	end
 	if despawnPlayerBoat(player) then
 		sendNotification(player, "Boat despawned.", "info")
 	else

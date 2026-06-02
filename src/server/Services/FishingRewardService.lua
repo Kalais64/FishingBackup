@@ -81,7 +81,7 @@ local PENDING_SESSION_TIMEOUT = 20
 local MAX_FLOATER_DISTANCE = 150
 local MAX_BOBBER_DRIFT = 12
 local MAX_CAST_AGE = 30
-local MIN_TAP_INTERVAL = 0.05
+local MIN_TAP_INTERVAL = 0.035
 local AUTO_CATCH_RESOLVE_DELAY = 0.8
 
 -- Remote rate limiter: returns true if the call is allowed
@@ -141,6 +141,10 @@ end
 
 local function decaySessionProgress(session, now)
 	if session.Status ~= "active" then
+		return session.Progress or INITIAL_PROGRESS
+	end
+
+	if not session.FirstTapReceived then
 		return session.Progress or INITIAL_PROGRESS
 	end
 
@@ -268,6 +272,12 @@ local function resolveFishingSession(player, session, wasSuccessful, reason)
 	local currentSession = playerFishingState[player.UserId]
 	if not session or currentSession ~= session or session.Resolved then
 		return
+	end
+
+	if not wasSuccessful then
+		warn(string.format("[FISHING] Server resolved session for %s as FAILED. Reason: %s, SessionId: %s", player.Name, tostring(reason), tostring(session.SessionId)))
+	else
+		print(string.format("[FISHING] Server resolved session for %s as SUCCESS. SessionId: %s", player.Name, tostring(session.SessionId)))
 	end
 
 	if session.Status == "active" and not wasSuccessful then
@@ -525,6 +535,7 @@ function FishingRewardService.Client:FishingPullInput(player, sessionId, action)
 
 	session.LastTapTime = now
 	local progress = decaySessionProgress(session, now)
+	session.FirstTapReceived = true
 	progress = math.min(progress + (session.DifficultySettings.progressPerTap or 0), 1)
 	session.Progress = progress
 	session.LastProgressUpdate = now

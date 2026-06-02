@@ -150,8 +150,8 @@ function PowerSystem.GetDifficultySettings(rodPower, fishPower, rodConfig)
     decayRate = math.clamp(decayRate, 0.03, 0.35) / reelSpeedMultiplier
 
     -- Time limit scale
-    local timeLimit = PowerSystem.BASE_TIME_LIMIT * (clampedRatio * 0.8)
-    timeLimit = math.clamp(timeLimit, 5, 12)
+    local timeLimit = PowerSystem.BASE_TIME_LIMIT * (clampedRatio * 1.0)
+    timeLimit = math.clamp(timeLimit, 7, 15)
 
     return {
         isImpossible   = false,
