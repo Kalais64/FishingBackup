@@ -177,8 +177,10 @@ local function makeInput(parent, name, placeholder)
 	return input
 end
 
-local overlay = Instance.new("Frame")
+local overlay = Instance.new("TextButton")
 overlay.Name = "Overlay"
+overlay.Text = ""
+overlay.AutoButtonColor = false
 overlay.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 overlay.BackgroundTransparency = 0.45
 overlay.BorderSizePixel = 0
@@ -550,6 +552,7 @@ overlay.MouseButton1Click:Connect(closeWindow)
 -- Event listener connected dynamically when remotes are loaded below
 
 local function createFallbackHudButton()
+	print("[SEA LOBBY HUD] createFallbackHudButton called")
 	local button = Instance.new("TextButton")
 	button.Name = "SeaLobbyFallbackButton"
 	button.AnchorPoint = Vector2.new(1, 0)
@@ -568,16 +571,22 @@ local function createFallbackHudButton()
 	stroke(button, COLORS.Accent, 1.3, 0.15)
 	textConstraint(button, 20, 34)
 	button.MouseButton1Click:Connect(function()
+		print("[SEA LOBBY HUD] fallback button clicked")
 		if isOpen then
 			closeWindow()
 		else
 			openWindow()
 		end
 	end)
+	print("[SEA LOBBY HUD] fallback button created and parented to screenGui")
 end
 
 local function createManualHudButton(parentFrame)
-	if parentFrame:FindFirstChild("SeaLobbyButton") then return end
+	print("[SEA LOBBY HUD] createManualHudButton called")
+	if parentFrame:FindFirstChild("SeaLobbyButton") then 
+		print("[SEA LOBBY HUD] button already exists in parentFrame")
+		return 
+	end
 
 	local container = Instance.new("Frame")
 	container.Name = "SeaLobbyButton"
@@ -606,7 +615,7 @@ local function createManualHudButton(parentFrame)
 	label.Size = UDim2.new(1, 0, 0, 14)
 	label.Position = UDim2.new(0, 0, 1, -14)
 	label.BackgroundTransparency = 1
-	label.Text = "Lobby"
+	label.Text = "Base"
 	label.TextSize = 10
 	label.Font = Enum.Font.GothamSemibold
 	label.TextColor3 = Color3.fromRGB(200, 200, 200)
@@ -614,24 +623,36 @@ local function createManualHudButton(parentFrame)
 	label.Parent = container
 
 	imageButton.MouseButton1Click:Connect(function()
+		print("[SEA LOBBY HUD] manual button clicked")
 		if isOpen then
 			closeWindow()
 		else
 			openWindow()
 		end
 	end)
+	print("[SEA LOBBY HUD] manual button created and parented to", tostring(parentFrame))
 end
 
 local function createHudButton()
+	print("[SEA LOBBY HUD] createHudButton started")
+	if not Config or not Config.IsSeaPlace(game.PlaceId) then
+		print("[SEA LOBBY HUD] Not in Sea place, skipping button creation")
+		return
+	end
 	local hudGui = playerGui:WaitForChild("HUD", 10)
+	print("[SEA LOBBY HUD] hudGui found:", tostring(hudGui))
 	local rightFrame = hudGui and hudGui:FindFirstChild("Right")
+	print("[SEA LOBBY HUD] rightFrame found:", tostring(rightFrame))
 	if not rightFrame then
+		print("[SEA LOBBY HUD] rightFrame not found, using fallback button")
 		createFallbackHudButton()
 		return
 	end
 
 	local template = rightFrame:FindFirstChild("ButtonTemplate")
+	print("[SEA LOBBY HUD] template found:", tostring(template))
 	if not template then
+		print("[SEA LOBBY HUD] template not found, creating manual button in rightFrame")
 		createManualHudButton(rightFrame)
 		return
 	end
@@ -654,6 +675,7 @@ local function createHudButton()
 			imageButton.Visible = true
 
 			imageButton.MouseButton1Click:Connect(function()
+				print("[SEA LOBBY HUD] cloned button clicked")
 				if isOpen then
 					closeWindow()
 				else
@@ -666,8 +688,9 @@ local function createHudButton()
 
 		if label then
 			label.Visible = true
-			label.Text = "Lobby"
+			label.Text = "Base"
 		end
+		print("[SEA LOBBY HUD] cloned button created successfully and parented to rightFrame")
 	end)
 
 	if not ok then
@@ -678,7 +701,8 @@ local function createHudButton()
 	end
 end
 
--- createHudButton() -- disabled per user request
+
+createHudButton()
 
 -- Safely retrieve remotes in background
 task.spawn(function()
