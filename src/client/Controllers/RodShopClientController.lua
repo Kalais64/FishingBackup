@@ -330,11 +330,7 @@ local function createRodItem(rodData, isOwned, isEquipped, index)
 
 	local equippedBadge = imgContainer and imgContainer:FindFirstChild("EquippedBadge")
 	if equippedBadge then
-		if isActuallyHeld then
-			equippedBadge.Visible = true
-			equippedBadge.Text = "✓ EQUIPPED"
-			equippedBadge.BackgroundColor3 = COLORS.Equipped
-		elseif isOwned then
+		if isOwned or isActuallyHeld then
 			equippedBadge.Visible = true
 			equippedBadge.Text = "OWNED"
 			equippedBadge.BackgroundColor3 = COLORS.Owned
@@ -391,9 +387,9 @@ local function createRodItem(rodData, isOwned, isEquipped, index)
 		local abLabel = actionBtn:FindFirstChild("ButtonLabel") or actionBtn:FindFirstChild("TextLabel") or actionBtn
 		local isLocked = not isOwned and rodData.AcquisitionType and rodData.AcquisitionType ~= "Coins"
 
-		local btnBg = isLocked and Color3.fromRGB(50, 50, 55) or (isActuallyHeld and COLORS.Danger or COLORS.Accent)
-		local btnTextColor = isLocked and Color3.fromRGB(150, 150, 150) or (COLORS.Text or Color3.fromRGB(255, 255, 255))
-		local btnTxt = isActuallyHeld and "Unequip" or (isOwned and "Equip" or "Buy Now")
+		local btnBg = isLocked and Color3.fromRGB(50, 50, 55) or (isOwned and Color3.fromRGB(60, 60, 65) or COLORS.Accent)
+		local btnTextColor = isLocked and Color3.fromRGB(150, 150, 150) or (isOwned and Color3.fromRGB(180, 180, 185) or (COLORS.Text or Color3.fromRGB(255, 255, 255)))
+		local btnTxt = isOwned and "Owned" or "Buy Now"
 
 		if isLocked then
 			btnTxt = rodData.AcquisitionType:upper()
@@ -416,21 +412,7 @@ local function createRodItem(rodData, isOwned, isEquipped, index)
 		end
 
 		if isOwned then
-			buttonConnections[actionBtn] = actionBtn.MouseButton1Click:Connect(function()
-				if isActuallyHeld then
-					if shopData then
-						shopData.EquippedRod = ""
-						updateShopDisplay()
-					end
-					unequipRodEvent:FireServer()
-				else
-					if shopData then
-						shopData.EquippedRod = rodData.RodId
-						updateShopDisplay()
-					end
-					equipRodEvent:FireServer(rodData.RodId)
-				end
-			end)
+			-- No click handler (Owned rods are handled in Equipment GUI, not here)
 		elseif isLocked then
 			-- Locked! Do nothing on click
 		else
@@ -471,11 +453,7 @@ local function createFloaterItem(floaterData, isOwned, isEquipped, index)
 	
 	local equippedBadge = imgContainer and imgContainer:FindFirstChild("EquippedBadge")
 	if equippedBadge then
-		if isEquipped then
-			equippedBadge.Visible = true
-			equippedBadge.Text = "✓ EQUIPPED"
-			equippedBadge.BackgroundColor3 = COLORS.Equipped
-		elseif isOwned then
+		if isOwned or isEquipped then
 			equippedBadge.Visible = true
 			equippedBadge.Text = "OWNED"
 			equippedBadge.BackgroundColor3 = COLORS.Owned
@@ -507,10 +485,10 @@ local function createFloaterItem(floaterData, isOwned, isEquipped, index)
 	local actionButton = bottom and bottom:FindFirstChild("ActionButton") or floaterCard:FindFirstChild("ActionButton")
 	if actionButton then
 		local buttonTextLabel = actionButton:FindFirstChild("ButtonLabel") or actionButton:FindFirstChild("TextLabel") or actionButton
-		local btnBg = isEquipped and Color3.fromRGB(60, 60, 65) or (isOwned and COLORS.Accent or COLORS.Success)
-		local btnTxt = isEquipped and "Equipped" or (isOwned and "Equip" or "Buy")
+		local btnBg = (isOwned or isEquipped) and Color3.fromRGB(60, 60, 65) or COLORS.Success
+		local btnTxt = (isOwned or isEquipped) and "Owned" or "Buy"
 
-		if not isOwned then
+		if not (isOwned or isEquipped) then
 			local priceStr = floaterData.IsPremium and ("💎 R$ " .. floaterData.Price) or ("💰 " .. formatMoney(floaterData.Price))
 			btnTxt = priceStr
 		end
@@ -518,14 +496,14 @@ local function createFloaterItem(floaterData, isOwned, isEquipped, index)
 		actionButton.BackgroundColor3 = btnBg
 		if buttonTextLabel:IsA("TextLabel") then
 			buttonTextLabel.Text = btnTxt
-			if isEquipped then
+			if isOwned or isEquipped then
 				buttonTextLabel.TextColor3 = Color3.fromRGB(140, 140, 145)
 			else
 				buttonTextLabel.TextColor3 = COLORS.Text
 			end
 		elseif actionButton:IsA("TextButton") then
 			actionButton.Text = btnTxt
-			if isEquipped then
+			if isOwned or isEquipped then
 				actionButton.TextColor3 = Color3.fromRGB(140, 140, 145)
 			else
 				actionButton.TextColor3 = COLORS.Text
@@ -537,16 +515,8 @@ local function createFloaterItem(floaterData, isOwned, isEquipped, index)
 			buttonConnections[actionButton] = nil
 		end
 
-		if isEquipped then
-			-- No click handler
-		elseif isOwned then
-			buttonConnections[actionButton] = actionButton.MouseButton1Click:Connect(function()
-				if shopData then
-					shopData.EquippedFloater = floaterData.FloaterId
-					updateShopDisplay()
-				end
-				equipFloaterEvent:FireServer(floaterData.FloaterId)
-			end)
+		if (isOwned or isEquipped) then
+			-- No click handler (Owned / Equipped items are handled in Equipment GUI, not here)
 		else
 			buttonConnections[actionButton] = actionButton.MouseButton1Click:Connect(function()
 				buyFloaterEvent:FireServer(floaterData.FloaterId)

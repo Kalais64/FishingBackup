@@ -556,7 +556,7 @@ local function createFishCard(fishData, parent, isAquariumSide)
 	if icon and icon:IsA("ImageLabel") then
 		local oldVp = icon:FindFirstChild("FishViewport")
 		if oldVp then oldVp:Destroy() end
-		icon.Image = FishConfig.GetFishImage(fishData.FishId)
+		icon.Image = fishData.ImageID or FishConfig.GetFishImage(fishData.FishId)
 		icon.Visible = true
 	end
 

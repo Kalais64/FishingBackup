@@ -705,7 +705,7 @@ local function updateFishSlot(index)
 	local info = getFishInventoryEntry(entryKey)
 	if info then
 		local _, isHeld = findFishTool(info)
-		local img = hasTrueImage(info.fishId) and getFishImage(info.fishId) or ""
+		local img = info.image or ""
 		setSlotVisual(slot, {
 			image = img,
 			fishId = info.fishId,

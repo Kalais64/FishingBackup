@@ -113,6 +113,14 @@ function ConfigReplicatorService:KnitInit()
         -- 4. Dynamic Redaction & Obfuscation
         if configName == "FishConfig" then
             local DataHandler = require(ServerScriptService:WaitForChild("DataHandler"))
+            
+            -- Wait up to 5 seconds for the player's data to finish loading from ProfileStore
+            local attempts = 0
+            while not DataHandler:GetData(player) and attempts < 50 do
+                task.wait(0.1)
+                attempts = attempts + 1
+            end
+            
             local playerData = DataHandler:GetData(player)
             local discovered = playerData and playerData.DiscoveredFish or {}
             local inventory = playerData and playerData.FishInventory or {}

@@ -1578,7 +1578,7 @@ FishConfig.Fish = {
 		FishPower = 1000,
 		Price = 7500000,
 		BaseOdds = 99999999,
-		ImageID = "",
+		ImageID = "rbxassetid://105166452541646",
 		Location = "Anywhere",
 	},
 	["Scolokarck"] = {

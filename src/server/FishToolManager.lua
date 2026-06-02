@@ -269,35 +269,58 @@ function FishToolManager.CreateFishTool(player, fishId, fishData, weight, instan
 			local scaleFactor = 1.0
 			if maxDimension > targetMaxDim then
 				scaleFactor = targetMaxDim / maxDimension
-				modelSize = modelSize * scaleFactor
+				
+				-- Use Roblox's official ScaleTo/Scale API to scale the model uniformly
+				local ok = pcall(function()
+					clonedAsset:ScaleTo(scaleFactor)
+				end)
+				if not ok then
+					pcall(function()
+						clonedAsset:Scale(scaleFactor)
+					end)
+				end
+				
+				-- Update the model size after scale
+				local _, newModelSize = clonedAsset:GetBoundingBox()
+				modelSize = newModelSize
 			end
 			fishBoundsSize = modelSize
 
 			-- Pivot model ke origin (0,0,0) - center bounding box tepat di handle
 			clonedAsset:PivotTo(CFrame.new(0, 0, 0))
 			
-			-- Collect parts, scale them and weld
+			-- Make all descendant parts massless and collisionless
 			for _, part in ipairs(clonedAsset:GetDescendants()) do
 				if part:IsA("BasePart") then
 					part.CanCollide = false
-					part.Anchored = false
+					part.CanTouch = false
+					part.CanQuery = false
 					part.Massless = true
-					
-					-- Scale part size and relative offset position from origin
-					if scaleFactor ~= 1.0 then
-						part.Size = part.Size * scaleFactor
-						part.CFrame = CFrame.new(part.Position * scaleFactor) * (part.CFrame - part.Position)
-					end
-					
-					local weld = Instance.new("WeldConstraint")
-					weld.Part0 = handle
-					weld.Part1 = part
-					weld.Parent = part
-					
-					part.Parent = fishTool -- Parent to tool, not handle, for flat hierarchy
+					part.Anchored = false
 				end
 			end
-			clonedAsset:Destroy()
+			
+			-- Find or assign PrimaryPart to weld to handle
+			local primaryPart = clonedAsset.PrimaryPart
+			if not primaryPart then
+				for _, descendant in ipairs(clonedAsset:GetDescendants()) do
+					if descendant:IsA("BasePart") then
+						primaryPart = descendant
+						break
+					end
+				end
+			end
+			
+			if primaryPart then
+				local weld = Instance.new("WeldConstraint")
+				weld.Part0 = handle
+				weld.Part1 = primaryPart
+				weld.Parent = primaryPart
+			else
+				warn("[FISH TOOL MANAGER] No BasePart found in model to weld to handle!")
+			end
+			
+			clonedAsset.Parent = fishTool -- Keep model hierarchy completely intact
 		else
 			-- Single part asset - ukur ukurannya
 			local maxDimension = math.max(clonedAsset.Size.X, clonedAsset.Size.Y, clonedAsset.Size.Z)
@@ -310,6 +333,8 @@ function FishToolManager.CreateFishTool(player, fishId, fishData, weight, instan
 
 			clonedAsset.Name = "FishMesh"
 			clonedAsset.CanCollide = false
+			clonedAsset.CanTouch = false
+			clonedAsset.CanQuery = false
 			clonedAsset.Anchored = false
 			clonedAsset.Massless = true
 			
