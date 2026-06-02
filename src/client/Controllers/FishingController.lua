@@ -3421,6 +3421,7 @@ local function onToolUnequipped()
 		end
 		
 		-- Stop pull camera and restore normal camera IMMEDIATELY
+		stopCameraShake()
 		stopPullCamera()
 		
 		-- Force restore camera to normal (in case tween fails)
