@@ -33,6 +33,35 @@ local function getAdminTitleColor(titleText, fallbackColor, replicatedStorage)
 	return fallbackColor
 end
 
+local function getAdminTitleDisplayName(titleText, replicatedStorage)
+	if titleText == "Visitor" or titleText == "Pengunjung" then
+		return ""
+	end
+
+	local modules = replicatedStorage:FindFirstChild("Modules")
+	local titleModule = modules and modules:FindFirstChild("TitleConfig")
+	if not titleModule then return titleText end
+
+	local ok, titleConfig = pcall(require, titleModule)
+	if not ok or type(titleConfig) ~= "table" then return titleText end
+
+	if titleConfig.Titles and titleConfig.Titles[titleText] then
+		return titleConfig.Titles[titleText].DisplayName or titleText
+	end
+
+	if titleConfig.SpecialTitles and titleConfig.SpecialTitles[titleText] then
+		return titleConfig.SpecialTitles[titleText].DisplayName or titleText
+	end
+
+	for _, fishermanTitle in ipairs(titleConfig.FishermanTitles or {}) do
+		if fishermanTitle.Name == titleText or fishermanTitle.DisplayName == titleText then
+			return fishermanTitle.DisplayName or titleText
+		end
+	end
+
+	return titleText
+end
+
 local function getAdminStatusForPlayer(player)
 	local status = {
 		IsAdmin = player:GetAttribute("IsAdmin") == true,
@@ -2411,10 +2440,11 @@ local function createPlayerCard(targetPlayer)
 		end
 
 		-- text
-		if titleText == "Visitor" or titleText == "Pengunjung" then
+		local displayTitleText = getAdminTitleDisplayName(titleText, ReplicatedStorage)
+		if displayTitleText == "" then
 			titleLabel.Text = ""
 		else
-			titleLabel.Text = titleText
+			titleLabel.Text = displayTitleText
 			titleLabel.TextColor3 = titleColor
 		end
 	end

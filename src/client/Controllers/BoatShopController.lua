@@ -50,6 +50,7 @@ local TweenService = game:GetService("TweenService")
 
 local player = Players.LocalPlayer
 local PlayerGui = player:WaitForChild("PlayerGui")
+local isShopOpen = false
 
 local BoatConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("BoatConfig"))
 
@@ -106,6 +107,7 @@ local RefreshShopList -- Forward declaration
 
 closeBtn.MouseButton1Click:Connect(function()
 	mainPanel.Visible = false
+	isShopOpen = false
 end)
 
 -- REFRESH SHOP LIST
@@ -226,112 +228,189 @@ RefreshShopList = function()
     end
 end
 
--- OPEN SHOP FUNCTION
-local function openBoatShop()
-    mainPanel.Visible = true
-    RefreshShopList()
+-- CLOSE SHOP FUNCTION
+local function closeBoatShop()
+	isShopOpen = false
+	mainPanel.Visible = false
 end
 
--- HUD BOAT SHOP BUTTON
+-- OPEN SHOP FUNCTION
+local function openBoatShop()
+	isShopOpen = true
+	mainPanel.Visible = true
+	RefreshShopList()
+
+	-- Track distance to close shop if player moves too far away (> 15 studs)
+	task.spawn(function()
+		local shopPart = workspace:FindFirstChild("BoatShop", true)
+		while isShopOpen do
+			task.wait(0.2)
+			if not isShopOpen then break end
+
+			local char = player.Character
+			local hrp = char and char:FindFirstChild("HumanoidRootPart")
+			if hrp and shopPart then
+				local distance = (hrp.Position - shopPart.Position).Magnitude
+				if distance > 15 then
+					closeBoatShop()
+					break
+				end
+			elseif not char or not hrp then
+				closeBoatShop()
+				break
+			end
+		end
+	end)
+end
+
+-- TELEPORT TO BOAT SHOP FUNCTION
+local function teleportToBoatShop()
+	local char = player.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	if hrp then
+		local boatShop = workspace:FindFirstChild("BoatShop", true)
+		if boatShop then
+			-- Teleport with safety offset of Y+3.5 and offset relative to the rotation of the shop part
+			hrp.CFrame = boatShop.CFrame * CFrame.new(0, 3.5, 6)
+			game.StarterGui:SetCore("SendNotification", {
+				Title = "Boat Shop",
+				Text = "Teleported to Boat Shop!",
+				Duration = 3,
+			})
+		else
+			warn("[BOAT SHOP] BoatShop part not found in workspace!")
+		end
+	end
+end
+
+-- PROXIMITY PROMPT SETUP
+local boatShopPrompt = nil
+local function setupProximityPrompt()
+	task.spawn(function()
+		local boatShop = nil
+		while not boatShop do
+			boatShop = workspace:FindFirstChild("BoatShop", true)
+			if not boatShop then
+				task.wait(2)
+			end
+		end
+
+		print("[BOAT SHOP CLIENT] Found BoatShop, setting up prompt...")
+
+		boatShopPrompt = boatShop:FindFirstChildOfClass("ProximityPrompt")
+		if not boatShopPrompt then
+			boatShopPrompt = Instance.new("ProximityPrompt")
+			boatShopPrompt.ObjectText = "Boat Shop"
+			boatShopPrompt.ActionText = "Buy Boat"
+			boatShopPrompt.HoldDuration = 0.2
+			boatShopPrompt.MaxActivationDistance = 15
+			boatShopPrompt.RequiresLineOfSight = false
+			boatShopPrompt.Parent = boatShop
+		end
+
+		boatShopPrompt.Triggered:Connect(function(playerWhoTriggered)
+			if playerWhoTriggered == player then
+				openBoatShop()
+			end
+		end)
+	end)
+end
+
+-- HUD BOAT SHOP BUTTON (TELEPORT ONLY)
 task.spawn(function()
-    local hudGui = PlayerGui:WaitForChild("HUD", 15)
-    if not hudGui then
-        warn("[BOAT SHOP] HUD not found, creating standalone button")
-        return
-    end
+	local hudGui = PlayerGui:WaitForChild("HUD", 15)
+	if not hudGui then
+		warn("[BOAT SHOP] HUD not found, creating standalone button")
+		return
+	end
 
-    local leftFrame = hudGui:FindFirstChild("Left")
-    if not leftFrame then
-        warn("[BOAT SHOP] HUD/Left not found")
-        return
-    end
+	local leftFrame = hudGui:FindFirstChild("Left")
+	if not leftFrame then
+		warn("[BOAT SHOP] HUD/Left not found")
+		return
+	end
 
-    local buttonTemplate = leftFrame:FindFirstChild("ButtonTemplate")
-    if buttonTemplate then
-        local buttonContainer = buttonTemplate:Clone()
-        buttonContainer.Name = "BoatShopButton"
-        buttonContainer.Visible = true
-        buttonContainer.LayoutOrder = 4 -- Below AFK (which is 3)
-        buttonContainer.BackgroundTransparency = 1
-        buttonContainer.Parent = leftFrame
+	local buttonTemplate = leftFrame:FindFirstChild("ButtonTemplate")
+	if buttonTemplate then
+		local buttonContainer = buttonTemplate:Clone()
+		buttonContainer.Name = "BoatShopButton"
+		buttonContainer.Visible = true
+		buttonContainer.LayoutOrder = 4 -- Below AFK (which is 3)
+		buttonContainer.BackgroundTransparency = 1
+		buttonContainer.Parent = leftFrame
 
-        local imgBtn = buttonContainer:FindFirstChild("ImageButton")
-        local lbl = buttonContainer:FindFirstChild("TextLabel")
+		local imgBtn = buttonContainer:FindFirstChild("ImageButton")
+		local lbl = buttonContainer:FindFirstChild("TextLabel")
 
-        if imgBtn then
-            imgBtn.Image = "rbxassetid://103853872271374"
-            imgBtn.BackgroundTransparency = 1
-            imgBtn.MouseButton1Click:Connect(function()
-                if mainPanel.Visible then
-                    mainPanel.Visible = false
-                else
-                    openBoatShop()
-                end
-            end)
-        end
+		if imgBtn then
+			imgBtn.Image = "rbxassetid://103853872271374"
+			imgBtn.BackgroundTransparency = 1
+			imgBtn.MouseButton1Click:Connect(function()
+				teleportToBoatShop()
+			end)
+		end
 
-        if lbl then
-            lbl.Text = "Boat"
-        end
+		if lbl then
+			lbl.Text = "Boat"
+		end
 
-        print("[BOAT SHOP] HUD button created from template")
-    else
-        warn("[BOAT SHOP] ButtonTemplate not found, creating manually")
+		print("[BOAT SHOP] HUD button created from template")
+	else
+		warn("[BOAT SHOP] ButtonTemplate not found, creating manually")
 
-        local btnFrame = Instance.new("Frame")
-        btnFrame.Name = "BoatShopButton"
-        btnFrame.Size = UDim2.new(0, 50, 0, 60)
-        btnFrame.BackgroundTransparency = 1
-        btnFrame.LayoutOrder = 4
-        btnFrame.Visible = true
-        btnFrame.Parent = leftFrame
+		local btnFrame = Instance.new("Frame")
+		btnFrame.Name = "BoatShopButton"
+		btnFrame.Size = UDim2.new(0, 50, 0, 60)
+		btnFrame.BackgroundTransparency = 1
+		btnFrame.LayoutOrder = 4
+		btnFrame.Visible = true
+		btnFrame.Parent = leftFrame
 
-        local imgBtn = Instance.new("ImageButton")
-        imgBtn.Name = "ImageButton"
-        imgBtn.Size = UDim2.new(0, 42, 0, 42)
-        imgBtn.Position = UDim2.new(0.5, 0, 0, 0)
-        imgBtn.AnchorPoint = Vector2.new(0.5, 0)
-        imgBtn.BackgroundColor3 = Color3.fromRGB(30, 50, 80)
-        imgBtn.BorderSizePixel = 0
-        imgBtn.Image = ""
-        imgBtn.Parent = btnFrame
+		local imgBtn = Instance.new("ImageButton")
+		imgBtn.Name = "ImageButton"
+		imgBtn.Size = UDim2.new(0, 42, 0, 42)
+		imgBtn.Position = UDim2.new(0.5, 0, 0, 0)
+		imgBtn.AnchorPoint = Vector2.new(0.5, 0)
+		imgBtn.BackgroundColor3 = Color3.fromRGB(30, 50, 80)
+		imgBtn.BorderSizePixel = 0
+		imgBtn.Image = ""
+		imgBtn.Parent = btnFrame
 
-        local corner = Instance.new("UICorner")
-        corner.CornerRadius = UDim.new(0, 10)
-        corner.Parent = imgBtn
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, 10)
+		corner.Parent = imgBtn
 
-        local emoji = Instance.new("TextLabel")
-        emoji.Name = "Emoji"
-        emoji.Size = UDim2.new(1, 0, 1, 0)
-        emoji.BackgroundTransparency = 1
-        emoji.Text = "⛵"
-        emoji.TextSize = 22
-        emoji.Font = Enum.Font.GothamBold
-        emoji.TextColor3 = Color3.fromRGB(255, 255, 255)
-        emoji.Parent = imgBtn
+		local emoji = Instance.new("TextLabel")
+		emoji.Name = "Emoji"
+		emoji.Size = UDim2.new(1, 0, 1, 0)
+		emoji.BackgroundTransparency = 1
+		emoji.Text = "⛵"
+		emoji.TextSize = 22
+		emoji.Font = Enum.Font.GothamBold
+		emoji.TextColor3 = Color3.fromRGB(255, 255, 255)
+		emoji.Parent = imgBtn
 
-        local lbl = Instance.new("TextLabel")
-        lbl.Name = "TextLabel"
-        lbl.Size = UDim2.new(1, 0, 0, 14)
-        lbl.Position = UDim2.new(0, 0, 1, -14)
-        lbl.BackgroundTransparency = 1
-        lbl.Text = "Shop"
-        lbl.TextSize = 10
-        lbl.Font = Enum.Font.GothamSemibold
-        lbl.TextColor3 = Color3.fromRGB(200, 200, 200)
-        lbl.Parent = btnFrame
+		local lbl = Instance.new("TextLabel")
+		lbl.Name = "TextLabel"
+		lbl.Size = UDim2.new(1, 0, 0, 14)
+		lbl.Position = UDim2.new(0, 0, 1, -14)
+		lbl.BackgroundTransparency = 1
+		lbl.Text = "Shop"
+		lbl.TextSize = 10
+		lbl.Font = Enum.Font.GothamSemibold
+		lbl.TextColor3 = Color3.fromRGB(200, 200, 200)
+		lbl.Parent = btnFrame
 
-        imgBtn.MouseButton1Click:Connect(function()
-            if mainPanel.Visible then
-                mainPanel.Visible = false
-            else
-                openBoatShop()
-            end
-        end)
+		imgBtn.MouseButton1Click:Connect(function()
+			teleportToBoatShop()
+		end)
 
-        print("[BOAT SHOP] HUD button created manually (fallback)")
-    end
+		print("[BOAT SHOP] HUD button created manually (fallback)")
+	end
 end)
+
+-- INITIALIZE PROXIMITY PROMPT
+task.spawn(setupProximityPrompt)
 
 print("[BOAT SHOP CLIENT] Started")
 end

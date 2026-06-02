@@ -1203,7 +1203,7 @@ local function startCatchThreeFishStep()
 	end
 
 	local function updateCatchText()
-		showInstruction(string.format("Tangkap %d ikan lagi di Dock. Progress: %d/%d", goal, getProgress(), goal))
+		showInstruction(string.format("Catch %d more fish at the Dock. Progress: %d/%d", goal, getProgress(), goal))
 	end
 
 	updateCatchText()
@@ -1255,7 +1255,7 @@ local function startTeleportToShopStep(isReconnect)
 				wiredButton = clickable
 				addStepConnection(clickable.MouseButton1Click:Connect(function()
 					if currentStep == 7 then
-						showInstruction("Teleporting ke shop...")
+						showInstruction("Teleporting to shop...")
 					end
 				end))
 			end
