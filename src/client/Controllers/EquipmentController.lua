@@ -395,7 +395,7 @@ local function runEquipmentSystemLegacyUI()
 		end
 
 		if equippedBadge then
-			equippedBadge.Visible = isActuallyHeld
+			equippedBadge.Visible = false -- Hapus tanda E di equipped rod
 		end
 
 		if nameLabel then
@@ -435,28 +435,32 @@ local function runEquipmentSystemLegacyUI()
 
 		if actionButton then
 			local buttonLabel = actionButton:FindFirstChild("ButtonLabel")
-			if buttonLabel then
-				buttonLabel.Text = isActuallyHeld and "Unequip" or "Equip"
-			end
+			if isActuallyHeld then
+				if buttonLabel then
+					buttonLabel.Text = "Equipped"
+				end
+				actionButton.BackgroundColor3 = Color3.fromRGB(140, 140, 145) -- Silver color
+				if buttonConnections[actionButton] then
+					buttonConnections[actionButton]:Disconnect()
+					buttonConnections[actionButton] = nil
+				end
+			else
+				if buttonLabel then
+					buttonLabel.Text = "Equip"
+				end
+				actionButton.BackgroundColor3 = COLORS.Success or Color3.fromRGB(67, 181, 129) -- Green color
+				if buttonConnections[actionButton] then
+					buttonConnections[actionButton]:Disconnect()
+					buttonConnections[actionButton] = nil
+				end
 
-			if buttonConnections[actionButton] then
-				buttonConnections[actionButton]:Disconnect()
-				buttonConnections[actionButton] = nil
-			end
-
-			buttonConnections[actionButton] = actionButton.MouseButton1Click:Connect(function()
-				if isActuallyHeld then
-					-- Optimistic local update
-					equipmentData.EquippedRod = ""
-					updateDisplay()
-					unequipRodEvent:FireServer()
-				else
+				buttonConnections[actionButton] = actionButton.MouseButton1Click:Connect(function()
 					-- Optimistic local update
 					equipmentData.EquippedRod = rodId
 					updateDisplay()
 					equipRodEvent:FireServer(rodId)
-				end
-			end)
+				end)
+			end
 		end
 
 		card.Parent = contentFrame

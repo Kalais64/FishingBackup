@@ -806,8 +806,21 @@ confirmSellBtn.MouseButton1Click:Connect(function()
 		sellSelectedFishEvent:FireServer(selectedEntries)
 		-- Play transaction sound
 		SoundConfig.PlayLocalSound("Transaction")
+		
+		-- Instant local update: remove sold items from shopEntries and clear cart
+		local newEntries = {}
+		for _, entry in ipairs(shopEntries) do
+			if not cart[entry.EntryKey] then
+				table.insert(newEntries, entry)
+			end
+		end
+		shopEntries = newEntries
 		cart = {}
+		
 		updateCartInfo()
+		updateCartDisplay()
+		updateShopDisplay()
+		
 		cartPanel.Visible = false
 		isCartOpen = false
 		task.delay(0.5, fetchInventory)
@@ -916,8 +929,15 @@ sellAllBtn.MouseButton1Click:Connect(function()
 	showSellAllConfirm(function()
 		sellAllFishEvent:FireServer()
 		SoundConfig.PlayLocalSound("Transaction")
+		
+		-- Instant local update: clear all entries
+		shopEntries = {}
 		cart = {}
+		
 		updateCartInfo()
+		updateCartDisplay()
+		updateShopDisplay()
+		
 		task.delay(0.5, fetchInventory)
 	end)
 end)
