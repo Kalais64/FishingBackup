@@ -9,7 +9,7 @@ local Janitor = require(RS:WaitForChild("Packages"):WaitForChild("Janitor"))
 local FishCollectionController = Knit.CreateController({ Name = "FishCollectionController", _trove = Janitor.new() })
 
 local function runFishCollectionLegacyUI()
-local updateInventoryDisplay
+local updateInventoryDisplay, updateIndexDisplay
 
 --[[
     FISH COLLECTION CLIENT (ADAPTIVE VERSION)
@@ -609,12 +609,24 @@ updateInventoryDisplay = function()
 		if card then card.LayoutOrder = i end
 	end
 	
+	-- Append 3 Empty frames at the end to prevent cut-off
+	local emptyTemplate = templatesFolder:FindFirstChild("Empty")
+	if emptyTemplate then
+		for j = 1, 3 do
+			local emptyFrame = emptyTemplate:Clone()
+			emptyFrame.Name = "EmptySpace_" .. j
+			emptyFrame.LayoutOrder = 999999 + j
+			emptyFrame.Visible = true
+			emptyFrame.Parent = contentFrame
+		end
+	end
+	
 	totalValueLabel.Text = "💰 Total Value: " .. formatMoney(fishInventoryData.TotalValue or 0)
 	totalValueLabel.Visible = true
 	discoveredLabel.Visible = false
 end
 
-local function updateIndexDisplay()
+updateIndexDisplay = function()
 	clearContent()
 	sortButton.Visible = false
 	sortPopup.Visible = false
@@ -652,6 +664,18 @@ local function updateIndexDisplay()
 		if card then card.LayoutOrder = i end
 		if fishData.IsDiscovered then
 			discoveredCount = discoveredCount + 1
+		end
+	end
+	
+	-- Append 3 Empty frames at the end to prevent cut-off
+	local emptyTemplate = templatesFolder:FindFirstChild("Empty")
+	if emptyTemplate then
+		for j = 1, 3 do
+			local emptyFrame = emptyTemplate:Clone()
+			emptyFrame.Name = "EmptySpace_" .. j
+			emptyFrame.LayoutOrder = 999999 + j
+			emptyFrame.Visible = true
+			emptyFrame.Parent = contentFrame
 		end
 	end
 	
