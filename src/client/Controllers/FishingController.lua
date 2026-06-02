@@ -1477,8 +1477,8 @@ local function retrieveFloater()
 		local targetPos = edgePart.Position
 		local newPos = startRetrievePos:Lerp(targetPos, alpha)
 
-		if currentFloater:IsA("Model") and currentFloater.PrimaryPart then
-			currentFloater:SetPrimaryPartCFrame(CFrame.new(newPos))
+		if currentFloater:IsA("Model") then
+			currentFloater:PivotTo(CFrame.new(newPos))
 		else
 			currentFloater.CFrame = CFrame.new(newPos)
 		end
@@ -1850,8 +1850,8 @@ local function startPulling()
 			else
 				local pausePos = Vector3.new(currentPos.X, targetY, currentPos.Z)
 
-				if currentFloater:IsA("Model") and currentFloater.PrimaryPart then
-					currentFloater:SetPrimaryPartCFrame(CFrame.new(pausePos))
+				if currentFloater:IsA("Model") then
+					currentFloater:PivotTo(CFrame.new(pausePos))
 				else
 					currentFloater.CFrame = CFrame.new(pausePos)
 				end
@@ -1881,8 +1881,8 @@ local function startPulling()
 				local newPos = currentPos + Vector3.new(moveAmount.X, 0, moveAmount.Z)
 				newPos = Vector3.new(newPos.X, targetY, newPos.Z)
 
-				if currentFloater:IsA("Model") and currentFloater.PrimaryPart then
-					currentFloater:SetPrimaryPartCFrame(CFrame.new(newPos))
+				if currentFloater:IsA("Model") then
+					currentFloater:PivotTo(CFrame.new(newPos))
 				else
 					currentFloater.CFrame = CFrame.new(newPos)
 				end
@@ -2068,8 +2068,8 @@ local function startBobbing()
 		local bobOffset = math.sin(bobTime * (math.pi / bobSpeedVal)) * (currentConfig and currentConfig.BobHeight or 0.4)
 		local newPos = basePos + Vector3.new(0, bobOffset, 0)
 
-		if currentFloater:IsA("Model") and currentFloater.PrimaryPart then
-			currentFloater:SetPrimaryPartCFrame(CFrame.new(newPos))
+		if currentFloater:IsA("Model") then
+			currentFloater:PivotTo(CFrame.new(newPos))
 		else
 			currentFloater.CFrame = CFrame.new(newPos)
 		end
@@ -2376,8 +2376,8 @@ local function throwFloater(throwPower, overrideTargetPos)
 		local newPos = calculateParabolicPosition(startPos, targetPos, currentConfig.ThrowHeight, alpha)
 
 		if currentFloater then
-			if currentFloater:IsA("Model") and currentFloater.PrimaryPart then
-				currentFloater:SetPrimaryPartCFrame(CFrame.new(newPos))
+			if currentFloater:IsA("Model") then
+				currentFloater:PivotTo(CFrame.new(newPos))
 			else
 				currentFloater.CFrame = CFrame.new(newPos)
 			end
@@ -3405,6 +3405,9 @@ local function onToolUnequipped()
 	
 	-- Cancel any charging in progress
 	cancelCharging()
+	
+	-- Stop throw camera look-at if active
+	stopThrowCameraLookAt()
 	
 	-- Force cancel pulling immediately
 	if isPulling then

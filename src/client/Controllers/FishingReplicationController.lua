@@ -229,10 +229,7 @@ local function createFloater(player, floaterId, position)
 				part.CanCollide = false
 			end
 		end
-		floater.PrimaryPart = floater:FindFirstChildWhichIsA("BasePart")
-		if floater.PrimaryPart then
-			floater:SetPrimaryPartCFrame(CFrame.new(position))
-		end
+		floater:PivotTo(CFrame.new(position))
 	else
 		floater.Anchored = true
 		floater.CanCollide = false
@@ -481,8 +478,8 @@ local function startAnimation(player)
 			)
 			
 			if data.Floater then
-				if data.Floater:IsA("Model") and data.Floater.PrimaryPart then
-					data.Floater:SetPrimaryPartCFrame(CFrame.new(newPos))
+				if data.Floater:IsA("Model") then
+					data.Floater:PivotTo(CFrame.new(newPos))
 				else
 					data.Floater.CFrame = CFrame.new(newPos)
 				end
@@ -542,8 +539,8 @@ local function startAnimation(player)
 			)
 			
 			if data.Floater then
-				if data.Floater:IsA("Model") and data.Floater.PrimaryPart then
-					data.Floater:SetPrimaryPartCFrame(CFrame.new(newPos))
+				if data.Floater:IsA("Model") then
+					data.Floater:PivotTo(CFrame.new(newPos))
 				else
 					data.Floater.CFrame = CFrame.new(newPos)
 				end
@@ -557,8 +554,8 @@ local function startAnimation(player)
 			local newPos = data.FloaterBasePos + Vector3.new(0, bobOffset, 0)
 			
 			if data.Floater then
-				if data.Floater:IsA("Model") and data.Floater.PrimaryPart then
-					data.Floater:SetPrimaryPartCFrame(CFrame.new(newPos))
+				if data.Floater:IsA("Model") then
+					data.Floater:PivotTo(CFrame.new(newPos))
 				else
 					data.Floater.CFrame = CFrame.new(newPos)
 				end

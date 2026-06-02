@@ -164,7 +164,15 @@ function FishingReplicationService:KnitStart()
 		task.wait(3)
 		for player, state in pairs(PlayerFishingStates) do
 			if player ~= newPlayer and state.IsFishing and state.FloaterTargetPos then
-				self.Client.PlayerThrewFloater:Fire(newPlayer, player, {TargetPos=state.FloaterTargetPos, RodId=state.RodId, FloaterId=state.FloaterId})
+				local char = player.Character
+				local startPos = char and char:FindFirstChild("HumanoidRootPart") and char.HumanoidRootPart.Position or state.FloaterTargetPos
+				self.Client.PlayerThrewFloater:Fire(newPlayer, player, {
+					StartPos = startPos,
+					TargetPos = state.FloaterTargetPos,
+					RodId = state.RodId,
+					FloaterId = state.FloaterId,
+					ThrowHeight = state.ThrowHeight or 8
+				})
 				if state.IsPulling then task.wait(0.1); self.Client.PlayerStartedPulling:Fire(newPlayer, player, {}) end
 			end
 		end
