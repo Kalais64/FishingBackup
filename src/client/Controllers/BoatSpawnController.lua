@@ -4,6 +4,7 @@ local KnitRemoteBridge = require(script.Parent.Parent:WaitForChild("KnitRemoteBr
 RS = KnitRemoteBridge.WrapReplicatedStorage(RS)
 local Knit = require(RS:WaitForChild("Packages"):WaitForChild("Knit"))
 local Janitor = require(RS:WaitForChild("Packages"):WaitForChild("Janitor"))
+local SeaLobbyConfig = require(RS:WaitForChild("Modules"):WaitForChild("SeaLobbyConfig"))
 
 local BoatSpawnController = Knit.CreateController({ Name = "BoatSpawnController", _trove = Janitor.new() })
 
@@ -36,6 +37,11 @@ local print = debugPrint
 local warn = debugWarn
 
 -- PLACE GUARD
+if SeaLobbyConfig.IsSeaPlace(game.PlaceId) then
+    print("[BOAT SPAWN CLIENT] Di Sea - script dinonaktifkan.")
+    return
+end
+
 local _baseCheck = workspace:FindFirstChild("Base") or workspace:WaitForChild("Base", 30)
 if not _baseCheck then
     print("[BOAT SPAWN CLIENT] Bukan Fishing Village - script dinonaktifkan.")
