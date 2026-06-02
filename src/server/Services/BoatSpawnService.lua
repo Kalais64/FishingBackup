@@ -440,33 +440,16 @@ function BoatSpawnService.Client:PurchaseBoat(player, boatId)
 	self.Server.Client.BoatDataUpdated:Fire(player, getBoatDataPayload(player))
 end
 
-function BoatSpawnService.Client:SpawnBoat(player, boatId)
-	if not checkBoatCooldown(player, "spawn", SPAWN_COOLDOWN) then
-		sendNotification(player, "Please wait before spawning again.", "warning")
-		return
-	end
-	if type(boatId) ~= "string" then return end
-	local data = DataHandler:GetData(player)
-	if not data then
-		sendNotification(player, "Player data not loaded yet. Try again.", "warning")
-		__warn("[BOAT SPAWN SERVICE] DataHandler:GetData returned nil for", player.Name)
-		return
-	end
-	if not table.find(getOwnedBoats(data), boatId) then
-		sendNotification(player, "You do not own this boat!", "error")
-		return
-	end
-
+function BoatSpawnService:SpawnBoatForPlayer(player, boatId, spawnCFrame)
 	local boatTemplate = findBoatTemplate(boatId)
 	if not boatTemplate then
 		sendNotification(player, "Boat model not found: " .. boatId, "error")
-		return
+		return nil
 	end
 
-	local spawnCFrame = findSpawnCFrameNearPlayer(player)
 	if not spawnCFrame then
-		sendNotification(player, "You must be near a dock to spawn a boat!", "error")
-		return
+		sendNotification(player, "Invalid spawn location for boat!", "error")
+		return nil
 	end
 
 	despawnPlayerBoat(player)
@@ -511,14 +494,13 @@ function BoatSpawnService.Client:SpawnBoat(player, boatId)
 			activeBoatsFolder.Parent = Workspace
 		end
 		spawnedBoat.Parent = activeBoatsFolder
-
 	end)
 
 	if not spawnOk then
 		__warn("[BOAT SPAWN SERVICE] Failed to spawn boat for", player.Name, "-", spawnErr)
 		sendNotification(player, "Failed to spawn boat. Check output for details.", "error")
 		if spawnedBoat then spawnedBoat:Destroy() end
-		return
+		return nil
 	end
 
 	applyBoatPhysics(spawnedBoat, boatId)
@@ -536,7 +518,130 @@ function BoatSpawnService.Client:SpawnBoat(player, boatId)
 	DataHandler:Set(player, "EquippedBoat", boatId)
 	DataHandler:SavePlayer(player)
 	sendNotification(player, "Boat spawned!", "success")
-	self.Server.Client.BoatDataUpdated:Fire(player, getBoatDataPayload(player))
+	self.Client.BoatDataUpdated:Fire(player, getBoatDataPayload(player))
+	return spawnedBoat
+end
+
+local function autoSpawnBoatForPlayer(self, player)
+	-- Ensure base folder exists
+	local baseFolder = Workspace:FindFirstChild(BASE_FISH_SPAWN_NAME)
+	if not baseFolder then
+		return
+	end
+
+	-- Wait for plot ownership to load
+	local plotId = nil
+	local bf = Workspace:FindFirstChild("Base")
+	if bf then
+		local start = tick()
+		while (tick() - start) < 15 do
+			if not player.Parent then return end
+			for _, child in ipairs(bf:GetChildren()) do
+				if child:IsA("Model") then
+					local oid = child:GetAttribute("OwnerUserId")
+					if oid and oid == player.UserId then
+						plotId = child:GetAttribute("PlotId") or child.Name
+						break
+					end
+				end
+			end
+			if plotId then break end
+			task.wait(0.5)
+		end
+	end
+
+	if not plotId then
+		__warn("[BOAT SPAWN SERVICE] Auto-spawn: Plot not found/loaded for player", player.Name)
+		return
+	end
+
+	-- Wait for character
+	local character = player.Character or player.CharacterAdded:Wait()
+	if not character or not player.Parent then return end
+	local hrp = character:WaitForChild("HumanoidRootPart", 10)
+	if not hrp then return end
+
+	-- Wait for data to load
+	local data = nil
+	for _ = 1, 20 do
+		if not player.Parent then return end
+		data = DataHandler:GetData(player)
+		if data then break end
+		task.wait(0.25)
+	end
+
+	if not data then
+		__warn("[BOAT SPAWN SERVICE] Auto-spawn: Data not loaded for player", player.Name)
+		return
+	end
+
+	-- Find fastest owned boat
+	local fastestBoatId = nil
+	local maxSpeed = -1
+	local ownedBoats = getOwnedBoats(data)
+
+	for _, boatId in ipairs(ownedBoats) do
+		local config = findBoatConfig(boatId)
+		if config then
+			local speed = config.Speed or 0
+			if speed > maxSpeed then
+				maxSpeed = speed
+				fastestBoatId = boatId
+			end
+		end
+	end
+
+	if not fastestBoatId then
+		fastestBoatId = "Boat_Basic"
+	end
+
+	-- Find dock CFrame
+	local dockCFrame = nil
+	local pf = baseFolder:FindFirstChild(plotId) or baseFolder:WaitForChild(plotId, 5)
+	if pf then
+		for _, pointName in ipairs(SPAWN_POINT_NAMES) do
+			local point = pf:FindFirstChild(pointName)
+			local pointCFrame = getCFrameFromInstance(point)
+			if pointCFrame then
+				dockCFrame = pointCFrame * CFrame.new(0, 1.0, 12)
+				break
+			end
+		end
+	end
+
+	if not dockCFrame then
+		__warn("[BOAT SPAWN SERVICE] Auto-spawn: Dock CFrame not found for plot", plotId)
+		return
+	end
+
+	__print("[BOAT SPAWN SERVICE] Auto-spawning boat", fastestBoatId, "for", player.Name, "at dock")
+	self:SpawnBoatForPlayer(player, fastestBoatId, dockCFrame)
+end
+
+function BoatSpawnService.Client:SpawnBoat(player, boatId)
+	if not checkBoatCooldown(player, "spawn", SPAWN_COOLDOWN) then
+		sendNotification(player, "Please wait before spawning again.", "warning")
+		return
+	end
+	if type(boatId) ~= "string" then return end
+	local data = DataHandler:GetData(player)
+	if not data then
+		sendNotification(player, "Player data not loaded yet. Try again.", "warning")
+		__warn("[BOAT SPAWN SERVICE] DataHandler:GetData returned nil for", player.Name)
+		return
+	end
+	if not table.find(getOwnedBoats(data), boatId) then
+		sendNotification(player, "You do not own this boat!", "error")
+		return
+	end
+
+	local spawnCFrame = findSpawnCFrameNearPlayer(player)
+	if not spawnCFrame then
+		sendNotification(player, "You must be near a dock to spawn a boat!", "error")
+		return
+	end
+
+	self.Server:SpawnBoatForPlayer(player, boatId, spawnCFrame)
 end
 
 function BoatSpawnService.Client:DespawnBoat(player)
@@ -552,11 +657,28 @@ end
 function BoatSpawnService:KnitInit() end
 function BoatSpawnService:KnitStart()
 	task.spawn(initializeSpawnPoints, self)
+	
+	local function onPlayerAdded(player)
+		local function onCharacterAdded(character)
+			task.spawn(autoSpawnBoatForPlayer, self, player)
+		end
+		player.CharacterAdded:Connect(onCharacterAdded)
+		if player.Character then
+			task.spawn(autoSpawnBoatForPlayer, self, player)
+		end
+	end
+
+	self._trove:Add(Players.PlayerAdded:Connect(onPlayerAdded))
+	for _, player in ipairs(Players:GetPlayers()) do
+		onPlayerAdded(player)
+	end
+
 	self._trove:Add(Players.PlayerRemoving:Connect(function(player)
 		despawnPlayerBoat(player)
 		boatCooldowns[player.UserId] = nil
 	end))
-	print("[BOAT SPAWN SERVICE] Started")
+	__print("[BOAT SPAWN SERVICE] Started")
 end
 function BoatSpawnService:Destroy() self._trove:Destroy() end
 return BoatSpawnService
+
