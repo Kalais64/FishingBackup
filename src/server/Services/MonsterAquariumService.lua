@@ -66,6 +66,8 @@ end
 
 local MONSTER_INTERACT_DISTANCE = 40
 
+local playerPlotMap = {}
+
 local function getPlayerPlotId(player)
 	local bf = workspace:FindFirstChild("Base")
 	if bf then
@@ -73,14 +75,15 @@ local function getPlayerPlotId(player)
 			if child:IsA("Model") then
 				local oid = child:GetAttribute("OwnerUserId")
 				if oid and oid == player.UserId then
-					return child:GetAttribute("PlotId") or child.Name
+					local plotId = child:GetAttribute("PlotId") or child.Name
+					playerPlotMap[player.UserId] = plotId
+					return plotId
 				end
 			end
 		end
 	end
 
-	local data = DataHandler:GetData(player)
-	return data and data.HousingPlotId
+	return playerPlotMap[player.UserId]
 end
 
 -- Validasi jarak pemain ke plot Monster Showcase mereka
@@ -427,6 +430,7 @@ function MonsterAquariumService:KnitStart()
 			showcaseState[plotId] = nil
 			self.Client.MonsterAquariumUpdated:FireAll(plotId, { Action = "ClearAll" })
 		end
+		playerPlotMap[player.UserId] = nil
 	end))
 
 	self._trove:Add(Players.PlayerAdded:Connect(function(player)
