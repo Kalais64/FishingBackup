@@ -109,8 +109,31 @@ function UIManagerController:KnitStart()
 		if not pn then return end
 		local g = playerGui:FindFirstChild(currentOpenUI); if not g then return end
 		local panel = g:FindFirstChild(pn); if not panel or not panel:IsA("GuiObject") or not panel.Visible then return end
-		local cp = input.Position; local pp = panel.AbsolutePosition; local ps = panel.AbsoluteSize
-		if not (cp.X >= pp.X and cp.X <= pp.X+ps.X and cp.Y >= pp.Y and cp.Y <= pp.Y+ps.Y) then panel.Visible = false end
+		local cp = input.Position
+		
+		-- Helper to check if position is within a GuiObject's bounds
+		local function isClickInside(guiObject)
+			if not guiObject.Visible then return false end
+			local gp = guiObject.AbsolutePosition
+			local gs = guiObject.AbsoluteSize
+			return cp.X >= gp.X and cp.X <= gp.X+gs.X and cp.Y >= gp.Y and cp.Y <= gp.Y+gs.Y
+		end
+
+		if isClickInside(panel) then return end
+		
+		-- Also check any visible child GUI elements that may be positioned outside the panel's bounds (like Filter frame)
+		local clickedInsideChild = false
+		for _, child in ipairs(panel:GetChildren()) do
+			if child:IsA("GuiObject") and child.Visible then
+				if isClickInside(child) then
+					clickedInsideChild = true
+					break
+				end
+			end
+		end
+		if clickedInsideChild then return end
+
+		panel.Visible = false
 	end))
 
 	self._trove:Add(playerGui.ChildAdded:Connect(function(child)

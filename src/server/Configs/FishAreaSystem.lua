@@ -205,14 +205,14 @@ local function getFishPoolWithBonuses(selectedRarity, areaName)
 			-- 3. In Open Waters (areaName = nil), ONLY "Anywhere" fish can spawn
 			-- NOTE: Semua aturan di atas hanya berlaku jika LOCATION_RESTRICTION_ENABLED = true.
 			-- Jika false, semua ikan bisa muncul di mana saja.
-			local location = fishData.Location or "Anywhere"
+			local location = fishData.Location or "Sea"
 			local canSpawnHere = false
 			
 			if not FishAreaConfig.LOCATION_RESTRICTION_ENABLED then
 				-- Toggle OFF: abaikan semua restriction, semua ikan boleh muncul
 				canSpawnHere = true
-			elseif location == "Anywhere" then
-				-- "Anywhere" fish can spawn in any location
+			elseif location == "Sea" then
+				-- "Sea" fish can spawn in any location
 				canSpawnHere = true
 			elseif areaName and areaLocations[location] then
 				-- Check if fish location is in the area's location list
@@ -269,14 +269,14 @@ function FishAreaSystem.GetRandomFishInArea(position, isAfk, playerLuck)
 	-- Evaluate all configured fish (except monsters which are only from events)
 	for fishId, fishData in pairs(FishConfig.Fish) do
 		if fishData.Rarity ~= "Monster" then
-			local location = fishData.Location or "Anywhere"
+			local location = fishData.Location or "Sea"
 			local canSpawnHere = false
 			
 			if not FishAreaConfig.LOCATION_RESTRICTION_ENABLED then
 				-- Location restriction is disabled: all fish can spawn anywhere
 				canSpawnHere = true
-			elseif location == "Anywhere" then
-				-- "Anywhere" fish can spawn anywhere
+			elseif location == "Sea" then
+				-- "Sea" fish can spawn anywhere
 				canSpawnHere = true
 			elseif areaName and areaLocations[location] then
 				-- Fish matches one of the area's allowed locations
@@ -331,7 +331,7 @@ function FishAreaSystem.GetRandomFishInArea(position, isAfk, playerLuck)
 		fishPool = {}
 		totalWeight = 0
 		for fishId, fishData in pairs(FishConfig.Fish) do
-			if fishData.Rarity == "Common" and (fishData.Location or "Anywhere") == "Anywhere" then
+			if fishData.Rarity == "Common" and (fishData.Location or "Sea") == "Sea" then
 				local baseOdds = fishData.BaseOdds or 2
 				local weight = 1 / baseOdds
 				table.insert(fishPool, { fishId = fishId, fishData = fishData, weight = weight })

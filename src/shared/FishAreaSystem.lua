@@ -136,11 +136,11 @@ local function getFishPoolWithBonuses(selectedRarity, areaName)
             if areaName then
                 weight = weight + FishAreaConfig.GetFishChanceBonus(areaName, fishId)
             end
-            local location = fishData.Location or "Anywhere"
+            local location = fishData.Location or "Sea"
             local canSpawnHere = false
             if not FishAreaConfig.LOCATION_RESTRICTION_ENABLED then
                 canSpawnHere = true
-            elseif location == "Anywhere" then
+            elseif location == "Sea" then
                 canSpawnHere = true
             elseif areaName and areaLocations[location] then
                 canSpawnHere = true
@@ -180,7 +180,7 @@ function FishAreaSystem.GetRandomFishInArea(position, isAfk)
             end
             if #fishPool == 0 then
                 for fishId, fishData in pairs(FishConfig.Fish) do
-                    if (fishData.Location or "Anywhere") == "Anywhere" then
+                    if (fishData.Location or "Sea") == "Sea" then
                         table.insert(fishPool, { fishId = fishId, weight = 1 })
                         poolWeight = poolWeight + 1
                     end
@@ -192,15 +192,15 @@ function FishAreaSystem.GetRandomFishInArea(position, isAfk)
                 areaLocs[loc] = true
             end
             for fishId, fishData in pairs(FishConfig.Fish) do
-                local loc = fishData.Location or "Anywhere"
-                if fishData.Rarity == selectedRarity and (loc == "Anywhere" or areaLocs[loc]) then
+                local loc = fishData.Location or "Sea"
+                if fishData.Rarity == selectedRarity and (loc == "Sea" or areaLocs[loc]) then
                     table.insert(fishPool, { fishId = fishId, weight = 1 })
                     poolWeight = poolWeight + 1
                 end
             end
             if #fishPool == 0 then
                 for fishId, fishData in pairs(FishConfig.Fish) do
-                    if (fishData.Location or "Anywhere") == "Anywhere" then
+                    if (fishData.Location or "Sea") == "Sea" then
                         table.insert(fishPool, { fishId = fishId, weight = 1 })
                         poolWeight = poolWeight + 1
                     end

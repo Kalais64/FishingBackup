@@ -70,8 +70,18 @@ local fishCaughtEvent = ReplicatedStorage:WaitForChild("FishCaughtEvent", 5)
 local isOpen = false
 local currentTab = "Inventory"
 local currentSort = "Rarity"
+local currentFilter = "All"
 local fishInventoryData = nil
 local fishIndexData = nil
+
+local FILTERS = {
+	{ Name = "All", DisplayName = "All", LayoutOrder = 1 },
+	{ Name = "Sea", DisplayName = "Sea", LayoutOrder = 2 },
+	{ Name = "Lost Whale Island", DisplayName = "Lost Whale Island", LayoutOrder = 3 },
+	{ Name = "Bamboo Island", DisplayName = "Bamboo Island", LayoutOrder = 4 },
+	{ Name = "Bora Reef Island", DisplayName = "Bora Reef Island", LayoutOrder = 5 },
+	{ Name = "Iceberg Island", DisplayName = "Iceberg Island", LayoutOrder = 6 }
+}
 
 -- Fish holding state
 local isHoldingFish = false
@@ -286,6 +296,58 @@ sortButton.MouseButton1Click:Connect(function()
 	sortPopup.Visible = not sortPopup.Visible
 end)
 
+-- FILTER GUI SETUP
+local filterFrame = mainPanel:WaitForChild("Filter")
+local filterScrollingFrame = filterFrame:WaitForChild("ScrollingFrame")
+local selectedFilterTemplate = templatesFolder:FindFirstChild("SelectedFIlterTemplate") or templatesFolder:FindFirstChild("SelectedFilterTemplate")
+local normalFilterTemplate = templatesFolder:FindFirstChild("NormalFilterTemplate")
+
+local filterListLayout = filterScrollingFrame:FindFirstChildOfClass("UIListLayout")
+if filterListLayout then
+	filterListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+end
+
+local function updateFilterButtons()
+	-- Clear existing filter buttons
+	for _, child in ipairs(filterScrollingFrame:GetChildren()) do
+		if child:IsA("GuiObject") then
+			child:Destroy()
+		end
+	end
+	
+	for _, filter in ipairs(FILTERS) do
+		local isSelected = (currentFilter == filter.Name)
+		local template = isSelected and selectedFilterTemplate or normalFilterTemplate
+		if template then
+			local btn = template:Clone()
+			btn.Name = filter.Name .. "FilterBtn"
+			btn.LayoutOrder = filter.LayoutOrder
+			btn.Visible = true
+			
+			local label = btn:FindFirstChild("ButtonLabel")
+			if label then
+				label.Text = filter.DisplayName
+			end
+			
+			btn.MouseButton1Click:Connect(function()
+				if currentFilter ~= filter.Name then
+					currentFilter = filter.Name
+					updateFilterButtons()
+					if currentTab == "Inventory" then
+						updateInventoryDisplay()
+					else
+						updateIndexDisplay()
+					end
+				end
+			end)
+			
+			btn.Parent = filterScrollingFrame
+		end
+	end
+end
+
+updateFilterButtons()
+
 
 -- HOLD FISH FUNCTION
 
@@ -496,6 +558,18 @@ updateInventoryDisplay = function()
 
 	local fishList = buildDisplayFishList(fishInventoryData.FishList)
 	
+	if currentFilter ~= "All" then
+		local filtered = {}
+		for _, fish in ipairs(fishList) do
+			local fishConfig = getFishConfigEntry(fish.FishId)
+			local loc = fishConfig and fishConfig.Location or "Sea"
+			if loc == currentFilter then
+				table.insert(filtered, fish)
+			end
+		end
+		fishList = filtered
+	end
+	
 	if currentSort == "Rarity" then
 		-- Low rarity dulu (Common -> Uncommon -> ... -> Monster)
 		table.sort(fishList, function(a, b)
@@ -548,6 +622,18 @@ local function updateIndexDisplay()
 	if not fishIndexData or not fishIndexData.AllFish then return end
 
 	local allFish = buildDisplayFishList(fishIndexData.AllFish)
+
+	if currentFilter ~= "All" then
+		local filtered = {}
+		for _, fish in ipairs(allFish) do
+			local fishConfig = getFishConfigEntry(fish.FishId)
+			local loc = fishConfig and fishConfig.Location or "Sea"
+			if loc == currentFilter then
+				table.insert(filtered, fish)
+			end
+		end
+		allFish = filtered
+	end
 
 	-- Sort Index: Common -> Uncommon -> Rare -> Epic -> Legendary -> Mythic -> Secret -> Monster
 	table.sort(allFish, function(a, b)
