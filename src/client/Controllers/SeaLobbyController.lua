@@ -321,7 +321,7 @@ local joinSeaButton = makeButton(actionsFrame, "JoinSeaButton", "Join Sea Lobby"
 joinSeaButton.Size = UDim2.new(1, 0, 0, 44)
 joinSeaButton.Position = UDim2.new(0, 0, 0, 0)
 
-local returnButton = makeButton(actionsFrame, "ReturnButton", "Return to Base", COLORS.Blue)
+local returnButton = makeButton(actionsFrame, "ReturnButton", "Return to Lobby", COLORS.Blue)
 returnButton.Size = UDim2.new(1, 0, 0, 44)
 returnButton.Position = UDim2.new(0, 0, 0, 0)
 returnButton.Visible = false
@@ -369,7 +369,7 @@ end
 
 local function applyInfo(info)
 	currentInfo = info
-	local isSea = info and info.role == "Sea"
+	local isSea = info and (info.role == "Sea" or info.isSeaPlace == true)
 	local isPrivateBase = info and info.isPrivateServer == true and not isSea
 	local isPrivateOwner = isPrivateBase and tonumber(info and info.privateOwnerUserId) == player.UserId
 	local privateText = info and info.isPrivateServer and "Private" or "Public"
@@ -423,7 +423,7 @@ local function applyInfo(info)
 	end
 
 	if isSea then
-		setStatus("You are in the Sea. Use the return button to go back to Base.", false)
+		setStatus("You are in the Sea. Use the return button to go back to Lobby.", false)
 	elseif canShare then
 		if activeJoinTargetCode then
 			setStatus("Active join target code: " .. activeJoinTargetCode .. ". All private server players will join this lobby.", false)
@@ -510,7 +510,7 @@ end)
 
 returnButton.MouseButton1Click:Connect(function()
 	fireWithBusy(function()
-		setStatus("Requesting return to Base...", false)
+		setStatus("Requesting return to Lobby...", false)
 		if returnToBaseEvent then
 			returnToBaseEvent:FireServer()
 		else
