@@ -3,6 +3,7 @@
 local RS = game:GetService("ReplicatedStorage")
 local Knit = require(RS:WaitForChild("Packages"):WaitForChild("Knit"))
 local Janitor = require(RS:WaitForChild("Packages"):WaitForChild("Janitor"))
+local PatchNoteUIBuilder = require(script.Parent.Parent:WaitForChild("Presentation"):WaitForChild("PatchNoteUIBuilder"))
 
 local GraphicsController = Knit.CreateController({ Name = "GraphicsController", _trove = Janitor.new() })
 
@@ -172,6 +173,9 @@ end)
 -- TAB BAR + CONTENT AREA (reuse dari StarterGui)
 local tabBar      = mainPanel:WaitForChild("TabBar")
 local contentArea = mainPanel:WaitForChild("ContentArea")
+
+-- Init Patch Notes UI
+PatchNoteUIBuilder.Build(mainPanel)
 
 -- Dropdown state (only one open at a time)
 local activeDropdown = nil

@@ -217,6 +217,9 @@ local function getDefaultData(userId)
 		-- Clan (future feature)
 		Clan = nil,
 		
+		-- Group Reward
+		ClaimedGroupReward = false,
+		
 		--Dance
 		FavoriteDances = {},
 		
@@ -567,6 +570,9 @@ local function validateData(data, userId)
 	end
 	if type(data.SaveRevision) ~= "number" then
 		data.SaveRevision = 0
+	end
+	if type(data.ClaimedGroupReward) ~= "boolean" then
+		data.ClaimedGroupReward = false
 	end
 
 	-- Reward Data validation
