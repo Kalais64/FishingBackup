@@ -747,7 +747,7 @@ local function runEquipmentSystemLegacyUI()
 		local textLbl = container:FindFirstChild("TextLabel")
 
 		if floatingButton then
-			floatingButton.Image = "rbxassetid://78045136390052"
+			floatingButton.Image = "rbxassetid://87421461467538"
 			floatingButton.BackgroundTransparency = 1
 		end
 		if textLbl then

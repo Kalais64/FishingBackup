@@ -259,7 +259,7 @@ task.spawn(function()
         local lbl = buttonContainer:FindFirstChild("TextLabel")
 
         if imgBtn then
-            imgBtn.Image = "rbxassetid://98033273507939"
+            imgBtn.Image = "rbxassetid://103853872271374"
             imgBtn.BackgroundTransparency = 1
             imgBtn.MouseButton1Click:Connect(function()
                 if mainPanel.Visible then

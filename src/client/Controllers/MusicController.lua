@@ -1052,12 +1052,14 @@ end))
 loadPlaylists()
 loadFavorites()
 
--- Auto-play first song
+-- Auto-play first song (Disabled per user request)
+--[[
 task.wait(2)
 if #allSongs > 0 and not autoPlayStarted then
 	autoPlayStarted = true
 	playSong(allSongs[1], false)
 end
+--]]
 
 print("[MUSIC PLAYER] System fully loaded and ready!")
 end
@@ -1074,11 +1076,14 @@ local function startUiBlock(label, runner)
 end
 
 function MusicController:KnitStart()
+    -- Disabled temporarily because MusicPlayer GUI is missing/deleted, preventing infinite yield warning.
+    --[[
     startUiBlock("MusicSystemLegacy", function()
         runMusicSystemLegacyUI(self._trove)
     end)
+    --]]
     if _G.UI_DEBUG_ENABLED then
-        print("[MUSICCONTROLLER] Started (UI duplicated from legacy)")
+        print("[MUSICCONTROLLER] Started (UI duplicated from legacy) - Disabled for now")
     end
 end
 

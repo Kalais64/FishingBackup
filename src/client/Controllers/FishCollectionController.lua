@@ -701,7 +701,7 @@ if btnTemplate then
 	local textLbl = container:FindFirstChild("TextLabel")
 
 	if floatingButton then
-		floatingButton.Image = "rbxassetid://92619850301574"
+		floatingButton.Image = "rbxassetid://139034223680839"
 		floatingButton.BackgroundTransparency = 1
 	end
 	if textLbl then textLbl.Text = "Fish" end

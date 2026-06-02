@@ -161,143 +161,56 @@ local function getSeaGatePosition()
     return nil
 end
 
--- GUI SETUP
-
-local screenGui = playerGui:WaitForChild("SeaGateGUI")
-screenGui.Enabled = true
-local buttonContainer = screenGui:WaitForChild("SeaGateButtonContainer")
-local exploreBtn = buttonContainer:WaitForChild("ExploreSeaButton")
-local bgFrame = buttonContainer:WaitForChild("BgFrame")
-local bgStroke = bgFrame:WaitForChild("UIStroke")
-local iconLabel = buttonContainer:WaitForChild("Icon")
-local titleLabel = buttonContainer:WaitForChild("TitleLabel")
-local subLabel = buttonContainer:WaitForChild("SubLabel")
-local glowFrame = buttonContainer:WaitForChild("GlowFrame")
-
--- ANIMATIONS
-
--- Pulse glow animation loop
-local function startPulseAnim()
-    local pulseTween1 = TweenService:Create(glowFrame, TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {
-        BackgroundTransparency = 0.65
-    })
-    pulseTween1:Play()
+-- GUI SETUP FROM HUD
+local hudGui = playerGui:WaitForChild("HUD", 15)
+local bottomFrame = hudGui and hudGui:WaitForChild("Bottom", 5)
+local exploreFrame = nil
+if bottomFrame then
+    exploreFrame = bottomFrame:FindFirstChild("explore the sea button") or bottomFrame:FindFirstChild("ExploreTheSeaButton") or bottomFrame:FindFirstChild("Explore the sea button")
 end
 
--- Hover effects
-local function onHoverEnter()
-    TweenService:Create(bgFrame, TweenInfo.new(0.2), {
-        BackgroundTransparency = 0.15,
-        BackgroundColor3 = Color3.fromRGB(15, 50, 100)
-    }):Play()
-    TweenService:Create(bgStroke, TweenInfo.new(0.2), {
-        Color = Color3.fromRGB(140, 220, 255)
-    }):Play()
-    TweenService:Create(buttonContainer, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-        Size = UDim2.new(0, 272, 0, 74),
-        Position = UDim2.new(1, -292, 1, -107)
-    }):Play()
+if not exploreFrame then
+    warn("[SEA GATE] Frame 'explore the sea button' not found inside HUD.Bottom!")
 end
 
-local function onHoverLeave()
-    TweenService:Create(bgFrame, TweenInfo.new(0.2), {
-        BackgroundTransparency = 0.35,
-        BackgroundColor3 = Color3.fromRGB(10, 30, 60)
-    }):Play()
-    TweenService:Create(bgStroke, TweenInfo.new(0.2), {
-        Color = Color3.fromRGB(80, 180, 255)
-    }):Play()
-    TweenService:Create(buttonContainer, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-        Size = UDim2.new(0, 260, 0, 70),
-        Position = UDim2.new(1, -280, 1, -105)
-    }):Play()
+local exploreBtn = exploreFrame and exploreFrame:FindFirstChildOfClass("TextButton")
+if exploreFrame then
+    exploreFrame.Visible = false
 end
-
-exploreBtn.MouseEnter:Connect(onHoverEnter)
-exploreBtn.MouseLeave:Connect(onHoverLeave)
 
 -- SHOW / HIDE BUTTON
 
 local isVisible = false
-local isTeleporting = false
 
 local function showButton()
     if isVisible then return end
     isVisible = true
-    buttonContainer.Visible = true
-
-    -- Slide in dari kanan
-    buttonContainer.Position = UDim2.new(1, 10, 1, -105)
-    TweenService:Create(buttonContainer, TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-        Position = UDim2.new(1, -280, 1, -105)
-    }):Play()
-
-    startPulseAnim()
+    if exploreFrame then
+        exploreFrame.Visible = true
+    end
     log("Tombol 'Explore The Sea' muncul")
 end
 
 local function hideButton()
     if not isVisible then return end
     isVisible = false
-
-    TweenService:Create(buttonContainer, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-        Position = UDim2.new(1, 20, 1, -105)
-    }):Play()
-
-    task.delay(0.3, function()
-        if not isVisible then
-            buttonContainer.Visible = false
-        end
-    end)
-
+    if exploreFrame then
+        exploreFrame.Visible = false
+    end
     log("Tombol 'Explore The Sea' disembunyikan")
 end
 
 -- CLICK HANDLER
-
-local function requestSeaLobbyTeleport()
-    local remotesFolder = ReplicatedStorage:WaitForChild(SeaLobbyConfig.REMOTE_FOLDER, 3)
-    local requestEvent = remotesFolder and remotesFolder:FindFirstChild(SeaLobbyConfig.REMOTE_REQUEST_SEA)
-    if requestEvent and requestEvent:IsA("RemoteEvent") then
-        requestEvent:FireServer()
-        return true
-    end
-
-    return false
-end
-
-local function doTeleportToSea()
-    if requestSeaLobbyTeleport() then
-        task.delay(6, function()
-            if player.Parent and game.PlaceId ~= SEA_PLACE_ID then
-                isTeleporting = false
-                subLabel.Text = "Click to explore the sea →"
-                titleLabel.TextColor3 = Color3.fromRGB(200, 235, 255)
-                onHoverLeave()
-            end
-        end)
-        return
-    end
-
-    SeaTeleportTransition.Cancel()
-    subLabel.Text = "⚠️ Sea Lobby not ready"
-    warn("[SEA GATE] SeaLobbyRemotes not available, teleport cancelled.")
-    task.delay(3, function()
-        isTeleporting = false
-        subLabel.Text = "Click to explore the sea →"
-        titleLabel.TextColor3 = Color3.fromRGB(200, 235, 255)
-        onHoverLeave()
+if exploreBtn then
+    exploreBtn.MouseButton1Click:Connect(function()
+        local SeaLobbyController = Knit.GetController("SeaLobbyController")
+        if SeaLobbyController then
+            SeaLobbyController:Open()
+        else
+            warn("[SEA GATE] SeaLobbyController not found!")
+        end
     end)
 end
-
-exploreBtn.MouseButton1Click:Connect(function()
-    local SeaLobbyController = Knit.GetController("SeaLobbyController")
-    if SeaLobbyController then
-        SeaLobbyController:Open()
-    else
-        warn("[SEA GATE] SeaLobbyController not found!")
-    end
-end)
 
 -- PROXIMITY CHECK LOOP
 
