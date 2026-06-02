@@ -3073,28 +3073,33 @@ toggleAfkMode = function()
 					end)
 					
 					if success and data then
-						-- 1. Check & equip strongest rod if not holding one
+						-- 1. Check & equip rod if not holding one
 						if not isHoldingRod then
-							local strongestRodId = nil
-							local maxPower = -1
-							if data.OwnedRods then
-								for _, rodId in ipairs(data.OwnedRods) do
-									local rodConfig = RodShopConfig.GetRodById(rodId)
-									if rodConfig then
-										local power = rodConfig.Power or 1
-										if power > maxPower then
-											maxPower = power
-											strongestRodId = rodId
+							local rodToEquip = (data.EquippedRod and data.EquippedRod ~= "") and data.EquippedRod or nil
+							if not rodToEquip then
+								-- Fallback: Find strongest rod
+								local strongestRodId = nil
+								local maxPower = -1
+								if data.OwnedRods then
+									for _, rodId in ipairs(data.OwnedRods) do
+										local rodConfig = RodShopConfig.GetRodById(rodId)
+										if rodConfig then
+											local power = rodConfig.Power or 1
+											if power > maxPower then
+												maxPower = power
+												strongestRodId = rodId
+											end
 										end
 									end
 								end
+								rodToEquip = strongestRodId
 							end
 							
-							if strongestRodId then
+							if rodToEquip then
 								local equipRodEvent = rodShopRemotes and rodShopRemotes:FindFirstChild("EquipRod")
 								if equipRodEvent then
-									print("[AFK] Auto-equipping strongest owned rod:", strongestRodId)
-									equipRodEvent:FireServer(strongestRodId)
+									print("[AFK] Auto-equipping rod:", rodToEquip)
+									equipRodEvent:FireServer(rodToEquip)
 									task.wait(0.5) -- Wait for tool to replicate to character
 								end
 							end
