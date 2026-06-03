@@ -4,7 +4,8 @@ local Players = game:GetService("Players")
 local Knit = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Knit"))
 local Janitor = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Janitor"))
 
-local GroupRewardUIBuilder = require(script.Parent.Parent:WaitForChild("Presentation"):WaitForChild("GroupRewardUIBuilder"))
+local GroupRewardUIBuilder = require(script.Parent.Parent:WaitForChild("Presentation"):WaitForChild(
+    "GroupRewardUIBuilder"))
 
 local GroupRewardController = Knit.CreateController({
     Name = "GroupRewardController",
@@ -13,12 +14,12 @@ local GroupRewardController = Knit.CreateController({
 
 local function setupProximityPrompt(part)
     if not part:IsA("BasePart") then return end
-    
+
     local existingPrompt = part:FindFirstChildOfClass("ProximityPrompt")
     if existingPrompt and existingPrompt.Name == "GroupRewardPrompt" then
         return
     end
-    
+
     local prompt = Instance.new("ProximityPrompt")
     prompt.Name = "GroupRewardPrompt"
     prompt.ActionText = "Join Community"
@@ -27,7 +28,7 @@ local function setupProximityPrompt(part)
     prompt.RequiresLineOfSight = false
     prompt.MaxActivationDistance = 10
     prompt.Parent = part
-    
+
     prompt.Triggered:Connect(function(player)
         if player == Players.LocalPlayer then
             if GroupRewardController._openUIFunc then
@@ -39,7 +40,7 @@ end
 
 function GroupRewardController:KnitStart()
     local GroupRewardService = Knit.GetService("GroupRewardService")
-    
+
     -- Setup UI
     local function onClaimClicked()
         local success, msg = GroupRewardService:ClaimReward()
@@ -54,24 +55,24 @@ function GroupRewardController:KnitStart()
         end
         return success, msg
     end
-    
+
     local _, openUI = GroupRewardUIBuilder.Build(Players.LocalPlayer, onClaimClicked)
     self._openUIFunc = openUI
-    
+
     -- Find existing GpReward parts
     for _, obj in ipairs(workspace:GetDescendants()) do
         if obj.Name == "GpReward" then
             setupProximityPrompt(obj)
         end
     end
-    
+
     -- Listen for new GpReward parts
     self._trove:Add(workspace.DescendantAdded:Connect(function(obj)
         if obj.Name == "GpReward" then
             setupProximityPrompt(obj)
         end
     end))
-    
+
     print("[GroupRewardController] Started")
 end
 

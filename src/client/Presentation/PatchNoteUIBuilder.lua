@@ -44,17 +44,17 @@ local function mkTSC(parent, mx, mn)
 end
 
 local function mkLabel(parent, text, font, color, size, pos, xalign)
-    local l = Instance.new("TextLabel")
+    local l                  = Instance.new("TextLabel")
     l.BackgroundTransparency = 1
-    l.Text       = text or ""
-    l.Font       = font  or Enum.Font.Gotham
-    l.TextColor3 = color or C.Text
-    l.TextScaled = true
-    l.TextXAlignment = xalign or Enum.TextXAlignment.Left
-    l.TextYAlignment = Enum.TextYAlignment.Center
-    l.Size     = size or UDim2.new(1,0,1,0)
-    l.Position = pos  or UDim2.new(0,0,0,0)
-    l.Parent   = parent
+    l.Text                   = text or ""
+    l.Font                   = font or Enum.Font.Gotham
+    l.TextColor3             = color or C.Text
+    l.TextScaled             = true
+    l.TextXAlignment         = xalign or Enum.TextXAlignment.Left
+    l.TextYAlignment         = Enum.TextYAlignment.Center
+    l.Size                   = size or UDim2.new(1, 0, 1, 0)
+    l.Position               = pos or UDim2.new(0, 0, 0, 0)
+    l.Parent                 = parent
     return l
 end
 
@@ -73,7 +73,8 @@ function PatchNoteUIBuilder.Build(parentPanel)
     mkStroke(btnContainer, C.Border, 1)
 
     -- Label teks "Patch Notes"
-    local btnText = mkLabel(btnContainer, "Patch Notes: " .. PatchNoteConfig.CurrentVersion, Enum.Font.GothamBold, C.TextSub, UDim2.new(1, 0, 1, 0), UDim2.new(0, 0, 0, 0), Enum.TextXAlignment.Center)
+    local btnText = mkLabel(btnContainer, "Patch Notes: " .. PatchNoteConfig.CurrentVersion, Enum.Font.GothamBold,
+        C.TextSub, UDim2.new(1, 0, 1, 0), UDim2.new(0, 0, 0, 0), Enum.TextXAlignment.Center)
     mkTSC(btnText, 14, 8)
 
     -- Tombol interaktif (Overlay)
@@ -86,12 +87,12 @@ function PatchNoteUIBuilder.Build(parentPanel)
 
     -- Hover effect
     openBtn.MouseEnter:Connect(function()
-        TweenService:Create(btnContainer, TweenInfo.new(0.15), {BackgroundColor3 = C.CardHover}):Play()
-        TweenService:Create(btnText, TweenInfo.new(0.15), {TextColor3 = C.Text}):Play()
+        TweenService:Create(btnContainer, TweenInfo.new(0.15), { BackgroundColor3 = C.CardHover }):Play()
+        TweenService:Create(btnText, TweenInfo.new(0.15), { TextColor3 = C.Text }):Play()
     end)
     openBtn.MouseLeave:Connect(function()
-        TweenService:Create(btnContainer, TweenInfo.new(0.15), {BackgroundColor3 = C.Card}):Play()
-        TweenService:Create(btnText, TweenInfo.new(0.15), {TextColor3 = C.TextSub}):Play()
+        TweenService:Create(btnContainer, TweenInfo.new(0.15), { BackgroundColor3 = C.Card }):Play()
+        TweenService:Create(btnText, TweenInfo.new(0.15), { TextColor3 = C.TextSub }):Play()
     end)
 
     -- Popup Container (Hidden default)
@@ -127,7 +128,8 @@ function PatchNoteUIBuilder.Build(parentPanel)
     popupHeader.LayoutOrder = 1
     popupHeader.Parent = popupFrame
 
-    local titleLbl = mkLabel(popupHeader, "Game Patch Notes", Enum.Font.GothamBold, C.Accent, UDim2.new(0.8, 0, 1, 0), UDim2.new(0, 0, 0, 0), Enum.TextXAlignment.Left)
+    local titleLbl = mkLabel(popupHeader, "Game Patch Notes", Enum.Font.GothamBold, C.Accent, UDim2.new(0.8, 0, 1, 0),
+        UDim2.new(0, 0, 0, 0), Enum.TextXAlignment.Left)
     mkTSC(titleLbl, 24, 12)
 
     local closePopupBtn = Instance.new("TextButton")
@@ -215,11 +217,13 @@ function PatchNoteUIBuilder.Build(parentPanel)
     openBtn.MouseButton1Click:Connect(function()
         popupFrame.Visible = true
         popupFrame.Size = UDim2.new(0.8, 0, 0, 0)
-        TweenService:Create(popupFrame, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Size = UDim2.new(0.8, 0, 0.8, 0)}):Play()
+        TweenService:Create(popupFrame, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+            { Size = UDim2.new(0.8, 0, 0.8, 0) }):Play()
     end)
 
     closePopupBtn.MouseButton1Click:Connect(function()
-        local tw = TweenService:Create(popupFrame, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {Size = UDim2.new(0.8, 0, 0, 0)})
+        local tw = TweenService:Create(popupFrame, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+            { Size = UDim2.new(0.8, 0, 0, 0) })
         tw:Play()
         tw.Completed:Connect(function()
             popupFrame.Visible = false
